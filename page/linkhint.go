@@ -119,12 +119,8 @@ func (n Node) hintTarget(hint string) (string, Kind, Initiator, bool) {
 			return "", 0, Initiator{}, false
 		}
 		switch k := Kind(k); k {
-		case KindImage, KindStyle, KindScript:
+		case KindImage, KindStyle, KindScript, KindOther:
 			kind = k | cors
-		case KindOther:
-			// A preload as fetch is fetched with CORS, its credentials
-			// as its crossorigin attribute says.
-			kind = KindCORS | cors&KindCredentials
 		default:
 			kind = k
 		}
@@ -325,23 +321,86 @@ func (s *preloads) fetch(e *preloaded, fetch func() ([]byte, error)) ([]byte, er
 	return b, err
 }
 
-// UsedFetch notes a script's fetch of url, in CORS mode if cors, with
-// credentials to any origin if include, and reports whether it uses a
-// preload of it as fetch, which is then its resource timing entry, as a
-// fetch the same as the preload's takes its response in Chrome.
-func (p *Page) UsedFetch(url string, cors, include bool) bool {
+// A FetchMatch is what a script's fetch found among the page's link
+// preloads as fetch: whether it uses one, fetched as Kind, and Chrome's
+// warning of one of its URL it may not use.
+type FetchMatch struct {
+	Kind Kind
+	Used bool
+	Warn string
+}
+
+// MatchFetch matches a script's fetch of url by method, in request mode
+// mode and credentials mode credentials, conditional if it carries
+// conditional headers, to the page's first link preload of url as fetch
+// no fetch used yet, as Blink's ResourceFetcher::MatchPreload does by
+// Resource::CanReuse: one that differs is kept and, but for a module
+// preload, warned of.
+func (p *Page) MatchFetch(url, method, mode, credentials string, conditional bool) FetchMatch {
 	s := p.opt.preloads
-	if s == nil || !cors {
-		return false
+	if s == nil {
+		return FetchMatch{}
 	}
 	for i := range s.list {
 		e := &s.list[i]
-		if e.url == url && e.kind.Base() == KindOther && e.kind&KindCORS != 0 && (e.kind&KindCredentials != 0) == include && !e.used {
-			e.used, e.body = true, nil
-			return true
+		if e.url != url || e.kind.Base() != KindOther || e.used {
+			continue
 		}
+		pmode, pcred := "no-cors", "include"
+		if e.kind&KindCORS != 0 {
+			pmode, pcred = "cors", "same-origin"
+			if e.kind&KindCredentials != 0 {
+				pcred = "include"
+			}
+		}
+		why := ""
+		switch {
+		case credentials != pcred:
+			why = "because the request credentials mode does not match. Consider taking a look at crossorigin attribute."
+		case conditional:
+			why = "due to an unknown reason."
+		case method != "GET":
+			why = "because the request HTTP method does not match."
+		case mode != pmode:
+			why = "because the request mode does not match. Consider taking a look at crossorigin attribute."
+		}
+		if why == "" {
+			e.used = true
+			return FetchMatch{Kind: e.kind, Used: true}
+		}
+		if e.warn {
+			return FetchMatch{Warn: "A preload for '" + url + "' is found, but is not used " + why}
+		}
+		return FetchMatch{}
 	}
-	return false
+	return FetchMatch{}
+}
+
+// FetchPreloaded is what the preload of url as kind that MatchFetch gave a
+// fetch got: done once its fetch ended, failed with err if it did. While
+// it is on its way it goes on fetching it, as the link that made it may
+// no longer.
+func (p *Page) FetchPreloaded(url string, kind Kind) (body []byte, done bool, err error) {
+	s := p.opt.preloads
+	var e *preloaded
+	if s != nil {
+		e = s.at(url, kind)
+	}
+	if e == nil {
+		return nil, true, errFailed
+	}
+	if !e.done {
+		s.own = true
+		_, err := p.FetchFrom(url, kind, Initiator{Type: e.by}, "")
+		s.own = false
+		if errors.Is(err, ErrPending) {
+			return nil, false, nil
+		}
+		e = s.at(url, kind)
+	}
+	b := e.body
+	e.body, e.got = nil, true
+	return b, true, e.err
 }
 
 // UnusedPreloads are the URLs the page's link preloads fetched that no

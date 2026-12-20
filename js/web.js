@@ -4005,6 +4005,20 @@ define('MutationRecord', MutationRecord);
 // pending.
 const images = S.images ??= new WeakMap();
 const imagePoll = 30;
+// whenArrived runs fn, waiting for a resource on its way, once as soon as
+// the browser has one it was fetching, or imagePoll later if it says none.
+const arrivalWaits = new Map();
+function whenArrived(fn) {
+	const id = setTimer(() => { arrivalWaits.delete(id); fn(); }, imagePoll, [], false);
+	arrivalWaits.set(id, fn);
+}
+function resourcesArrived() {
+	for (const [id, fn] of arrivalWaits) {
+		clearTimer(id);
+		task(fn);
+	}
+	arrivalWaits.clear();
+}
 // delaying are the image elements and style sheet links on their way, of
 // the documents of all the page's windows, which delay the load event of
 // the document, as the HTML standard has them do, and so of the documents
@@ -4043,7 +4057,7 @@ function imageChanged(el) {
 		}
 		const size = imageSize(el);
 		if (st.size === undefined) {
-			setTimer(settle, imagePoll, [], false);
+			whenArrived(settle);
 			return;
 		}
 		st.pending = false;
@@ -4124,7 +4138,7 @@ function linkChanged(el) {
 			return void h.undelayed();
 		}
 		const r = H.linkSheet(api.ref(el));
-		if (r === 'pending') return setTimer(settle, imagePoll, [], false);
+		if (r === 'pending') return whenArrived(settle);
 		delaying.delete(el);
 		if (r !== null) {
 			st.loaded = r;
@@ -4153,7 +4167,7 @@ function hintChanged(el) {
 	const settle = () => {
 		if (hints.get(el) !== st || !H.connected(api.ref(el))) return;
 		const r = H.fetchHint(api.ref(el), hint);
-		if (r === 'pending') return setTimer(settle, imagePoll, [], false);
+		if (r === 'pending') return whenArrived(settle);
 		api.fireNative(el, new Event(r ? 'load' : 'error'));
 	};
 	if (hint !== 'prefetch' || g.document.readyState === 'complete') task(settle);
@@ -4474,7 +4488,7 @@ defineAll(g.HTMLImageElement.prototype, {
 		return new Promise((resolve, reject) => {
 			const check = () => {
 				const size = imageSize(this);
-				if (images.get(this).size === undefined) return setTimer(check, imagePoll, [], false);
+				if (images.get(this).size === undefined) return whenArrived(check);
 				size ? resolve() : reject(new DOMException('The source image cannot be decoded.', 'EncodingError'));
 			};
 			task(check);
@@ -6130,6 +6144,6 @@ function plan(form, go, drop = () => {}) {
 	});
 }
 
-return { closeWatcherEvent, clockDate, tick, resized, visibility, resourced, painted, contentful, elementPainted, shifted, fontsChanged, fontsLaidOut, eventTimed, eventsPainted, longTask, longFrame, scriptTimed, receive, workerFailed, goKind, goEntries, goUnbox, goBytes, goMap, arrive: arrived, serialize, revive, cloneError, objectPrototype: Object.prototype, renamed, timing, relocate, trustedText, classCall, formdata, animations, navigate: follow, post,
+return { closeWatcherEvent, clockDate, tick, resized, visibility, resourced, painted, contentful, elementPainted, shifted, fontsChanged, fontsLaidOut, resourcesArrived, eventTimed, eventsPainted, longTask, longFrame, scriptTimed, receive, workerFailed, goKind, goEntries, goUnbox, goBytes, goMap, arrive: arrived, serialize, revive, cloneError, objectPrototype: Object.prototype, renamed, timing, relocate, trustedText, classCall, formdata, animations, navigate: follow, post,
 	historyAt, go, prune, indicate, refresh, loaded };
 })

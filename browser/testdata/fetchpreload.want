@@ -1,0 +1,13 @@
+request /d1 other
+request /d2 other
+request /d3 other
+console /d1 201 1 text/x-y body /d1 1
+console A preload for 'http://127.0.0.1:P/d2' is found, but is not used because the request credentials mode does not match. Consider taking a look at crossorigin attribute.
+request /d2 fetch
+console /d2 201 2 text/x-y body /d2 2
+console /d3 201 1 text/x-y body /d3 1
+request /d1 fetch
+console /d1 201 2 text/x-y body /d1 2
+console entries /d1:link /d2:link /d3:link /d2:fetch /d1:fetch
+hits {"/d1":2,"/d2":2,"/d3":1}
+modes {"/d1":["cors","cors"],"/d2":["no-cors","cors"],"/d3":["cors"]}

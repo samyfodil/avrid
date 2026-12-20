@@ -300,6 +300,9 @@ func (r *Runtime) web(g, api wjs.Value) error {
 	if r.fontsLaidOut, err = out.Get("fontsLaidOut"); err != nil {
 		return err
 	}
+	if r.resourcesArrived, err = out.Get("resourcesArrived"); err != nil {
+		return err
+	}
 	// The document's FontFaceSet is ready after a layout once it loaded.
 	r.fontWatch = true
 	for name, v := range map[string]*wjs.Value{"longTask": &r.longTask, "longFrame": &r.longFrame, "scriptTimed": &r.scriptTimed} {

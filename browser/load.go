@@ -49,6 +49,35 @@ type resources struct {
 	// timed is how each resource the documents were given was fetched,
 	// until their pages ask.
 	timed map[resKey]page.Timing
+	// responses are the responses, without their bodies, of what was
+	// fetched as KindOther, as a link preload as fetch does, until a
+	// fetch takes one.
+	responses map[resKey]*js.Response
+}
+
+// preload keeps resp, the response to what a asked for at u as kind, for
+// a fetch that takes it from the preload.
+func (r *resources) preload(a asker, u string, kind page.Kind, resp *js.Response) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.responses == nil {
+		r.responses = map[resKey]*js.Response{}
+	}
+	k := keyOf(a, u, kind)
+	k.u = strings.Clone(u)
+	r.responses[k] = resp
+}
+
+// preloaded is the js.Options.Preloaded of the page of document a.
+func (r *resources) preloaded(a asker) func(string, page.Kind) (*js.Response, bool) {
+	return func(u string, kind page.Kind) (*js.Response, bool) {
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		k := keyOf(a, u, kind)
+		resp, ok := r.responses[k]
+		delete(r.responses, k)
+		return resp, ok
+	}
 }
 
 // asker is the document a subresource is fetched for: the URL its
@@ -329,6 +358,9 @@ func (b *Tab) start(to navigation, from string) {
 	if to.crashed == nil && b.origins != nil {
 		swc = b.origins.ServiceWorkerClient(u)
 	}
+	// res are the page's resources, which keep the response of what a
+	// preload fetches as fetch for the fetch that takes it.
+	var res *resources
 	sub := func(s string, kind page.Kind, a asker) ([]byte, page.Timing, error) {
 		r := &Request{URL: s, Kind: kind &^ page.KindPolicy, Referrer: u, ReferrerPolicy: kind.Policy(), Timing: new(page.Timing)}
 		if swc != nil && a.url == "" && r.Kind != page.KindDocument {
@@ -347,6 +379,9 @@ func (b *Tab) start(to navigation, from string) {
 				}
 				if err != nil {
 					return nil, *r.Timing, err
+				}
+				if r.Kind.Base() == page.KindOther {
+					res.preload(a, s, kind, &js.Response{Type: resp.Type, Status: resp.Status, StatusText: resp.StatusText, Header: resp.Header, URL: resp.URL})
 				}
 				return resp.Body, *r.Timing, nil
 			}
@@ -368,6 +403,14 @@ func (b *Tab) start(to navigation, from string) {
 		}
 		body, err := b.gate.fetch(r)
 		r.Timing.Opaque = r.cors.typ() == "opaque"
+		if r.Kind.Base() == page.KindOther && err == nil && r.got != nil {
+			resp := &js.Response{Type: r.cors.typ(), Header: http.Header{}}
+			if resp.Type != "opaque" {
+				g := r.got
+				resp.Status, resp.StatusText, resp.Header, resp.URL = g.Status, g.StatusText, corsFiltered(g.Header, resp.Type, r.cors), g.URL
+			}
+			res.preload(a, s, kind, resp)
+		}
 		if r.Kind.Base() == page.KindStyle && r.got != nil {
 			if p := page.HeaderReferrerPolicy(r.got.Header.Values("Referrer-Policy")); p != "" {
 				sheetPolicies.Store(strings.Clone(s), p)
@@ -379,6 +422,7 @@ func (b *Tab) start(to navigation, from string) {
 	// the navigations it asks for carry.
 	var rt *js.Runtime
 	l := &loading{url: u, res: newResources(sub, b.opt.Console), done: make(chan loaded, 1), before: b.before}
+	res = l.res
 	b.loading = l
 	vh := b.viewHeight()
 	popt := page.Options{Width: b.w, Height: vh, MinHeight: vh, Scrolled: true, BaseURL: u, Resources: l.res.get, Referred: l.res.referred(asker{}), Timing: l.res.timing(asker{}),
@@ -432,6 +476,10 @@ func (b *Tab) start(to navigation, from string) {
 		},
 		FrameTiming: func(at string, iso js.Isolation) func(string, page.Kind) (page.Timing, bool) {
 			return l.res.timing(asker{url: at, iso: iso})
+		},
+		Preloaded: l.res.preloaded(asker{}),
+		FramePreloaded: func(at string, iso js.Isolation) func(string, page.Kind) (*js.Response, bool) {
+			return l.res.preloaded(asker{url: at, iso: iso})
 		},
 		Modules:  &l.res.modules,
 		Navigate: func(to string, how js.Handling, policy string) { send(navigation{url: to, how: how, policy: policy}) },
@@ -649,6 +697,7 @@ func (b *Tab) poll() bool {
 		select {
 		case <-r.arrived:
 			b.rt.Page().Refresh()
+			b.rt.ResourcesArrived()
 		default:
 		}
 	}

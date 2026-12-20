@@ -52,15 +52,15 @@ func TestRequestCookies(t *testing.T) {
 	}{
 		{"own page's image", Request{URL: b, Kind: page.KindImage, Referrer: b}, "bn=1; bl=1; bs=1; bu=1"},
 		{"another site's image", Request{URL: b, Kind: page.KindImage, Referrer: a}, "bn=1"},
-		{"another site's fetch", Request{URL: b, Referrer: a}, ""},
-		{"another site's fetch with credentials", Request{URL: b, Referrer: a, Credentials: "include"}, "bn=1"},
-		{"own origin's fetch", Request{URL: a, Referrer: a}, "a=1"},
+		{"another site's fetch", Request{URL: b, Mode: "cors", Referrer: a}, ""},
+		{"another site's fetch with credentials", Request{URL: b, Mode: "cors", Referrer: a, Credentials: "include"}, "bn=1"},
+		{"own origin's fetch", Request{URL: a, Mode: "cors", Referrer: a}, "a=1"},
 		{"navigation from another site", Request{URL: b, Kind: page.KindDocument, Referrer: a}, "bn=1; bl=1; bu=1"},
 		{"POST navigation from another site", Request{URL: b, Kind: page.KindDocument, Referrer: a, Method: http.MethodPost}, "bn=1; bu=1"},
 		{"navigation the user asked for", Request{URL: b, Kind: page.KindDocument}, "bn=1; bl=1; bs=1; bu=1"},
 		{"frame of another site", Request{URL: b, Kind: page.KindDocument, Dest: "iframe", Mode: "navigate", Referrer: a, Isolation: inA}, "bn=1"},
-		{"another site's frame's fetch", Request{URL: b, Referrer: b, Isolation: bInA}, "bn=1"},
-		{"fetch back from another origin", Request{URL: a + to(b+to(a)), Referrer: a}, ""},
+		{"another site's frame's fetch", Request{URL: b, Mode: "cors", Referrer: b, Isolation: bInA}, "bn=1"},
+		{"fetch back from another origin", Request{URL: a + to(b+to(a)), Mode: "cors", Referrer: a}, ""},
 		{"no-cors from its own origin to another", Request{URL: a + to(b), Kind: page.KindImage, Referrer: a, Credentials: "same-origin"}, "bn=1"},
 		{"no-cors from another origin", Request{URL: b, Kind: page.KindImage, Referrer: a, Credentials: "same-origin"}, ""},
 	} {
@@ -68,8 +68,8 @@ func TestRequestCookies(t *testing.T) {
 			t.Errorf("%s: sent %q, want %q", tc.name, got, tc.want)
 		}
 	}
-	get(&Request{URL: b + set("x=1; SameSite=None; Secure"), Referrer: a})
-	get(&Request{URL: b + set("sn=1; SameSite=None; Secure", "sl=1; SameSite=Lax"), Referrer: a, Credentials: "include"})
+	get(&Request{URL: b + set("x=1; SameSite=None; Secure"), Mode: "cors", Referrer: a})
+	get(&Request{URL: b + set("sn=1; SameSite=None; Secure", "sl=1; SameSite=Lax"), Mode: "cors", Referrer: a, Credentials: "include"})
 	if got := get(&Request{URL: b, Kind: page.KindDocument}); got != "bn=1; bl=1; bs=1; bu=1; sn=1" {
 		t.Errorf("after another site's requests, %q", got)
 	}

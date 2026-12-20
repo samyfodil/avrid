@@ -195,6 +195,11 @@ type Options struct {
 	// FrameTiming, if set, is the page.Options.Timing of the page of a
 	// frame's document at url, in iso, for FrameResources'.
 	FrameTiming func(url string, iso Isolation) func(string, page.Kind) (page.Timing, bool)
+	// Preloaded, if set, is the response a link preload of a URL as a kind
+	// got, without its body, for a fetch that takes it, and FramePreloaded
+	// that of a frame's document at url, in iso.
+	Preloaded      func(url string, kind page.Kind) (*Response, bool)
+	FramePreloaded func(url string, iso Isolation) func(string, page.Kind) (*Response, bool)
 	// Modules, if set, are module scripts compiled as they were fetched,
 	// which the page and its frames take rather than compile.
 	Modules *Modules
@@ -347,8 +352,8 @@ type Runtime struct {
 	// fontsChanged has the document's FontFaceSet take the changes of
 	// its faces' statuses; fontsLaidOut tells it of a layout, while
 	// fontWatch is set.
-	fontsChanged, fontsLaidOut wjs.Value
-	fontWatch, fontsQueued     bool
+	fontsChanged, fontsLaidOut, resourcesArrived wjs.Value
+	fontWatch, fontsQueued                       bool
 	// timedPaints is kept for the paints of elements timed each frame.
 	timedPaints []page.Painted
 	eventsWait  bool

@@ -1,6 +1,7 @@
 package js
 
 import (
+	"cmp"
 	"errors"
 	"net"
 	"net/http"
@@ -168,6 +169,9 @@ type Response struct {
 	// exactText is set when StatusText is what it is even if empty, as a
 	// response a service worker made has it.
 	exactText bool
+	// preloaded is set for the response of a link preload a fetch took,
+	// whose timing is the preload's.
+	preloaded bool
 }
 
 // Blocked is the error of a request the browser kept a page from making,
@@ -219,7 +223,7 @@ func (r *Runtime) fetch(req *Request) (*Response, error) {
 	if req.Method != http.MethodGet && req.Method != http.MethodHead {
 		return nil, errNoFetch
 	}
-	b, err := r.page.Fetch(req.URL, page.KindOther, page.Initiator{})
+	b, err := r.page.Fetch(req.URL, page.KindOther|page.KindCORS, page.Initiator{})
 	if err != nil {
 		return nil, err
 	}
@@ -333,10 +337,54 @@ func (r *Runtime) fetchAsync(c wjs.FunctionCall) (wjs.Value, error) {
 			r.call(r.scriptTimed, r.val("resolve-promise"), r.val("Window.fetch.then"), r.val(nil), r.val(start), r.val(end), r.val(u))
 		}
 	}
+	if initiator == "fetch" {
+		m := r.page.MatchFetch(req.URL, req.Method, req.Mode, cmp.Or(req.Credentials, "same-origin"), conditional(req.Header))
+		if m.Warn != "" && r.opt.Console != nil {
+			r.opt.Console("warn", m.Warn)
+		}
+		if m.Used {
+			r.fromPreload(req, m.Kind, deliver)
+			return wjs.Value{}, nil
+		}
+	}
 	if !r.swFetch(req, deliver) {
 		r.fetchLater(req, deliver)
 	}
 	return wjs.Value{}, nil
+}
+
+// fromPreload answers req, a fetch that a link preload as fetch of kind
+// matched, with the response the preload got, once it has it, as Blink
+// gives a fetch the preload's Resource.
+func (r *Runtime) fromPreload(req *Request, kind page.Kind, done func(*Response, error)) {
+	body, ok, err := r.page.FetchPreloaded(req.URL, kind)
+	if !ok {
+		r.queueTaskIn(fetchPoll, func() { r.fromPreload(req, kind, done) })
+		return
+	}
+	if err != nil {
+		r.queueTask(func() { done(nil, err) })
+		return
+	}
+	resp := &Response{Header: http.Header{}}
+	if r.opt.Preloaded != nil {
+		if got, ok := r.opt.Preloaded(req.URL, kind); ok {
+			resp = got
+		}
+	}
+	resp.Body, resp.preloaded = body, true
+	r.queueTask(func() { done(resp, nil) })
+}
+
+// conditional reports whether h has a header that makes a request
+// conditional (Blink's ResourceRequestHead::IsConditional).
+func conditional(h http.Header) bool {
+	for _, k := range []string{"If-Match", "If-Modified-Since", "If-None-Match", "If-Range", "If-Unmodified-Since"} {
+		if h.Get(k) != "" {
+			return true
+		}
+	}
+	return false
 }
 
 // fetchLater answers req as fetch does, in a task of its own: over the
@@ -410,12 +458,11 @@ func (r *Runtime) request(c wjs.FunctionCall) (*Request, error) {
 // why there is none, for the API initiator names: its timing is added to
 // the page's.
 func (r *Runtime) response(req *Request, initiator string, resp *Response, err error) (wjs.Value, error) {
-	preloaded := initiator == "fetch" && r.page.UsedFetch(req.URL, req.Mode == "cors", req.Credentials == "include")
 	if err != nil {
 		LogBlocked(r.opt.Console, err)
 		return r.val(err.Error()), nil
 	}
-	if !preloaded {
+	if !resp.preloaded {
 		r.timed(page.Timed{URL: req.URL, Initiator: page.Initiator{Type: initiator}, Timing: resp.Timing})
 	}
 	status := resp.Status

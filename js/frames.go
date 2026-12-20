@@ -683,6 +683,10 @@ func (r *Runtime) arrivedFrames() {
 			}
 		}
 		opt := r.opt
+		opt.Preloaded = nil
+		if r.opt.FramePreloaded != nil {
+			opt.Preloaded = r.opt.FramePreloaded(at, r.isolation().frame(at, sandboxedFrame(fd.el, "allow-same-origin")))
+		}
 		opt.Referrer = frameReferrer(r.page.URL(), l)
 		if !l.srcdoc && l.err == nil {
 			r.timed(page.Timed{URL: l.asked, Initiator: page.Initiator{Type: frameInitiator(fd.el)}, Timing: l.timing})
@@ -765,6 +769,22 @@ func (r *Runtime) loadingFrames() bool {
 		}
 	}
 	return false
+}
+
+// ResourcesArrived has the scripts of the page and its frames that wait
+// for a resource on its way look again in a task, as the browser has one
+// it was fetching for them, rather than at their next poll.
+func (r *Runtime) ResourcesArrived() {
+	if !r.booted() {
+		return
+	}
+	defer r.guard()
+	r.call(r.resourcesArrived)
+	for _, fd := range r.frames {
+		if fd.rt != nil {
+			fd.rt.ResourcesArrived()
+		}
+	}
 }
 
 // runFrames runs the tasks of the frames' documents, by d.

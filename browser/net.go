@@ -148,7 +148,7 @@ var (
 	fetchDest = [...]string{page.KindOther: "empty", page.KindDocument: "document", page.KindImage: "image",
 		page.KindStyle: "style", page.KindFont: "font", page.KindScript: "script", page.KindModule: "script", page.KindJSONModule: "json",
 		page.KindCSSModule: "style"}
-	fetchMode = [...]string{page.KindOther: "cors", page.KindDocument: "navigate", page.KindImage: "no-cors",
+	fetchMode = [...]string{page.KindOther: "no-cors", page.KindDocument: "navigate", page.KindImage: "no-cors",
 		page.KindStyle: "no-cors", page.KindFont: "cors", page.KindScript: "no-cors", page.KindModule: "cors", page.KindJSONModule: "cors",
 		page.KindCSSModule: "cors"}
 )

@@ -114,7 +114,7 @@ var ErrPending = errors.New("page: resource pending")
 type Kind uint16
 
 const (
-	KindOther    Kind = iota // what a script fetches
+	KindOther    Kind = iota // what a script fetches, or a link prefetches; no-cors unless KindCORS
 	KindDocument             // a frame's document
 	KindImage
 	KindStyle
@@ -136,12 +136,12 @@ const (
 // Base is k without KindCORS, KindCredentials and a referrer policy.
 func (k Kind) Base() Kind { return k & (KindCORS - 1) }
 
-// Mode is the KindCORS and KindCredentials of an image, style sheet or
-// classic script k, which a load of the same URL with others does not
-// share, as Blink's Resource::CanReuse has it.
+// Mode is the KindCORS and KindCredentials of an image, style sheet,
+// classic script or other resource k, which a load of the same URL with
+// others does not share, as Blink's Resource::CanReuse has it.
 func (k Kind) Mode() Kind {
 	switch k.Base() {
-	case KindImage, KindStyle, KindScript:
+	case KindImage, KindStyle, KindScript, KindOther:
 		return k & (KindCORS | KindCredentials)
 	}
 	return 0
