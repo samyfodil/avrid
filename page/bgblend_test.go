@@ -143,3 +143,8 @@ func TestGradientNoneChrome(t *testing.T) {
 	shapesChrome(t, "gradnone")
 	shapesChrome(t, "gradnone2")
 }
+
+// TestSelectMultipleChrome lays out a select multiple of size 1, which
+// Chrome 143 shows as a drop-down: with the text of its one selected
+// option, or how many are selected, as wide as either may be.
+func TestSelectMultipleChrome(t *testing.T) { shapesChrome(t, "selectmulti") }

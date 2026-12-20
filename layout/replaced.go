@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"math"
 	"slices"
+	"strconv"
 	"unicode/utf8"
 	"unsafe"
 
@@ -228,9 +229,17 @@ func (e *engine) replacedSize(n dom.Ref, s *style.Style, cw float32) (w, h float
 		}
 	case dom.TagSelect:
 		var mx float32
+		count := 0
 		e.options(n, func(o dom.Ref, text []byte, selected bool) {
 			mx = max(mx, e.measureWords(e.cased(text, s), s))
+			count++
 		})
+		if _, multiple := d.Attr(n, "multiple"); multiple {
+			// Blink's MenuListIntrinsicInlineSize makes room for the
+			// text it shows with any number of options selected too, as
+			// it is before text-transform.
+			mx = max(mx, e.measureWords(selectedText(count), s))
+		}
 		if rows := e.listRows(n); rows > 0 {
 			w, h = e.listWidth(n, s), float32(rows)*e.optionHeight(s)
 		} else if s.X(e.mem).NoAppearance {
@@ -798,11 +807,20 @@ func (e *engine) replacedBox(n dom.Ref, s *style.Style, avail float32) (w, h, as
 			return w, h, asc - 3 // Blink's list box baseline, whatever its font
 		}
 		var text []byte
+		selected := 0
 		e.options(n, func(o dom.Ref, t []byte, sel bool) {
-			if sel && text == nil {
-				text = t
+			if sel {
+				if text == nil {
+					text = t
+				}
+				selected++
 			}
 		})
+		if _, multiple := e.doc.Attr(n, "multiple"); multiple && selected != 1 {
+			// Blink's MenuListSelectType::UpdateTextStyleInternal shows
+			// how many are selected, but for one.
+			text = selectedText(selected)
+		}
 		text = e.cased(text, s)
 		b := textBaseIn(e.menuLineHeight(s))
 		c0 := e.list.Cmds.Len()
@@ -1423,6 +1441,13 @@ func (e *engine) hrsBefore(n dom.Ref, k int) int {
 		}
 	})
 	return hrs
+}
+
+// selectedText is the text a select multiple shown as a drop-down shows
+// with n options selected: Chrome's IDS_FORM_SELECT_MENU_LIST_TEXT in
+// en-US.
+func selectedText(n int) []byte {
+	return append(strconv.AppendInt(nil, int64(n), 10), " selected"...)
 }
 
 // optgroup is the optgroup option o is in, if any.
