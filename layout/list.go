@@ -201,6 +201,16 @@ const LayerFold = 4
 // those Blink gives the layer, from whose corner Skia dithers in it.
 const LayerBlend = 128
 
+// LayerHighp, in a CmdLayerEnd's Color with LayerBlend, says the layer is
+// blended in Skia's highp pipeline whatever its mode, as Skia draws an
+// image with a blend mode.
+const LayerHighp = 1 << 13
+
+// LayerClipBounds, in a CmdLayer's Color, says Blink gives the layer no
+// bounds: Skia gives it the clip's, saving it where the layer around it
+// is saved, and dithers in it from that layer's corner.
+const LayerClipBounds = 1 << 14
+
 // LayerBlendMode is the blend mode of CmdLayerEnd c with LayerBlend.
 func LayerBlendMode(c *Cmd) uint8 { return uint8(c.Color >> 8 & 0x1f) }
 
@@ -489,6 +499,10 @@ type Gradient struct {
 	// canvas's move is prepended and the move to g's tile's origin, Off,
 	// appended, as SkM44 composes them.
 	Xf kernels.SkMatrix
+	// Blend, if not 0, is the kern blend mode Skia draws g with onto what
+	// is under it, in floats, then lerped by the coverage, as Blink draws
+	// a background layer with a background-blend-mode.
+	Blend uint32
 }
 
 // Kernel reports whether kern.GradientRow draws g.

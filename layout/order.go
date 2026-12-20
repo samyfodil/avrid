@@ -1423,7 +1423,7 @@ func (o *orderer) fills(c *Cmd) bool {
 			return true
 		}
 		g := (*Gradient)(o.mem.Ptr(sh.Fill))
-		return g.Opaque != 0 && sh.Repeated == 0 && sh.Lim[0] <= 0 && sh.Lim[1] <= 0 && sh.Lim[2] >= c.W && sh.Lim[3] >= c.H
+		return g.Opaque != 0 && g.Blend == 0 && sh.Repeated == 0 && sh.Lim[0] <= 0 && sh.Lim[1] <= 0 && sh.Lim[2] >= c.W && sh.Lim[3] >= c.H
 	}
 	return false
 }

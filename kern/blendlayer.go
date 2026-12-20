@@ -106,6 +106,15 @@ func blendLayerLowp(dst, src []byte, mode uint8, alpha float32) {
 	}
 }
 
+// BlendLayerHighp is BlendLayer in Skia's highp pipeline for every mode,
+// as it draws an image with a blend mode.
+func BlendLayerHighp(dst, src []byte, mode uint8, alpha float32) {
+	if mode > BlendLuminosity {
+		mode = 0
+	}
+	blendLayerHighp(dst, src, mode, alpha)
+}
+
 func blendLayerHighp(dst, src []byte, mode uint8, alpha float32) {
 	const inv = float32(1.0 / 255)
 	n := min(len(dst), len(src)) &^ 3
@@ -117,7 +126,7 @@ func blendLayerHighp(dst, src []byte, mode uint8, alpha float32) {
 				s[k] = float32(s[k] * alpha)
 			}
 		}
-		o := blendF(mode, s, d)
+		o := blendHighp(mode, s, d)
 		for k := range o {
 			dst[i+k] = byte(math.RoundToEven(float64(min(max(float32(o[k]*255), 0), 255))))
 		}
@@ -246,5 +255,72 @@ func nonSeparable(mode uint8, s, d [4]float32) [4]float32 {
 		o[k] = FMA32(s[k], 1-da, FMA32(d[k], 1-sa, b[k]))
 	}
 	o[3] = sa + FMA32(-sa, da, da)
+	return o
+}
+
+// BlendOverF draws premultiplied color s over pixel p in blend mode, as
+// Skia's highp raster pipeline blends a shader's color, and lerps the
+// result from p by coverage k, rounding to bytes.
+func BlendOverF(p []byte, s [4]float32, mode uint8, k float32) {
+	var d [4]float32
+	for i := range d {
+		d[i] = float32(p[i]) * (1.0 / 255)
+	}
+	o := blendHighp(mode, s, d)
+	for i, v := range o {
+		if k != 1 {
+			v = FMA32(v-d[i], k, d[i])
+		}
+		p[i] = byte(unorm(v))
+	}
+}
+
+// blendHighp is Skia's highp blend stage for any mode but plus-lighter.
+func blendHighp(mode uint8, s, d [4]float32) [4]float32 {
+	sa, da := s[3], d[3]
+	var o [4]float32
+	switch mode {
+	case BlendMultiply:
+		for k := range o {
+			o[k] = float32(float32(s[k]*(1-da))+float32(d[k]*(1-sa))) + float32(s[k]*d[k])
+		}
+		return o
+	case BlendScreen:
+		for k := range o {
+			o[k] = FMA32(-s[k], d[k], s[k]+d[k])
+		}
+		return o
+	case BlendDarken, BlendLighten, BlendDifference, BlendExclusion, BlendHardLight, BlendOverlay:
+	case BlendNormal:
+		for k := range o {
+			o[k] = FMA32(d[k], 1-sa, s[k])
+		}
+		return o
+	default:
+		return blendF(mode, s, d)
+	}
+	for k := range 3 {
+		cs, cd := s[k], d[k]
+		sd := float32(cs * cd)
+		switch mode {
+		case BlendDarken:
+			o[k] = (cs + cd) - max(float32(cs*da), float32(cd*sa))
+		case BlendLighten:
+			o[k] = (cs + cd) - min(float32(cs*da), float32(cd*sa))
+		case BlendDifference:
+			m := min(float32(cs*da), float32(cd*sa))
+			o[k] = (cs + cd) - (m + m)
+		case BlendExclusion:
+			o[k] = (cs + cd) - (sd + sd)
+		default:
+			v := sd + sd
+			if mode == BlendHardLight && cs+cs > sa || mode == BlendOverlay && cd+cd > da {
+				m := float32((da - cd) * (sa - cs))
+				v = float32(sa*da) - (m + m)
+			}
+			o[k] = float32(float32(cs*(1-da))+float32(cd*(1-sa))) + v
+		}
+	}
+	o[3] = FMA32(da, 1-sa, sa)
 	return o
 }

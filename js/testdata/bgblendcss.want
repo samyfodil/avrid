@@ -1,0 +1,10 @@
+a: multiply, screen, multiply
+b: overlay, luminosity, overlay
+c: normal
+d: multiply
+e: normal
+f: difference
+g: color-dodge, hue | background-blend-mode: color-dodge, hue; | color-dodge
+g2: color-dodge, hue
+g3: color-dodge, hue true false
+g4: inherit normal, normal

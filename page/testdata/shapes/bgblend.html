@@ -1,0 +1,18 @@
+<!doctype html><style>
+body { margin: 0; background: #e8e0d0 }
+div { position: absolute; width: 60px; height: 50px }
+#a { left: 4px; top: 4px; background: linear-gradient(red, blue) yellow; background-blend-mode: multiply }
+#b { left: 72px; top: 4px; background: radial-gradient(circle, white, black) , linear-gradient(90deg, orange, teal) #808; background-blend-mode: screen }
+#c { left: 140px; top: 4px; background: linear-gradient(45deg, #f00a, #0f08); background-blend-mode: difference }
+#d { left: 208px; top: 4px; background: linear-gradient(red, transparent), linear-gradient(90deg, cyan, magenta) gray; background-blend-mode: normal, overlay }
+#e { left: 4px; top: 62px; background: linear-gradient(90deg, #36c, #fc3) #c63; background-blend-mode: luminosity }
+#f { left: 72px; top: 62px; border: 3px solid #333; border-radius: 12px; width: 54px; height: 44px; background: linear-gradient(white, black) coral; background-blend-mode: color-burn }
+#g { left: 140px; top: 62px; padding: 6px; width: 48px; height: 38px; background: linear-gradient(90deg, lime, navy) content-box pink; background-blend-mode: hard-light }
+#h { left: 208px; top: 62px; background: url(blendtile.png) gold; background-blend-mode: darken }
+#i { left: 4px; top: 120px; background: url(blendtile.png), linear-gradient(teal, white) ; background-blend-mode: exclusion, color-dodge }
+#j { left: 72px; top: 120px; background: url(blendtile.png) no-repeat 10px 10px, #49f; background-blend-mode: hue }
+#k { left: 140px; top: 120px; opacity: .7; background: linear-gradient(red, blue) yellow; background-blend-mode: saturation, lighten }
+#l { left: 208px; top: 120px; background: linear-gradient(red, blue) yellow; background-blend-mode: soft-light; transform: rotate(8deg) }
+</style>
+<div id=a></div><div id=b></div><div id=c></div><div id=d></div><div id=e></div><div id=f></div>
+<div id=g></div><div id=h></div><div id=i></div><div id=j></div><div id=k></div><div id=l></div>

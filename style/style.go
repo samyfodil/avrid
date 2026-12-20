@@ -915,6 +915,10 @@ type Ext struct {
 	// box with another is a stacking context, blended into what is under
 	// it in the nearest one around it.
 	Blend uint8
+	// BgBlend is background-blend-mode, BgBlendN modes of 4 bits each
+	// as indexes in BlendModes, the first lowest; 0 modes for normal.
+	BgBlend  uint32
+	BgBlendN uint8
 	// Ellipsis is text-overflow: ellipsis.
 	Ellipsis bool
 	// WebkitBox is set if display is -webkit-box or -webkit-inline-box,
@@ -1698,6 +1702,15 @@ func (l *Layers) Layer(m *pagemem.Memory, k, i int) BgItem {
 		return *(*BgItem)(m.Ptr(ref + 4 + uint32(i%n)*uint32(unsafe.Sizeof(BgItem{}))))
 	}
 	return BgItem{Pos: l.Pos, Pct: l.PosPct, Size: l.Size, SizePct: l.SizePct, Flags: l.Flags}
+}
+
+// BgBlendMode is the background-blend-mode of background layer i, an
+// index in BlendModes.
+func (s *Ext) BgBlendMode(i int) uint8 {
+	if s.BgBlendN == 0 {
+		return 0
+	}
+	return uint8(s.BgBlend >> (4 * (i % int(s.BgBlendN))) & 15)
 }
 
 // Bg is s's background as Layers, whose top layer is image.

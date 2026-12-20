@@ -46,6 +46,12 @@ type engine struct {
 	// borderDepth is the deepest the layers of a border's opacity groups
 	// nest.
 	borderDepth int
+	// canvasBase is the color the canvas is cleared to under the root's
+	// background.
+	canvasBase uint32
+	// bgBlend is the style of the box whose background layers are drawn,
+	// while they are, if any has a background-blend-mode.
+	bgBlend *style.Ext
 	// bleeding is set while borders are drawn in a box's bleed layer (see
 	// bleedLayer), which alone clips them to the border box's edge.
 	bleeding bool
@@ -2300,6 +2306,7 @@ func (e *engine) canvasBackground() (color uint32, from, root dom.Ref) {
 		if e.res != nil && (e.res.Transparent || e.res.Frame != FramePage && dark == (e.res.Frame == FrameDark)) {
 			base = 0
 		}
+		e.canvasBase = base
 		if s := e.styleOf(html); has(s) {
 			return blendOver(s.Background, base), html, html
 		}
@@ -2331,7 +2338,27 @@ func (e *engine) canvasImages(bg int, w, h int32) {
 	e.list.setKey(phaseBg)
 	lo := e.list.borders()
 	l := x.Bg(s.BgImage)
+	// ViewPainter::PaintRootElementGroup blends the root's layers onto
+	// the canvas, in a layer of their own over the base color unless the
+	// root's color is opaque.
+	iso := -1
+	if x.BgBlendN != 0 && !e.dry {
+		e.bgBlend = x
+		e.borderDepth = max(e.borderDepth, 1)
+		if s.Background>>24 != 255 && e.canvasBase>>24 != 0 {
+			e.list.Background = e.canvasBase
+			iso = e.list.add(CmdLayer, 0, 0, w, h, 255<<24|LayerClipBounds, 0)
+			if s.Background>>24 != 0 {
+				e.list.add(CmdRect, 0, 0, w, h, s.Background, 0)
+			}
+			e.borderDepth = max(e.borderDepth, 2)
+		}
+	}
 	e.bgLayers(&l, origin, [4]int32{0, 0, w, h}, [4]int32{0, 0, w, h}, &r, false, allLayers)
+	e.bgBlend = nil
+	if iso >= 0 {
+		e.list.add(CmdLayerEnd, 0, 0, w, h, 255<<24, 0)
+	}
 	e.list.after(bg, lo)
 	e.list.setKey(key)
 }

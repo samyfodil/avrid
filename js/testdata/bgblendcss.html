@@ -1,0 +1,23 @@
+<!doctype html><style>
+#a { background: url(x.png), url(y.png), red; background-blend-mode: multiply, Screen }
+#b { background-image: url(x.png), url(y.png), url(z.png); background-blend-mode: overlay, luminosity }
+#c { background-blend-mode: plus-lighter }
+#d { background-blend-mode: multiply; background: blue }
+#e { background-blend-mode: multiply, }
+#f { background-blend-mode: difference, normal, exclusion }
+</style>
+<div id=a></div><div id=b></div><div id=c></div><div id=d></div><div id=e></div><div id=f></div><div id=g></div>
+<script>
+const out = [];
+for (const id of ['a', 'b', 'c', 'd', 'e', 'f']) out.push(id + ': ' + getComputedStyle(document.getElementById(id)).backgroundBlendMode);
+const g = document.getElementById('g');
+g.style.backgroundBlendMode = 'COLOR-DODGE , hue';
+out.push('g: ' + g.style.backgroundBlendMode + ' | ' + g.style.cssText + ' | ' + getComputedStyle(g).backgroundBlendMode);
+g.style.backgroundImage = 'url(x.png), url(y.png)';
+out.push('g2: ' + getComputedStyle(g).backgroundBlendMode);
+g.style.backgroundBlendMode = 'bogus';
+out.push('g3: ' + g.style.backgroundBlendMode + ' ' + CSS.supports('background-blend-mode', 'soft-light') + ' ' + CSS.supports('background-blend-mode', 'plus-lighter'));
+g.style.setProperty('background-blend-mode', 'inherit');
+out.push('g4: ' + g.style.getPropertyValue('background-blend-mode') + ' ' + getComputedStyle(g).backgroundBlendMode);
+window.result = out.join('\n');
+</script>

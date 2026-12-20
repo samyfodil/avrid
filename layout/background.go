@@ -154,7 +154,10 @@ func (e *engine) bgLayers(x *style.Layers, origin, clip, dest [4]int32, cr *[4][
 	if clip[2] <= clip[0] || clip[3] <= clip[1] {
 		return
 	}
+	blend := -1
+	defer e.bgBlendEnd(&blend)
 	for i := n - 1; i >= 0; i-- {
+		e.bgBlendEnd(&blend)
 		switch {
 		case pick >= oneLayer:
 			if i != pick-oneLayer {
@@ -166,6 +169,12 @@ func (e *engine) bgLayers(x *style.Layers, origin, clip, dest [4]int32, cr *[4][
 		img, stops := style.GetImage(e.mem, layers[i])
 		if img.Kind == 0 {
 			continue
+		}
+		if e.bgBlend != nil {
+			if m := e.bgBlend.BgBlendMode(i); m != 0 {
+				blend = e.list.add(CmdLayer, clip[0], clip[1], clip[2]-clip[0], clip[3]-clip[1], 255<<24|LayerClipBounds, 0)
+				e.list.Cmds.At(blend).Color |= uint32(m) << 8
+			}
 		}
 		var pix pagemem.Ref
 		var svg dom.Ref
@@ -246,6 +255,65 @@ func (e *engine) bgLayers(x *style.Layers, origin, clip, dest [4]int32, cr *[4][
 			continue
 		}
 	}
+}
+
+// bgBlendEnd ends the layer *open opened for a background layer with a
+// blend mode, as Blink draws its image with the mode onto the layers
+// under it, and sets *open to -1. A layer that drew nothing is dropped.
+func (e *engine) bgBlendEnd(open *int) {
+	if *open < 0 {
+		return
+	}
+	at := *open
+	*open = -1
+	if e.list.Cmds.Len() == at+1 {
+		e.list.Cmds.Truncate(at)
+		return
+	}
+	if e.list.Cmds.Len() == at+2 {
+		// A gradient alone is drawn with the mode, in floats, as Skia
+		// draws it: the layer is left an empty draw.
+		l, c := e.list.Cmds.At(at), e.list.Cmds.At(at+1)
+		if c.Kind != CmdShape {
+			c = nil
+		}
+		if sh := e.lone(c); sh != nil && sh.Fill != 0 && sh.FillImage == 0 && sh.Repeated == 0 && sh.Grad == 0 {
+			g := e.frame.AllocUninit(uint32(unsafe.Sizeof(Gradient{})), 4)
+			gr := (*Gradient)(e.mem.Ptr(g))
+			*gr = *(*Gradient)(e.mem.Ptr(sh.Fill))
+			gr.Blend = l.Color >> 8 & 0x1f
+			sh.Fill = g
+			*l = Cmd{Kind: CmdRect, X: l.X, Y: l.Y, Clip: l.Clip}
+			return
+		}
+	}
+	c := *e.list.Cmds.At(at)
+	c.Kind, c.Color = CmdLayerEnd, 255<<24|LayerBlend|c.Color&0x1f00
+	// Skia blends a gradient or an image it repeats in its highp pipeline,
+	// an image it draws once in its lowp one.
+	highp := false
+	for i := at + 1; i < e.list.Cmds.Len(); i++ {
+		k := e.list.Cmds.At(i)
+		if k.Kind != CmdShape {
+			continue
+		}
+		if sh := (*Shape)(e.mem.Ptr(k.Mask)); sh.FillImage == 0 || sh.Rep != 0 {
+			highp = true
+		}
+	}
+	if highp {
+		c.Color |= LayerHighp
+	}
+	e.list.Cmds.At(at).Color &^= 0x1f00
+	e.list.Cmds.Push(c)
+}
+
+// lone is the Shape of CmdShape c, or nil if c is nil.
+func (e *engine) lone(c *Cmd) *Shape {
+	if c == nil {
+		return nil
+	}
+	return (*Shape)(e.mem.Ptr(c.Mask))
 }
 
 // fixedArea is the positioning area of a background fixed in the

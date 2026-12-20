@@ -862,6 +862,40 @@ func (a *applier) apply(p Prop, mem *pagemem.Memory, toks []css.Token) bool {
 			}
 		}
 		return false
+	case pBackgroundBlendMode:
+		var modes uint32
+		n := 0
+		for {
+			w, ok := r.ident()
+			if !ok {
+				return false
+			}
+			k := -1
+			for i, m := range BlendModes[:16] {
+				if equalFold(w, m) {
+					k = i
+				}
+			}
+			if k < 0 {
+				return false
+			}
+			if n < 8 {
+				modes |= uint32(k) << (4 * n)
+				n++
+			}
+			if r.done() {
+				break
+			}
+			if !r.comma() {
+				return false
+			}
+		}
+		x := a.ext()
+		x.BgBlend, x.BgBlendN = modes, uint8(n)
+		if modes == 0 {
+			x.BgBlendN = 0
+		}
+		return true
 	case pTextOverflow:
 		ellipsis := r.keyword("ellipsis")
 		if !ellipsis && !r.keyword("clip") || !r.done() {

@@ -355,6 +355,16 @@ func (c *computed) value(prop string) string {
 		return "auto"
 	case "mix-blend-mode":
 		return style.BlendModes[x.Blend]
+	case "background-blend-mode":
+		n := 0
+		for ref := c.s.BgImage; ref != 0; ref = c.imageNext(ref) {
+			n++
+		}
+		items := make([]string, max(n, 1))
+		for i := range items {
+			items[i] = style.BlendModes[x.BgBlendMode(i)]
+		}
+		return strings.Join(items, ", ")
 	case "text-overflow":
 		if x.Ellipsis {
 			return "ellipsis"

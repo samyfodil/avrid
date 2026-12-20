@@ -720,6 +720,8 @@ func band(cmds []layout.Cmd, clips []layout.Clip, order []uint32, glyphs, mem *p
 				} else if savesAt[depth] {
 					end := &cmds[i+1]
 					saves[depth] = saved{end: end, ops: layout.LayerOpRects(mem, end.Mask)}
+				} else if c.Color&layout.LayerClipBounds != 0 && depth > 1 {
+					savesAt[depth], saves[depth] = savesAt[depth-1], saves[depth-1]
 				}
 			}
 			under := dst
@@ -768,9 +770,12 @@ func band(cmds []layout.Cmd, clips []layout.Clip, order []uint32, glyphs, mem *p
 				}
 				for y := r0; y < r1; y++ {
 					o := (y-y0)*stride + 4*x0
-					if mode == kern.BlendNormal {
+					switch {
+					case c.Color&layout.LayerHighp != 0:
+						kern.BlendLayerHighp(dst[o:o+4*(x1-x0)], src[o:o+4*(x1-x0)], mode, op)
+					case mode == kern.BlendNormal:
 						kern.RestoreSaved(dst[o:o+4*(x1-x0)], src[o:o+4*(x1-x0)], a)
-					} else {
+					default:
 						kern.BlendLayer(dst[o:o+4*(x1-x0)], src[o:o+4*(x1-x0)], mode, op)
 					}
 				}
@@ -990,6 +995,10 @@ func gradientCovered(g *layout.Gradient, sh *layout.Shape, c *layout.Cmd, row, c
 		hi--
 	}
 	if lo == hi {
+		return
+	}
+	if g.Blend != 0 {
+		gradientBlend(g, sh, c, row[4*lo:4*hi], cov[lo:hi], rgba, x+lo, y, fr, sv)
 		return
 	}
 	if p, ok := flatBytes(g, nil); ok {

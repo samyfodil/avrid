@@ -296,6 +296,19 @@ func (e *engine) decorate(s *style.Style, bg int, x, y, w, h float32) {
 			bleed = e.bleedLayer(x0, y0, x1, y1, &r)
 			e.borderDepth = 0
 		}
+		// Blink draws a background with a blend mode in a layer of its own,
+		// its color under its images (BoxPainterBase::PaintFillLayers).
+		iso := -1
+		if images && ex.BgBlendN != 0 && !e.dry {
+			iso = e.list.add(CmdLayer, x0, y0, x1-x0, y1-y0, 255<<24|LayerClipBounds, 0)
+			if c := e.list.Cmds.At(bg); c.W > 0 && c.H > 0 && c.Color>>24 != 0 && bleed == 0 && !round {
+				at := e.list.add(CmdRect, c.X, c.Y, c.W, c.H, c.Color, 0)
+				if e.clipDeco {
+					e.addClipRun(at, at+1, clipRun{aa: [4]float32{float32(x0), float32(y0), float32(x1), float32(y1)}, hasAA: true})
+				}
+				c.W, c.H = 0, 0
+			}
+		}
 		if bleed != 0 && ex.BgFlags&(style.BgClipPadding|style.BgClipContent) == 0 {
 			// Blink fills the border box, which the layer's clip rounds.
 			if s.Background>>24 != 0 {
@@ -319,8 +332,17 @@ func (e *engine) decorate(s *style.Style, bg int, x, y, w, h float32) {
 				// The layer's clip rounds the images of the border box.
 				ir = &[4][2]float32{}
 			}
+			if iso >= 0 {
+				e.bgBlend = ex
+			}
 			e.bgImages(s, x0, y0, x1, y1, ir, pick)
-			e.bgBox, e.bgCmd = 0, 0
+			e.bgBox, e.bgCmd, e.bgBlend = 0, 0, nil
+		}
+		if iso >= 0 {
+			end := *e.list.Cmds.At(iso)
+			end.Kind, end.Color = CmdLayerEnd, 255<<24
+			e.list.Cmds.Push(end)
+			e.borderDepth = max(e.borderDepth, 2)
 		}
 		e.shapeInset = [4]float32{}
 		if inset {

@@ -345,6 +345,8 @@ func coverRow(f *filler, row, mask, rgba []byte, plain bool, x0, y, lo, hi int) 
 	case lo >= hi:
 	case plain:
 		blitMask(f, row[4*lo:4*hi], mask[lo:hi], nil)
+	case f.g != nil && f.g.Blend != 0 && f.sh.Repeated == 0:
+		gradientBlend(f.g, f.sh, f.c, row[4*lo:4*hi], mask[lo:hi], rgba, x0+lo, y, f.fr, f.sv)
 	case f.g != nil && f.sh.Repeated == 0 && f.g.Flat == layout.FlatBytes && (f.kg == nil || f.kg.Faded == 0):
 		kern.BlendMaskLowpPremul(row[4*lo:4*hi], mask[lo:hi], f.g.FlatColor)
 	case f.g != nil && f.kg != nil && f.sh.Repeated == 0:
@@ -438,6 +440,10 @@ func boxMask(mask []byte, x0, bx0, bx1, hx0, hx1 int) {
 // gradientSpan paints row, the pixels from column x on row y, with g, in
 // layer sv if Skia saves it.
 func gradientSpan(g *layout.Gradient, kg *kern.Grad, sh *layout.Shape, c *layout.Cmd, row, rgba []byte, x, y int, fr *frame, sv *saved) {
+	if g.Blend != 0 {
+		gradientBlend(g, sh, c, row, nil, rgba, x, y, fr, sv)
+		return
+	}
 	if p, ok := flatBytes(g, kg); ok {
 		if p>>24 == 0xff {
 			kern.Fill(row, p)
@@ -463,6 +469,24 @@ func gradientSpan(g *layout.Gradient, kg *kern.Grad, sh *layout.Shape, c *layout
 	}
 	for i, t := range ts {
 		layout.SrcOver(row[4*i:4*i+4], g.Float(t, d.x, d.y))
+		d.next()
+	}
+}
+
+// gradientBlend draws g over row, the pixels from column x on row y, in
+// its blend mode, each pixel lerped by its coverage in cov, if not nil.
+func gradientBlend(g *layout.Gradient, sh *layout.Shape, c *layout.Cmd, row, cov, rgba []byte, x, y int, fr *frame, sv *saved) {
+	ts := floats(rgba[:len(row)])
+	gradientTs(g, sh, c, ts, x, y, fr)
+	d := newDither(g, sh, c, x, y, fr, sv)
+	for i, t := range ts {
+		k := float32(1)
+		if cov != nil {
+			k = float32(cov[i]) * (1.0 / 255)
+		}
+		if k != 0 {
+			kern.BlendOverF(row[4*i:4*i+4], g.Float(t, d.x, d.y), uint8(g.Blend), k)
+		}
 		d.next()
 	}
 }

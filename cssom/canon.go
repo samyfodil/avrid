@@ -18,7 +18,7 @@ func canon(name, v string, ok Valid) string {
 	if name == "overflow-wrap" || name == "word-break" {
 		return strings.ToLower(v)
 	}
-	color := strings.HasSuffix(name, "color")
+	lower := strings.HasSuffix(name, "color") || name == "background-blend-mode" || name == "mix-blend-mode"
 	for i, p := range ps {
 		switch {
 		case p == "/" || p == ",":
@@ -34,7 +34,7 @@ func canon(name, v string, ok Valid) string {
 				if n == "0" && !ok(name, "1") && ok(name, "0px") {
 					ps[i] = "0px"
 				}
-			} else if color && ident(p) {
+			} else if lower && ident(p) {
 				ps[i] = strings.ToLower(p)
 			}
 		}

@@ -306,8 +306,10 @@ I and U, undo and redo, copy, cut and paste, and drag and drop. A gap remains: a
 - `mix-blend-mode` and `isolation` are drawn as Chrome draws them, on boxes, inline boxes and SVG
   elements, except next to a mask, a `clip-path` or a backdrop filter around the same box. A
   gradient in a blended layer under a transform is a level or two off, and a translucent canvas
-  color under a root blend is drawn outside the root's layer. Neither `background-blend-mode`
-  nor the CSS `zoom` property is applied.
+  color under a root blend is drawn outside the root's layer. `background-blend-mode` is drawn as
+  Chrome draws it, except that a scaled image blended in a mode is a few levels off, sampled as
+  Skia's legacy blitter samples it rather than in its raster pipeline, and the layers of
+  `background-attachment: local` are not blended. The CSS `zoom` property is not applied.
 - `getComputedStyle` gives a pseudo-element's style as Chrome does, but `::highlight(name)`,
   pseudo-classes after `::part()` and the newer pseudo-elements (`::checkmark`, `::picker-icon`,
   `::scroll-marker-group`, `::column`, `::view-transition-*`) take no author rules. Highlight
