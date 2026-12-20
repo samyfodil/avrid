@@ -1019,9 +1019,9 @@ class AnimationEffect {
 	constructor(key = undefined) {
 		if (key !== made) illegal('AnimationEffect');
 	}
-	getTiming() { return timingOut(stateOf(this, E).timing); }
+	getTiming() { return timingOut(cssFresh(stateOf(this, E)).timing); }
 	getComputedTiming() {
-		const es = stateOf(this, E), t = es.timing, r = timeAt(es);
+		const es = cssFresh(stateOf(this, E)), t = es.timing, r = timeAt(es);
 		return { delay: t.delay * 1000, direction: t.direction, duration: t.duration === 'auto' ? 0 : t.duration * 1000, easing: t.easing.text,
 			endDelay: t.endDelay * 1000, fill: t.fill === 'auto' ? 'none' : t.fill, iterationStart: t.iterationStart, iterations: t.iterations,
 			activeDuration: r.active * 1000, currentIteration: r.iteration, endTime: r.end * 1000, localTime: r.local == null ? null : r.local * 1000,
@@ -1030,10 +1030,19 @@ class AnimationEffect {
 	updateTiming(timing = undefined) {
 		const es = stateOf(this, E);
 		const op = "execute 'updateTiming' on 'AnimationEffect'";
-		Object.assign(es.timing, checkTiming(readTiming(timing, op, 'OptionalEffectTiming'), op));
+		const t = checkTiming(readTiming(timing, op, 'OptionalEffectTiming'), op);
+		Object.assign(es.timing, t);
+		if (es.css) cssTimingOut(es, t);
 		if (es.anim) updateFinished(es.anim, false, false);
 		flush();
 	}
+}
+
+// cssFresh is effect es, its timing that of the document styled now if
+// it is a CSS animation's or transition's.
+function cssFresh(es) {
+	if (es.css && es.anim?.css && !es.anim.css.gone) cssSync(cssRecords(true));
+	return es;
 }
 
 function newEffect(fx, target, frames, o) {
@@ -1155,10 +1164,27 @@ function cssRecords(fresh) {
 }
 
 // cssTiming is the timing of the effect of r: an animation's timing
-// function eases its keyframes, a transition's the effect.
-const cssTiming = r => ({ delay: r.delay, direction: r.direction, duration: r.duration,
+// function eases its keyframes, a transition's the effect. over is what
+// updateTiming set, which the animation's properties no longer change.
+const cssTiming = (r, over) => ({ delay: r.delay, direction: r.direction, duration: r.duration,
 	easing: r.transition ? parseEasing(r.easing) ?? linearEasing : linearEasing, endDelay: 0, fill: r.fill, iterationStart: 0,
-	iterations: r.iterations });
+	iterations: r.iterations, ...over });
+
+// cssTimingOut gives the Go side timing t that updateTiming set on the
+// effect es of a CSS animation, as Blink's CSSAnimation then ignores
+// the animation-* properties it sets.
+function cssTimingOut(es, t) {
+	es.cssOver = { ...es.cssOver, ...t };
+	const c = es.anim?.css;
+	if (!c || c.gone || c.transition) return;
+	const keys = ['duration', 'delay', 'endDelay', 'iterations', 'iterationStart', 'direction', 'fill', 'easing'];
+	let set = 0;
+	keys.forEach((k, i) => { if (k in t) set |= 1 << i; });
+	const e = t.easing;
+	if (e && !e.bez && !e.steps) set &= ~128;
+	H.setCSSAnimTiming(c.id, set, t.duration === 'auto' ? 0 : t.duration ?? 0, t.delay ?? 0, t.endDelay ?? 0, t.iterations ?? 1,
+		t.iterationStart ?? 0, t.direction ?? 'normal', t.fill ?? 'none', ...(e?.bez ?? [0, 0, 1, 1]), e?.steps ?? 0, e?.jump ?? 'end');
+}
 
 function cssMake(r) {
 	const a = new (r.transition ? CSSTransition : CSSAnimation)(made);
@@ -1178,7 +1204,7 @@ function cssMake(r) {
 // cssFollow sets the clock of s to the Go side's, r: one made since the
 // last frame is pending, its start time not known yet.
 function cssFollow(s, r) {
-	s.effect.timing = cssTiming(r);
+	s.effect.timing = cssTiming(r, s.effect.cssOver);
 	if (r.fresh) {
 		s.start = null;
 		s.hold = r.held ? r.hold : 0;
@@ -1201,7 +1227,7 @@ function cssSync(recs) {
 	for (const [id, a] of cssMade) {
 		const s = A.get(a), r = recs.get(id);
 		if (r) {
-			if (s.css.script) s.effect.timing = cssTiming(r);
+			if (s.css.script) s.effect.timing = cssTiming(r, s.effect.cssOver);
 			else cssFollow(s, r);
 			continue;
 		}

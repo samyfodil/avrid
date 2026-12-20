@@ -58,8 +58,11 @@ of its own.
 `getAnimations` lists CSS animations and transitions as `CSSAnimation` and `CSSTransition`
 objects, in Chrome's order, and scripts can play, pause, seek, finish, cancel and change the rate
 of them. What their effects lack: `getKeyframes()` gives no keyframes (Chrome lists their properties
-in the order of a Blink hash set), and `updateTiming`,
-`setKeyframes` and a new `target` or `effect` do not change how the page is styled.
+in the order of a Blink hash set); `setKeyframes` and a new `target` or `effect` do not change
+how the page is styled. `updateTiming` restyles a CSS animation, not a transition, but not with a
+`linear()` easing; and the style resolved as the animation's properties change, which Chrome times
+by those properties alone, lasts until the next restyle of any element, where Chrome keeps it until
+the element itself is restyled.
 
 CSS Typed OM's `computedStyleMap()` gives `transform` as the one matrix it comes to, where
 Chrome gives the list of functions, and Typed OM cannot set properties Chrome has that avrid's

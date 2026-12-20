@@ -24,6 +24,18 @@ func (p *Page) CSSAnims(now float64, fresh bool) []CSSAnim {
 	return out
 }
 
+// AnimTiming is timing a script's updateTiming gave a CSS animation.
+type AnimTiming = style.Timing
+
+// SetCSSAnimTiming sets members of the timing of CSS animation id as a
+// script's updateTiming did, as style.Computer.SetCSSAnimTiming does,
+// restyling its element.
+func (p *Page) SetCSSAnimTiming(id uint64, t AnimTiming) {
+	if n := p.styler.SetCSSAnimTiming(id, t); n != 0 {
+		p.styleChanged(n)
+	}
+}
+
 // SetCSSAnim sets the clock of CSS animation or transition id as a script
 // set it, as style.Computer.SetCSSAnim does, restyling its element.
 func (p *Page) SetCSSAnim(id uint64, start, hold float64, held, cancelled bool) {

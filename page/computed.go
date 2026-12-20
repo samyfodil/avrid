@@ -292,7 +292,7 @@ func (c *computed) value(prop string) string {
 		return c.margin(side)
 	}
 	if side, ok := sideOf(prop, "padding-", ""); ok {
-		return px(c.pad(side))
+		return px(c.given(4+side, c.pad(side)))
 	}
 	if side, ok := sideOf(prop, "border-", "-width"); ok {
 		return px(s.Border[side])
@@ -832,6 +832,15 @@ func (c *computed) slot(v float32, i int) float32 {
 	return v
 }
 
+// given is v, the margin or padding of Ext.Given's slot i, as given in
+// px, as Chrome gives a fixed length.
+func (c *computed) given(i int, v float32) float32 {
+	if e := c.x.Given[i]; e != 0 && unit(e) == v {
+		return e
+	}
+	return v
+}
+
 // unit is v as Blink's LayoutUnit holds it: in 1/64 px, toward zero.
 func unit(v float32) float32 { return float32(math.Trunc(float64(v)*64)) / 64 }
 
@@ -906,7 +915,7 @@ func (c *computed) margin(side int) string {
 		return c.setLength(s.Margin[side], false, style.SlotMargin+side)
 	}
 	if !auto {
-		return px(c.slot(s.Margin[side], style.SlotMargin+side))
+		return px(c.given(side, c.slot(s.Margin[side], style.SlotMargin+side)))
 	}
 	if side == style.Top || side == style.Bottom || !s.Display.BlockLevel() || s.Float != style.FloatNone {
 		return "0px"

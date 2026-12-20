@@ -726,6 +726,9 @@ const (
 // interned like styles.
 type Ext struct {
 	Clip [4]float32 // clip: rect() offsets from the border box's top left, or ClipAuto
+	// Given is the margins, then the paddings, in px as given where Margin
+	// or Pad holds them cut to a 64th of a pixel, else 0.
+	Given [8]float32
 	// Radius is the corner radii, top left, top right, bottom right, bottom
 	// left, each horizontal then vertical: px plus RadiusPct percent of the
 	// border box, at least 0.

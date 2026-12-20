@@ -1,0 +1,33 @@
+<!doctype html><style>
+@keyframes move { from { margin-left: 0 } to { margin-left: 100px } }
+@keyframes fade { from { opacity: 0 } to { opacity: 1 } }
+#a { animation: move 10s linear -5s paused; width: 10px; height: 10px }
+#b { animation: fade 4s ease-in -1s paused both; width: 10px; height: 10px }
+</style>
+<div id=a></div><div id=b></div>
+<script>
+const out = [];
+const a = document.getElementById('a'), b = document.getElementById('b');
+const ml = el => el.id === 'a' ? getComputedStyle(el).marginLeft : (+getComputedStyle(el).opacity).toFixed(4);
+const [an] = a.getAnimations(), [bn] = b.getAnimations();
+const t = x => { const k = x.effect.getTiming(), c = x.effect.getComputedTiming(); return [k.duration, k.delay, k.endDelay, k.iterations, k.iterationStart, k.direction, k.fill, k.easing, c.activeDuration, c.endTime, +(c.progress ?? -1).toFixed(4), c.currentIteration].join(' '); };
+const step = (name, el, x, f) => { f(); out.push(name + ': ' + ml(el) + ' | ' + t(x)); };
+step('start', a, an, () => {});
+step('duration', a, an, () => an.effect.updateTiming({ duration: 20000 }));
+step('delay', a, an, () => an.effect.updateTiming({ delay: -8000 }));
+step('iterationStart', a, an, () => an.effect.updateTiming({ iterationStart: 0.5 }));
+step('direction', a, an, () => an.effect.updateTiming({ direction: 'reverse' }));
+step('easing', a, an, () => an.effect.updateTiming({ easing: 'steps(4)' }));
+step('css change', a, an, () => { a.style.animationDuration = '1s'; a.style.animationDirection = 'normal'; a.style.animationDelay = '-0.5s'; });
+step('iterations', a, an, () => an.effect.updateTiming({ iterations: 0.2, direction: 'normal', easing: 'linear', iterationStart: 0 }));
+step('fill none', a, an, () => an.effect.updateTiming({ fill: 'none' }));
+step('fill forwards', a, an, () => an.effect.updateTiming({ fill: 'forwards' }));
+step('restyled', a, an, () => { a.style.animationDuration = '30s'; ml(a); a.style.color = 'red'; });
+step('endDelay', a, an, () => an.effect.updateTiming({ iterations: 1, endDelay: -15000, fill: 'none' }));
+step('b start', b, bn, () => {});
+step('b easing', b, bn, () => bn.effect.updateTiming({ easing: 'ease-out' }));
+step('b delay', b, bn, () => bn.effect.updateTiming({ delay: 2000 }));
+step('b infinite', b, bn, () => bn.effect.updateTiming({ delay: -9000, iterations: Infinity, direction: 'alternate', easing: 'linear' }));
+step('b css', b, bn, () => { b.style.animationIterationCount = '1'; b.style.animationFillMode = 'none'; b.style.animationTimingFunction = 'linear'; });
+window.result = out.join('\n');
+</script>

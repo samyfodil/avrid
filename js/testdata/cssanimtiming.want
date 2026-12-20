@@ -1,0 +1,17 @@
+start: 50px | 10000 -5000 0 1 0 normal none linear 10000 5000 0.5 0
+duration: 25px | 20000 -5000 0 1 0 normal none linear 20000 15000 0.25 0
+delay: 40px | 20000 -8000 0 1 0 normal none linear 20000 12000 0.4 0
+iterationStart: 90px | 20000 -8000 0 1 0.5 normal none linear 20000 12000 0.9 0
+direction: 10px | 20000 -8000 0 1 0.5 reverse none linear 20000 12000 0.1 0
+easing: 0px | 20000 -8000 0 1 0.5 reverse none steps(4) 20000 12000 0 0
+css change: 50px | 20000 -8000 0 1 0.5 reverse none steps(4) 20000 12000 0 0
+iterations: 0px | 20000 -8000 0 0.2 0 normal none linear 4000 0 -1 
+fill none: 0px | 20000 -8000 0 0.2 0 normal none linear 4000 0 -1 
+fill forwards: 20px | 20000 -8000 0 0.2 0 normal forwards linear 4000 0 0.2 0
+restyled: 20px | 20000 -8000 0 0.2 0 normal forwards linear 4000 0 0.2 0
+endDelay: 0px | 20000 -8000 -15000 1 0 normal none linear 20000 0 -1 
+b start: 0.0935 | 4000 -1000 0 1 0 normal both linear 4000 3000 0.25 0
+b easing: 0.1948 | 4000 -1000 0 1 0 normal both ease-out 4000 3000 0.3781 0
+b delay: 0.0000 | 4000 2000 0 1 0 normal both ease-out 4000 6000 0 0
+b infinite: 0.0935 | 4000 -9000 0 Infinity 0 alternate both linear Infinity Infinity 0.25 2
+b css: 0.2500 | 4000 -9000 0 Infinity 0 alternate none linear Infinity Infinity 0.25 2

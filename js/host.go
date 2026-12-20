@@ -981,6 +981,17 @@ func (r *Runtime) host() wjs.Value {
 		p.SetCSSAnim(uint64(num(c, 0)), num(c, 1), num(c, 2), c.Argument(3).ToBoolean(), c.Argument(4).ToBoolean())
 		return undef, nil
 	})
+	// setCSSAnimTiming sets members of the timing of CSS animation id as
+	// updateTiming did: [id, set bits, duration, delay, endDelay,
+	// iterations, iterationStart, direction, fill, bezier x1, y1, x2, y2,
+	// steps, jump], in seconds.
+	set("setCSSAnimTiming", func(c wjs.FunctionCall) (wjs.Value, error) {
+		t := page.AnimTiming{Set: uint8(num(c, 1)), Duration: num(c, 2), Delay: num(c, 3), EndDelay: num(c, 4), Iterations: num(c, 5),
+			IterStart: num(c, 6), Direction: c.Argument(7).String(), Fill: c.Argument(8).String(),
+			Bezier: [4]float64{num(c, 9), num(c, 10), num(c, 11), num(c, 12)}, Steps: int(num(c, 13)), Jump: c.Argument(14).String()}
+		p.SetCSSAnimTiming(uint64(num(c, 0)), t)
+		return undef, nil
+	})
 	set("boxes", func(c wjs.FunctionCall) (wjs.Value, error) {
 		b, in, l, t, ok := node(c, 0).Boxes()
 		if !ok {

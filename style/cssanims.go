@@ -2,6 +2,7 @@ package style
 
 import (
 	"math"
+	"slices"
 	"strconv"
 
 	"github.com/samyfodil/avrid/css"
@@ -115,6 +116,98 @@ func (k *Computer) SetCSSAnim(id uint64, start, hold float64, held, cancelled bo
 		}
 	}
 	return 0
+}
+
+// A Timing is timing a script's updateTiming gave a CSS animation, Set
+// the Timing bits of the members it gave, the others not used. Times are
+// in seconds; Direction and Fill are as the Web Animations API names them.
+// Easing is the effect's: a cubic Bézier, or Steps steps jumping at Jump
+// ("start", "end", "none" or "both").
+type Timing struct {
+	Set                                              uint8
+	Duration, Delay, EndDelay, Iterations, IterStart float64
+	Direction, Fill                                  string
+	Bezier                                           [4]float64
+	Steps                                            int
+	Jump                                             string
+}
+
+// Timing bits.
+const (
+	TimingDuration = 1 << iota
+	TimingDelay
+	TimingEndDelay
+	TimingIterations
+	TimingIterStart
+	TimingDirection
+	TimingFill
+	TimingEasing
+)
+
+// SetCSSAnimTiming sets members of the timing of animation id as a
+// script's updateTiming did, which its animation-* properties then no
+// longer change, as Blink's CSSAnimation ignores them. It returns the
+// element animated, or 0 if there is no such animation.
+func (k *Computer) SetCSSAnimTiming(id uint64, t Timing) dom.Ref {
+	c := &k.c
+	for key, st := range c.anims {
+		if st.id != id {
+			continue
+		}
+		o := &st.otm
+		o.dur, o.delay, o.endDelay, o.iter, o.iterStart = pick(t, TimingDuration, t.Duration, o.dur), pick(t, TimingDelay, t.Delay, o.delay),
+			pick(t, TimingEndDelay, t.EndDelay, o.endDelay), pick(t, TimingIterations, t.Iterations, o.iter), pick(t, TimingIterStart, t.IterStart, o.iterStart)
+		if t.Set&TimingDirection != 0 {
+			o.dir = uint8(max(slices.Index(directions[:], t.Direction), 0))
+		}
+		if t.Set&TimingFill != 0 {
+			o.fill = uint8(max(slices.Index(fills[:], t.Fill), 0))
+		}
+		if t.Set&TimingEasing != 0 {
+			o.fx = easing{bez: t.Bezier, steps: t.Steps, jump: uint8(max(slices.Index([]string{"end", "start", "none", "both"}, t.Jump), 0))}
+		}
+		st.over |= t.Set
+		c.anims[key] = st
+		return key.elem
+	}
+	return 0
+}
+
+func pick(t Timing, bit uint8, v, old float64) float64 {
+	if t.Set&bit != 0 {
+		return v
+	}
+	return old
+}
+
+// override gives an the timing a script set for its animation.
+func (st *animState) override(an *anim) {
+	o := &st.otm
+	set := func(bit uint8) bool { return st.over&bit != 0 }
+	if set(TimingDuration) {
+		an.dur = o.dur
+	}
+	if set(TimingDelay) {
+		an.delay = o.delay
+	}
+	if set(TimingEndDelay) {
+		an.endDelay = o.endDelay
+	}
+	if set(TimingIterations) {
+		an.iter = o.iter
+	}
+	if set(TimingIterStart) {
+		an.iterStart = o.iterStart
+	}
+	if set(TimingDirection) {
+		an.dir = o.dir
+	}
+	if set(TimingFill) {
+		an.fill = o.fill
+	}
+	if set(TimingEasing) {
+		an.fx, an.fxOn = o.fx, true
+	}
 }
 
 // animCancel fires animationcancel for the animation of key, in state st.

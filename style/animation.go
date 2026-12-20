@@ -45,6 +45,11 @@ type anim struct {
 	dir, fill        uint8
 	ease             easing
 	paused           bool
+	// endDelay, iterStart and the effect's easing fx, if fxOn, are what a
+	// script's updateTiming gave it.
+	endDelay, iterStart float64
+	fx                  easing
+	fxOn                bool
 }
 
 // animKey identifies an animation across Computes, as Chrome keeps one
@@ -83,6 +88,13 @@ type animState struct {
 	// a script cancelled it, which leaves it with no effect while its
 	// element's animation-name names it.
 	script, cancelled bool
+	// over is the Timing bits a script's updateTiming set, to otm's
+	// values, which its animation-* properties no longer change; css is
+	// the timing those properties gave at the last Compute.
+	over     uint8
+	otm, css anim
+	// cssGen is the last Compute the properties changed the timing at.
+	cssGen uint32
 }
 
 // elapsed is the animation's current time at timeline time now.
@@ -111,13 +123,35 @@ func (c *computer) clock(pseudo uint8, list []anim, i int) (float64, bool, animK
 	case !an.paused && st.paused:
 		st.start, st.paused = now-st.hold, false
 	}
-	st.gen, st.idx, st.tm = c.gen, uint8(i), *an
-	st.tm.name = nil
+	css := *an
+	css.name = nil
+	st.tm = css
+	if st.over != 0 {
+		// The style Blink resolves as the properties change is that of an
+		// effect timed by them alone, the InertEffect of its
+		// CSSAnimationUpdate; the next takes the script's timing again.
+		st.override(&st.tm)
+		if ok && !sameTiming(&st.css, &css) {
+			st.cssGen = c.gen
+		}
+		if st.cssGen != c.gen {
+			name := an.name
+			*an = st.tm
+			an.name = name
+		}
+	}
+	st.css = css
+	st.gen, st.idx = c.gen, uint8(i)
 	if c.anims == nil {
 		c.anims = map[animKey]animState{}
 	}
 	c.anims[key] = st
 	return st.elapsed(now), st.paused, key
+}
+
+func sameTiming(a, b *anim) bool {
+	return a.dur == b.dur && a.delay == b.delay && a.iter == b.iter && a.dir == b.dir && a.fill == b.fill && a.ease == b.ease &&
+		a.paused == b.paused
 }
 
 func (c *computer) animKey(pseudo uint8, list []anim, i int) animKey {
@@ -321,34 +355,56 @@ func (c *computer) animate(pass int, pseudo uint8, a *applier) {
 	}
 }
 
-// progress is the directed progress of an at time now, in seconds of the
-// document's timeline, if it has an effect, and whether it still changes
-// after now.
+// progress is the transformed progress of an at time now, in seconds of
+// the document's timeline, if it has an effect, and whether it still
+// changes after now, as the Web Animations model has them.
 func (an *anim) progress(now float64) (float64, bool, bool) {
-	t := now - an.delay
-	active := an.dur * an.iter
-	running := t < active
-	var overall float64
+	active := 0.0
+	if an.dur > 0 && an.iter > 0 {
+		active = an.dur * an.iter
+	}
+	end := max(an.delay+active+an.endDelay, 0)
+	before, after := max(min(an.delay, end), 0), max(min(an.delay+active, end), 0)
+	running := now < after
+	var t float64
+	afterPhase := false
 	switch {
-	case t < 0:
+	case now < before:
 		if an.fill&fillBackwards == 0 {
 			return 0, false, running
 		}
-	case t >= active:
+		t = max(now-an.delay, 0)
+	case now >= after:
 		if an.fill&fillForwards == 0 {
 			return 0, false, running
 		}
-		overall = an.iter
-		if an.dur > 0 {
-			overall = active / an.dur
+		t = max(min(now-an.delay, active), 0)
+		afterPhase = true
+	default:
+		t = now - an.delay
+	}
+	var overall float64
+	switch {
+	case an.dur == 0:
+		overall = an.iterStart
+		if now >= before {
+			overall += an.iter
 		}
 	default:
-		overall = t / an.dur
+		overall = t/an.dur + an.iterStart
 	}
-	p := overall - math.Floor(overall)
+	var p float64
+	if math.IsInf(overall, 0) {
+		p = math.Mod(an.iterStart, 1)
+	} else {
+		p = overall - math.Floor(overall)
+	}
 	cur := math.Floor(overall)
-	if p == 0 && overall != 0 && t >= active {
+	if p == 0 && afterPhase && t == active && an.iter != 0 {
 		p, cur = 1, cur-1
+	}
+	if afterPhase && math.IsInf(an.iter, 1) {
+		cur = math.Inf(1)
 	}
 	odd := math.Mod(cur, 2) == 1
 	switch an.dir {
@@ -362,6 +418,9 @@ func (an *anim) progress(now float64) (float64, bool, bool) {
 		if !odd {
 			p = 1 - p
 		}
+	}
+	if an.fxOn {
+		p = an.fx.at(p)
 	}
 	return p, true, running
 }

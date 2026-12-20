@@ -3521,6 +3521,7 @@ func (a *applier) margin(side int, r *reader) bool {
 		s.Margin[side] = 0
 		s.Flags |= auto
 		a.calc(SlotMargin+side, lenPct{})
+		a.given(side, lenPct{}, 0)
 		return true
 	}
 	l := a.lengths(a.emSize())
@@ -3531,7 +3532,19 @@ func (a *applier) margin(side int, r *reader) bool {
 	s.Margin[side] = layoutUnit(v)
 	s.Flags &^= auto
 	a.calc(SlotMargin+side, v)
+	a.given(side, v, s.Margin[side])
 	return true
+}
+
+// given keeps length v, of Given's slot i, where it was cut to cut.
+func (a *applier) given(i int, v lenPct, cut float32) {
+	e := float32(0)
+	if !v.has && v.prog == nil && cut != v.px {
+		e = v.px
+	}
+	if a.x.Given[i] != e {
+		a.ext().Given[i] = e
+	}
 }
 
 func (a *applier) padding(side int, r *reader) bool {
@@ -3545,6 +3558,7 @@ func (a *applier) padding(side int, r *reader) bool {
 	}
 	a.s.Pad[side] = max(layoutUnit(v), 0)
 	a.calc(SlotPad+side, v)
+	a.given(4+side, v, a.s.Pad[side])
 	return true
 }
 
