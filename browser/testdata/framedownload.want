@@ -1,0 +1,8 @@
+console Download is disallowed. The frame initiating or instantiating the download is sandboxed, but the flag ‘allow-downloads’ is not set. See https://www.chromestatus.com/feature/5706745674465280 for more details.
+console b after 2
+console b load
+console window load
+download http://127.0.0.1:P/attach.txt got.txt file /attach.txt
+download http://127.0.0.1:P/attach2.txt got.txt file /attach2.txt
+download http://127.0.0.1:P/attach4.txt got.txt file /attach4.txt
+download http://127.0.0.1:P/data.zip data.zip PK

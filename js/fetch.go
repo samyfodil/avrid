@@ -18,9 +18,11 @@ type Request struct {
 	Method, URL string
 	Header      http.Header
 	Body        []byte
-	// Document is set for a frame's document.
-	Document bool
-	Referrer string
+	// Document is set for a frame's document, and NoDownload for one of a
+	// frame sandboxed without allow-downloads, which may not become a
+	// download.
+	Document, NoDownload bool
+	Referrer             string
 	// ReferrerPolicy is the referrer policy the Referer it carries is
 	// determined by, as Referrer has it: "" for the default.
 	ReferrerPolicy string

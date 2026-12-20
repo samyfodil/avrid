@@ -79,6 +79,17 @@ type FrameNav struct {
 // loaded, or none.
 func (n *FrameNav) Gone() bool { return n.fd.rt != n.Runtime }
 
+// ErrDownloaded is the error a frame's document fails to load with when
+// the browser downloads what came in its place, as Chrome does an
+// attachment or a type it does not show: the frame keeps the document it
+// had, and fires no load event.
+var ErrDownloaded = errors.New("js: the frame's navigation became a download")
+
+// ErrDownloadBlocked is the error a frame's document fails to load with
+// when it would be a download, but the Request has NoDownload set: the
+// frame keeps the document it had, and Chrome's warning is logged.
+var ErrDownloadBlocked = errors.New("js: the sandboxed frame's navigation would be a download")
+
 func (n *FrameNav) fail(err error) {
 	if !n.Done {
 		n.Done, n.Err = true, err
@@ -448,7 +459,7 @@ func (r *Runtime) loadFrameFor(fd *frameDoc, u string, post *posted, nav *FrameN
 	iso := r.isolation()
 	opaque := sandboxedFrame(fd.el, "allow-same-origin")
 	req := &Request{Method: http.MethodGet, URL: u, Document: true, Referrer: r.page.URL(), ReferrerPolicy: policy, Dest: "iframe", Mode: "navigate",
-		Credentials: "include", Isolation: iso}
+		Credentials: "include", Isolation: iso, NoDownload: sandboxedFrame(fd.el, "allow-downloads")}
 	if nav != nil {
 		req.Referrer, req.User = "", true
 	}
@@ -589,6 +600,16 @@ func (r *Runtime) arrivedFrames() {
 		}
 		nav := fd.nav
 		fd.nav = nil
+		if errors.Is(l.err, ErrDownloaded) || errors.Is(l.err, ErrDownloadBlocked) {
+			fd.ready = nil
+			if errors.Is(l.err, ErrDownloadBlocked) && r.opt.Console != nil {
+				r.opt.Console("warn", "Download is disallowed. The frame initiating or instantiating the download is sandboxed, but the flag ‘allow-downloads’ is not set. See https://www.chromestatus.com/feature/5706745674465280 for more details.")
+			}
+			if nav != nil {
+				nav.fail(l.err)
+			}
+			continue
+		}
 		r.leftFrame(fd)
 		if fd.rt != nil {
 			fd.rt.Unload()

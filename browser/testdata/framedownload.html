@@ -1,0 +1,15 @@
+<!doctype html><link rel=icon href="data:,">
+<iframe id=a src=/attach.txt onload="console.log('a load')"></iframe>
+<iframe id=b src=/frame onload="console.log('b load')"></iframe>
+<iframe id=z src=/data.zip onload="console.log('z load')"></iframe>
+<script>
+addEventListener('load', () => {
+	console.log('window load');
+	setTimeout(() => {
+		b.contentWindow.location = '/attach2.txt';
+		setTimeout(() => console.log('b after', history.length), 1000);
+	}, 300);
+});
+</script>
+<iframe sandbox="allow-scripts" src=/attach3.txt onload="console.log('s load')"></iframe>
+<iframe sandbox="allow-scripts allow-downloads" src=/attach4.txt onload="console.log('d load')"></iframe>

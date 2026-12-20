@@ -156,6 +156,8 @@ func (p *Page) frameGoto(ctx context.Context, tg target, u string, opt GotoOptio
 			switch {
 			case !nav.Done:
 				return false, nil
+			case errors.Is(nav.Err, js.ErrDownloaded):
+				return true, ErrDownloadStarting
 			case nav.Err != nil:
 				return true, fmt.Errorf("browser: navigating to %s: %w", u, nav.Err)
 			case nav.Runtime == nil:

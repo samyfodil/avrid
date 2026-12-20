@@ -731,6 +731,13 @@ func (b *Tab) scriptFetch(req *js.Request, from string) (*js.Response, error) {
 	if err != nil {
 		return nil, err
 	}
+	if req.Document && isDownload(rep.Header, body) {
+		if req.NoDownload {
+			return nil, js.ErrDownloadBlocked
+		}
+		b.downloaded(cmp.Or(rep.URL, req.URL), rep.Header, "", body)
+		return nil, js.ErrDownloaded
+	}
 	typ := r.cors.typ()
 	if typ == "opaque" {
 		// A media element plays what the page may not read.
