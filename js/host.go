@@ -208,7 +208,11 @@ func (r *Runtime) host() wjs.Value {
 			line, _ := c.Argument(3).ToNumber()
 			col, _ := c.Argument(4).ToNumber()
 			f := &fault{message: str(c, 1), filename: str(c, 2), lineno: int(line), colno: int(col)}
-			r.owner.inbox = append(r.owner.inbox, delivery{kind: toError, to: r.self, fault: f})
+			if r.sharedOf != nil {
+				r.sharedOf.failed(r, f)
+			} else {
+				r.owner.inbox = append(r.owner.inbox, delivery{kind: toError, to: r.self, fault: f})
+			}
 		}
 		return undef, nil
 	})

@@ -199,12 +199,12 @@ func (r *Runtime) hand(d delivery) {
 	for i, p := range d.ports {
 		ends[i] = []int{p, r.grp.peer[p]}
 	}
-	if d.kind == toError {
+	if d.kind == toError || d.kind == toSharedError {
 		var f any
 		if d.fault != nil {
 			f = []any{d.fault.message, d.fault.filename, d.fault.lineno, d.fault.colno}
 		}
-		r.call(r.workerFailed, r.val(d.to), r.val(f))
+		r.call(r.workerFailed, r.val(d.to), r.val(f), r.val(d.kind == toSharedError))
 		return
 	}
 	if d.kind == toConnect {
@@ -254,20 +254,25 @@ func (r *Runtime) closePort(end int) {
 }
 
 // startWorker starts a worker of the script at u, a module if module,
-// named name, and gives its id. The runtime fetches its script, with
+// named name, shared worker shared if it is one, and gives its id. The runtime fetches its script, with
 // credentials, as it runs on, while the worker's runtime is made; the
 // worker runs it once both are done, or if either fails, error is fired
 // at its Worker.
-func (r *Runtime) startWorker(u string, module bool, name, credentials string, shared bool) (int, error) {
+func (r *Runtime) startWorker(u string, module bool, name, credentials string, shared *sharedWorker) (int, error) {
 	p, err := page.Open([]byte("<!doctype html>"), page.Options{Width: 1, Height: 1, BaseURL: u})
 	if err != nil {
 		return 0, err
 	}
 	opt := r.opt
 	opt.Navigate, opt.Post, opt.URLChanged, opt.Traverse, opt.Navigation = nil, nil, nil, nil, nil
+	if shared != nil {
+		// What a shared worker logs and throws is its own console's, not
+		// its page's, as in Chrome.
+		opt.Console, opt.Error = nil, nil
+	}
 	w := shell(p, opt, r.grp, true, name, 0)
 	w.owner = r
-	w.module, w.loading, w.sharedScope = module, true, shared
+	w.module, w.loading, w.sharedScope, w.sharedOf = module, true, shared != nil, shared
 	id := r.grp.id()
 	w.self = id
 	booting := make(chan struct{})
@@ -333,6 +338,9 @@ type fetchedModule struct {
 // from, which the worker asks for with its referrer policy.
 func (l *workerLoad) fetch(u string, top bool, from string) {
 	req := &Request{Method: "GET", URL: u, Dest: "worker", Mode: "cors", Credentials: l.credentials}
+	if l.w.sharedOf != nil {
+		req.Dest = "sharedworker"
+	}
 	if top {
 		// A worker's own script is of its owner's origin, after every
 		// redirect.
@@ -404,6 +412,10 @@ func (l *workerLoad) loaded() {
 func (l *workerLoad) fail() {
 	l.failed = true
 	l.owner.stopWorker(l.id)
+	if sw := l.w.sharedOf; sw != nil {
+		sw.failed(l.owner, nil)
+		return
+	}
 	l.owner.inbox = append(l.owner.inbox, delivery{kind: toError, to: l.id})
 }
 
@@ -451,6 +463,10 @@ func (r *Runtime) runKids(d time.Duration) {
 		if k.rt.bootFailed() {
 			r.report(k.rt.bootErr)
 			r.stopWorker(k.id)
+			if sw := k.rt.sharedOf; sw != nil {
+				sw.failed(r, nil)
+				continue
+			}
 			r.inbox = append(r.inbox, delivery{kind: toError, to: k.id})
 			continue
 		}
@@ -488,6 +504,11 @@ func (r *Runtime) startScript() {
 	if r.module {
 		p, err := r.vm.ImportModule("", r.page.URL(), nil)
 		if err != nil {
+			if r.sharedOf != nil {
+				r.report(err)
+				r.sharedOf.failed(r, nil)
+				return
+			}
 			r.uncaught(r.reportErr, err)
 			return
 		}
@@ -496,6 +517,15 @@ func (r *Runtime) startScript() {
 	}
 	src := r.script
 	r.script = ""
+	if r.sharedOf != nil {
+		// A shared worker whose script does not parse failed to load it,
+		// as Chrome has it.
+		if _, err := wjs.Compile(r.page.URL(), src); err != nil {
+			r.report(err)
+			r.sharedOf.failed(r, nil)
+			return
+		}
+	}
 	if _, err := r.evalScript(r.page.URL(), src); err != nil {
 		r.uncaught(r.reportErr, err)
 	}
@@ -538,7 +568,7 @@ func (r *Runtime) messageHost(set func(string, func(c wjs.FunctionCall) (wjs.Val
 		return r.val(r.name), nil
 	})
 	set("worker", func(c wjs.FunctionCall) (wjs.Value, error) {
-		id, err := r.startWorker(c.Argument(0).String(), c.Argument(1).ToBoolean(), c.Argument(2).String(), c.Argument(3).String(), false)
+		id, err := r.startWorker(c.Argument(0).String(), c.Argument(1).ToBoolean(), c.Argument(2).String(), c.Argument(3).String(), nil)
 		if err != nil {
 			return undef, r.throw("Error", err.Error())
 		}

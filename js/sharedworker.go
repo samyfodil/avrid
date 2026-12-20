@@ -25,6 +25,33 @@ type sharedWorker struct {
 	key     sharedKey
 	rt      *Runtime
 	clients []*Runtime
+	// ends are the ends of the SharedWorker objects' channels to it, in
+	// the runtimes they are in.
+	ends []bridge
+}
+
+// failed fires error, from runtime from, at each SharedWorker object
+// connected to the worker: an ErrorEvent of fault f, or with none an
+// Event, its script having failed to load.
+func (w *sharedWorker) failed(from *Runtime, f *fault) {
+	sw := from.sharedWorkers()
+	sw.mu.Lock()
+	ends := slices.Clone(w.ends)
+	if f == nil && sw.workers[w.key] == w {
+		// One connecting after starts the worker again.
+		delete(sw.workers, w.key)
+	}
+	sw.mu.Unlock()
+	for _, e := range ends {
+		to, d := e.rt, delivery{kind: toSharedError, to: e.end, fault: f}
+		if to.closed.Load() {
+			continue
+		}
+		from.send(to, func() {
+			to.inbox = append(to.inbox, d)
+			to.receive()
+		})
+	}
 }
 
 // A bridge is the other end of a channel whose end here is in another
@@ -40,8 +67,12 @@ var bridgeIDs atomic.Int64
 func bridgeID() int { return -int(bridgeIDs.Add(1)) }
 
 // toConnect is a delivery of a channel's end to a shared worker's global,
-// for its connect event.
-const toConnect = toError + 1
+// for its connect event, and toSharedError of an error of a shared worker
+// for the SharedWorker object whose channel's end is the one here.
+const (
+	toConnect = toError + 1 + iota
+	toSharedError
+)
 
 // sharedWorkers is the SharedWorkers of the runtime's storage partition,
 // its Origins'.
@@ -70,13 +101,13 @@ func (r *Runtime) connectShared(u string, module bool, name, credentials string)
 	sw.mu.Unlock()
 	started := 0
 	if w == nil {
-		id, err := r.startWorker(u, module, name, credentials, true)
+		w = &sharedWorker{key: k}
+		id, err := r.startWorker(u, module, name, credentials, w)
 		if err != nil {
 			return [3]int{}, err
 		}
 		started = id
-		rt := r.worker(id)
-		w = &sharedWorker{key: k, rt: rt}
+		w.rt = r.worker(id)
 		sw.mu.Lock()
 		sw.workers[k] = w
 		sw.mu.Unlock()
@@ -90,6 +121,9 @@ func (r *Runtime) connectShared(u string, module bool, name, credentials string)
 		r.sharedIn = append(r.sharedIn, w)
 	}
 	here, there := bridgeID(), bridgeID()
+	sw.mu.Lock()
+	w.ends = append(w.ends, bridge{r, here})
+	sw.mu.Unlock()
 	r.bridgeEnd(here, w.rt, there)
 	wr := w.rt
 	r.send(wr, func() {

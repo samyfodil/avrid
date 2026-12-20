@@ -1,0 +1,5 @@
+{
+"/": {"type": "text/html", "body": "<!doctype html><link rel=icon href='data:,'><script>const mk = n => { const w = new SharedWorker('/missing.js'); w.onerror = e => console.log('error at', n, e.constructor.name, e.type, e.message === undefined ? 'nomsg' : JSON.stringify(e.message)); w.port.onmessage = m => console.log('msg', n, m.data); return w; }; mk('a'); mk('b'); setTimeout(() => mk('c'), 500); const t = new SharedWorker('/throws.js'); t.onerror = e => console.log('throws error', e.constructor.name, e.message === undefined ? 'nomsg' : JSON.stringify(e.message)); const t2 = new SharedWorker('/throws.js'); t2.onerror = e => console.log('throws error 2', e.constructor.name); const sx = new SharedWorker('/syntax.js'); sx.onerror = e => console.log('syntax error', e.constructor.name); const sx2 = new SharedWorker('/syntax.js'); sx2.onerror = e => console.log('syntax error 2', e.constructor.name);</script>"},
+"/throws.js": {"type": "text/javascript", "body": "throw new Error('boom');"},
+"/syntax.js": {"type": "text/javascript", "body": "let let = ;"}
+}

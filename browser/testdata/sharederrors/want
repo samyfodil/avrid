@@ -1,0 +1,7 @@
+console error at a Event error nomsg
+console error at b Event error nomsg
+console error at c Event error nomsg
+console syntax error 2 Event
+console syntax error Event
+console throws error 2 ErrorEvent
+console throws error ErrorEvent "Uncaught Error: boom"

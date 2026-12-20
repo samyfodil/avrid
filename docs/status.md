@@ -92,8 +92,8 @@ document, `none` for one to another file, and leaves out a paint server's fallba
 
 Shared workers are shared by the pages given the same `js.Origins`, a browser context's tabs,
 and run on once the page that started one closes, while another is connected, and
-`MessagePort`s go to and from them as Chrome's do. An error loading one's script fires only at
-the `SharedWorker` that started it.
+`MessagePort`s go to and from them as Chrome's do, as do the errors their `SharedWorker`
+objects get.
 
 Service workers register, install, activate, skip waiting, claim clients, update and
 unregister as Chrome's do, with their registrations kept in `js.Origins`, each worker running on

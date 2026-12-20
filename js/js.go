@@ -577,9 +577,11 @@ type Runtime struct {
 	faulted bool
 	// kids are the workers the runtime started, which run as it runs.
 	kids []kid
-	// sharedScope is set on a shared worker's runtime; sharedIn are the
-	// shared workers the runtime connected to.
+	// sharedScope is set on a shared worker's runtime, and sharedOf to the
+	// shared worker it runs; sharedIn are the shared workers the runtime
+	// connected to.
 	sharedScope bool
+	sharedOf    *sharedWorker
 	sharedIn    []*sharedWorker
 	// closed is set once the runtime closes, for other goroutines to read.
 	closed atomic.Bool

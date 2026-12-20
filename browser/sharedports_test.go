@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -19,7 +20,7 @@ import (
 // zz_loc/sharedports.mjs): a message posted on the port before it arrives
 // gets there, and each port carries messages both ways.
 func TestSharedWorkerPortsChrome(t *testing.T) {
-	pagesChrome(t, "sharedports", time.Second, false)
+	pagesChrome(t, "sharedports", 200*time.Millisecond, false, false)
 }
 
 // TestServiceWorkerPortsChrome is TestSharedWorkerPortsChrome for the
@@ -27,13 +28,24 @@ func TestSharedWorkerPortsChrome(t *testing.T) {
 // which sends a port back as Client.postMessage
 // (testdata/swports/want, recorded by zz_loc/swports.mjs).
 func TestServiceWorkerPortsChrome(t *testing.T) {
-	pagesChrome(t, "swports", 1500*time.Millisecond, true)
+	pagesChrome(t, "swports", 200*time.Millisecond, true, false)
+}
+
+// TestSharedWorkerErrorsChrome has shared workers fail to load their
+// scripts or throw running them, and compares the errors their
+// SharedWorker objects get with Chrome 143's (testdata/sharederrors/want,
+// recorded by zz_loc/sharederrors.mjs, sorted as the workers' errors
+// come in the order their scripts arrive in): each object connected gets
+// one, as does one connected after a script failed to load.
+func TestSharedWorkerErrorsChrome(t *testing.T) {
+	pagesChrome(t, "sharederrors", 200*time.Millisecond, false, true)
 }
 
 // pagesChrome serves the files of testdata/dir/pages.json, opens its /,
-// and compares what the page logs in wait, after reloading it once a
-// second went by if reload, with testdata/dir/want.
-func pagesChrome(t *testing.T, dir string, wait time.Duration, reload bool) {
+// and compares what the page logs, after reloading it once a second went
+// by if reload, sorted if sorted, with testdata/dir/want: once it logged
+// as many lines and settle went by after.
+func pagesChrome(t *testing.T, dir string, settle time.Duration, reload, sorted bool) {
 	b, err := os.ReadFile(filepath.Join("testdata", dir, "pages.json"))
 	if err != nil {
 		t.Fatal(err)
@@ -94,9 +106,21 @@ func pagesChrome(t *testing.T, dir string, wait time.Duration, reload bool) {
 			t.Fatal(err)
 		}
 	}
-	time.Sleep(wait)
+	n := strings.Count(strings.TrimSpace(string(want)), "\n") + 1
+	for end := time.Now().Add(10 * time.Second); time.Now().Before(end); time.Sleep(20 * time.Millisecond) {
+		mu.Lock()
+		done := len(got) >= n
+		mu.Unlock()
+		if done {
+			break
+		}
+	}
+	time.Sleep(settle)
 	mu.Lock()
 	defer mu.Unlock()
+	if sorted {
+		slices.Sort(got)
+	}
 	if g, w := strings.Join(got, "\n"), strings.TrimSpace(string(want)); g != w {
 		t.Errorf("logged\n%s\nwant\n%s", g, w)
 	}

@@ -114,7 +114,8 @@ func (g *gate) fetch(r *Request) (body []byte, err error) {
 	default:
 		g.tell(netEvent{kind: netFailed, req: last, err: err})
 	}
-	if !r.download && g.logFailed(r.got.Status, r.got.StatusText, err) && err != nil {
+	// A shared worker's script fails in the worker's console, not the page's.
+	if !r.download && r.Dest != "sharedworker" && g.logFailed(r.got.Status, r.got.StatusText, err) && err != nil {
 		err = &js.Logged{Err: err}
 	}
 	return body, err

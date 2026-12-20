@@ -5325,13 +5325,14 @@ class SharedWorker extends EventTarget {
 		if (to.protocol !== 'data:' && to.origin !== origin)
 			throw new DOMException(fail(`Script at '${to.href}' cannot be accessed from origin '${origin}'.`), 'SecurityError');
 		const [here_, there, started] = h.sharedWorker(to.href, module, name, module ? credentials : 'same-origin');
-		if (started) workers.set(started, this);
+		sharedByEnd.set(here_, this);
 		this.#port = arrived([[here_, there]])[0];
 	}
 	#port;
 	get port() { return this.#port; }
 }
 handlers(SharedWorker.prototype, ['error']);
+const sharedByEnd = new Map(); // the end of its channel → a SharedWorker object
 define('SharedWorker', SharedWorker);
 
 // ── Go's view of values (js/bindings.go) ────────────────────────────────
@@ -5401,12 +5402,14 @@ const goMap = es => {
 	return m;
 };
 
-// workerFailed fires error at the Worker of worker id: an ErrorEvent of
-// what its script threw and did not handle, or with no fault, an Event,
-// its script having failed to load.
-function workerFailed(id, fault) {
-	const w = workers.get(id);
+// workerFailed fires error at the Worker of worker id, or if shared the
+// SharedWorker whose channel's end id is: an ErrorEvent of what its
+// script threw and did not handle, or with no fault, an Event, its script
+// having failed to load.
+function workerFailed(id, fault, shared) {
+	const w = shared ? sharedByEnd.get(id) : workers.get(id);
 	if (!w) return;
+	if (shared && !fault) sharedByEnd.delete(id);
 	const ev = fault
 		? new g.ErrorEvent('error', { message: fault[0], filename: fault[1], lineno: fault[2], colno: fault[3], error: null, cancelable: true })
 		: new Event('error', { cancelable: true });
