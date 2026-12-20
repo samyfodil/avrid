@@ -67,3 +67,8 @@ func shapesChrome(t *testing.T, name string, rcp ...image.Rectangle) {
 // paint clips its contents to its padding box, and an inline block with
 // layout containment has no baseline of its own.
 func TestContainChrome(t *testing.T) { shapesChrome(t, "contain") }
+
+// TestAtomicPositionedChrome checks the absolute descendants of relatively
+// positioned inline blocks and buttons against Chrome's pixels: they paint
+// after the box's own background, in the stacking context around it.
+func TestAtomicPositionedChrome(t *testing.T) { shapesChrome(t, "atomicpos") }

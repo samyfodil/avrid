@@ -58,12 +58,15 @@ type frag struct {
 	n      uint32 // byte count; an atomic's first display command
 	c1     uint32 // an atomic's end command
 	x, w   float32
-	h, asc float32    // an atomic's margin box height and the part above its baseline
-	g      uint32     // an atomic's paint group, 0 if none
-	src    int32      // the item it came from, for text and inline box ends
-	over   [2]float32 // a ruby's start and end overhang
-	ruby   [2]float32 // a ruby's annotations' height above its bases' line, and its bases' em descent
-	notes  rubyNotes
+	h, asc float32 // an atomic's margin box height and the part above its baseline
+	g      uint32  // an atomic's paint group, 0 if none
+	// made is what an atomic's layout added: its groups, deferrals and
+	// pending absolute boxes.
+	made  made
+	src   int32      // the item it came from, for text and inline box ends
+	over  [2]float32 // a ruby's start and end overhang
+	ruby  [2]float32 // a ruby's annotations' height above its bases' line, and its bases' em descent
+	notes rubyNotes
 }
 
 // rubyNotes are the display commands [c0, c1) of a ruby's annotations,
@@ -1776,14 +1779,16 @@ func (l *liner) fill(from, to int, w float32) {
 				l.commit()
 			}
 			c0, g0 := e.list.Cmds.Len(), e.groups.Len()
+			d0, p0 := e.defers.Len(), e.pend.Len()
 			e.rubyOver, e.rubyEm, e.rubyNotes = [2]float32{}, [2]float32{}, rubyNotes{}
 			aw, ah, asc := e.atomic(it.text, w, kindAtomic)
+			mk := made{uint32(g0), uint32(e.groups.Len()), uint32(d0), uint32(e.defers.Len()), uint32(p0), uint32(e.pend.Len())}
 			g := uint32(0)
 			if e.groups.Len() > g0 {
 				g = uint32(g0)
 			}
 			l.add(frag{kind: itemAtomic, style: it.style, text: it.text, n: uint32(c0),
-				c1: uint32(e.list.Cmds.Len()), w: aw, h: ah, asc: asc, g: g, over: e.rubyOver, ruby: e.rubyEm, notes: e.rubyNotes, src: int32(i)})
+				c1: uint32(e.list.Cmds.Len()), w: aw, h: ah, asc: asc, g: g, made: mk, over: e.rubyOver, ruby: e.rubyEm, notes: e.rubyNotes, src: int32(i)})
 			if wrap {
 				l.commit()
 			}
@@ -2768,6 +2773,7 @@ func (e *engine) placeLineAt(l *liner, from, to int, empty pagemem.Ref) float32 
 			if f.g != 0 {
 				g := e.groups.At(int(f.g))
 				g.seq = uint32(e.list.Cmds.Len())
+				e.deferAfter(f.g, f.made)
 				// The group may be a rounded clip's that the span's own is
 				// in, shared with the atomic.
 				if rel.n > 0 && !g.pos && !e.inGroup(e.group, f.g) {

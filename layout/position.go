@@ -91,6 +91,46 @@ type pending struct {
 // where the mark is.
 type deferral struct{ mark, in uint32 }
 
+// made is what laying out a box added: the groups, deferrals and
+// pending absolute boxes in [g0, g1), [d0, d1) and [p0, p1).
+type made struct{ g0, g1, d0, d1, p0, p1 uint32 }
+
+// deferAfter keeps after atomic inline g in tree order, once line
+// placement has moved its place to the end of the stream, what its
+// layout made in the stacking context around it: groups and the static
+// positions of absolute boxes, put in a deferral at its new place.
+func (e *engine) deferAfter(g uint32, m made) {
+	gr := e.groups.At(int(g))
+	in := uint32(0)
+	into := func() uint32 {
+		if in == 0 {
+			e.defers.Push(deferral{gr.seq, gr.in})
+			in = uint32(e.defers.Len())
+		}
+		return in
+	}
+	for k := m.g0; k < m.g1; k++ {
+		if d := e.groups.At(int(k)); k != g && d.in == gr.in {
+			d.in = into()
+		}
+	}
+	for k := m.d0; k < m.d1; k++ {
+		if d := e.defers.At(int(k)); d.in == gr.in {
+			d.in = into()
+		}
+	}
+	for k := m.p0; k < min(m.p1, uint32(e.pend.Len())); k++ {
+		if p := e.pend.At(int(k)); !p.done && p.in == gr.in {
+			p.in = into()
+		}
+	}
+	if in != 0 {
+		// A record that draws nothing, so that the next atomic on the
+		// line, and what it defers, have a place after this one's.
+		e.list.add(cmdMark, 0, 0, 0, 0, 0, 0)
+	}
+}
+
 // enter starts box n: its paint group (a stacking context, or a float,
 // atomic inline or positioned box painted as one), its block formatting
 // context, and if positioned, the absolute boxes it contains. cbw is its
