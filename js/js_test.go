@@ -3365,6 +3365,7 @@ func TestWebGLTransformFeedbackQuery(t *testing.T) { chromePage(t, "webgl2tfquer
 
 func TestWebGLUniformBlockArrays(t *testing.T) { chromePage(t, "webgl2ubo2") }
 func TestWebGLStencil(t *testing.T)            { chromePage(t, "webglstencil") }
+func TestWebGLCubeFramebuffers(t *testing.T)   { chromePage(t, "webglcubefb") }
 
 func TestWebGLPixelBuffers(t *testing.T) { chromePage(t, "webgl2pbo") }
 

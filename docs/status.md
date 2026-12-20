@@ -191,15 +191,13 @@ declaration `getComputedStyle` returns throws.
 
 WebGL 2 contexts take GLSL ES 3.00 shaders, multiple render targets, integer, float, 3D and array
 textures, immutable storage, sampler objects, instancing, vertex arrays, uniform blocks and arrays
-of them, blits, `clearBuffer`, pixel buffers, transform feedback and stencil tests. A struct in a uniform block
-cannot hold a matrix of two rows, which keeps the program from linking, and its matrices are read
-column-major even in a `row_major` block. Transform feedback captures `drawArrays` only, as WebGL
+of them, blits, `clearBuffer`, pixel buffers, transform feedback, stencil tests and drawing into
+the faces of cube maps. A struct in a uniform block cannot hold a matrix of two rows, which keeps
+the program from linking, and its matrices are read column-major even in a `row_major` block. Transform feedback captures `drawArrays` only, as WebGL
 allows. Occlusion queries count draws rather than samples, and a fence is signaled once the task
 that made it ends. An `antialias` drawing buffer and multisampled renderbuffers hold 4 samples,
 placed and resolved as Chrome's are; on gogpu's software rasterizer resolves round to nearest, one
 level off Chrome's where a pixel is half covered, and alpha to coverage is ignored.
-Cube maps sample, but framebuffers draw into 2D textures, layers of 3D and array textures, and
-renderbuffers only, not into a face of a cube map.
 `OES_texture_float_linear` is offered only where the GPU backend can filter 32-bit floats, which
 wgpu's Vulkan, Metal and D3D12 backends do not report yet, so pages sample their float textures
 nearest there. An array of samplers takes constant indices, as the loops three.js unrolls give it, but not a loop's index. A canvas drawn

@@ -283,7 +283,7 @@ func (g *GL) CopyTexImage(target uint32, level int, internal uint32, x, y, w, h 
 	if !ok {
 		return
 	}
-	if !copyable(ifmt, f) && !(isUnsized(internal) && texFmts[ifmt].kind == kindNorm && !isInt(f) && !isUint(f)) {
+	if !copyable(ifmt, f) && !(isUnsized(internal) && texFmts[ifmt].kind == kindNorm && !isInt(f) && !isUint(f)) || g.copiesItself(t, level, -1) {
 		g.fail(InvalidOperation)
 		return
 	}
@@ -315,11 +315,27 @@ func (g *GL) CopyTexSubImage(target uint32, level, x, y, z, rx, ry, w, h int) {
 	if !ok {
 		return
 	}
-	if !copyable(im.ifmt, f) && !(texFmts[im.ifmt].kind == kindNorm && !isInt(f) && !isUint(f)) {
+	layer := -1
+	if is3DTarget(t.target) {
+		layer = z
+	}
+	if !copyable(im.ifmt, f) && !(texFmts[im.ifmt].kind == kindNorm && !isInt(f) && !isUint(f)) || g.copiesItself(t, level, layer) {
 		g.fail(InvalidOperation)
 		return
 	}
 	g.copyInto(t, level, face, x, y, z, w, h, px)
+}
+
+// copiesItself is whether the read buffer is level of t, and layer of it
+// unless that is -1, which copies may not write to; any face of a cube
+// map at level is, as ANGLE's formsCopyingFeedbackLoopWith has it.
+func (g *GL) copiesItself(t *texture, level, layer int) bool {
+	f := g.framebuffers[g.readFB]
+	if f == nil || f.readBuf == None {
+		return false
+	}
+	a := f.colors[f.readBuf-ColorAttachment0]
+	return a.tex != 0 && g.textures[a.tex] == t && a.level == level && (layer < 0 || a.layer == layer)
 }
 
 // copyInto writes px, w×h texels, at x, y, z of level of t's face, with

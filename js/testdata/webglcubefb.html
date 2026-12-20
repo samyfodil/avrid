@@ -1,0 +1,166 @@
+<!doctype html><canvas id=c width=4 height=4></canvas><canvas id=d width=4 height=4></canvas><script>
+const out = [];
+const run = (gl, tag, v2) => {
+	const err = () => gl.getError();
+	const step = (name, f) => {
+		try {
+			out.push(tag + ' ' + name + ': ' + f() + ' ' + err());
+		} catch (e) {
+			out.push(tag + ' ' + name + ': threw ' + e.name + ' ' + err());
+		}
+	};
+	const sh = (type, src) => { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); return s; };
+	const prog = (vs, fs) => {
+		const p = gl.createProgram();
+		gl.attachShader(p, sh(gl.VERTEX_SHADER, vs));
+		gl.attachShader(p, sh(gl.FRAGMENT_SHADER, fs));
+		gl.bindAttribLocation(p, 0, 'a');
+		gl.linkProgram(p);
+		return p;
+	};
+	const solid = prog('attribute vec2 a; void main() { gl_Position = vec4(a, 0.0, 1.0); }',
+		'precision mediump float; uniform vec4 c; void main() { gl_FragColor = c; }');
+	const sample = prog('attribute vec2 a; varying vec2 p; void main() { p = a; gl_Position = vec4(a, 0.0, 1.0); }',
+		'precision mediump float; uniform samplerCube s; uniform vec3 d; varying vec2 p; void main() { gl_FragColor = textureCube(s, d); }');
+	const buf = gl.createBuffer();
+	gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+	gl.enableVertexAttribArray(0);
+	gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+	const draw = v => { gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(v), gl.STREAM_DRAW); gl.drawArrays(gl.TRIANGLES, 0, v.length / 2); };
+	const full = [-1, -1, 3, -1, -1, 3];
+	const corner = [-1, -1, 1, -1, -1, 1];
+	const read = (w = 4, h = 4) => {
+		const px = new Uint8Array(w * h * 4);
+		gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, px);
+		const r = [];
+		for (let i = 0; i < w * h; i++) r.push(px.slice(i * 4, i * 4 + 4).join('.'));
+		return r.join(',');
+	};
+	const faces = [0, 1, 2, 3, 4, 5].map(i => gl.TEXTURE_CUBE_MAP_POSITIVE_X + i);
+	const cube = gl.createTexture();
+	gl.bindTexture(gl.TEXTURE_CUBE_MAP, cube);
+	for (const f of faces) gl.texImage2D(f, 0, gl.RGBA, 4, 4, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+	gl.texParameteri(gl.TEXTURE_CUBE_MAP, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+	gl.texParameteri(gl.TEXTURE_CUBE_MAP, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+	const fb = gl.createFramebuffer();
+	gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
+	gl.viewport(0, 0, 4, 4);
+	step('status', () => faces.map(f => {
+		gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, f, cube, 0);
+		return gl.checkFramebufferStatus(gl.FRAMEBUFFER);
+	}).join(' '));
+	step('attachment', () => {
+		gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, faces[3], cube, 0);
+		return [gl.FRAMEBUFFER_ATTACHMENT_OBJECT_TYPE, gl.FRAMEBUFFER_ATTACHMENT_TEXTURE_CUBE_MAP_FACE, gl.FRAMEBUFFER_ATTACHMENT_TEXTURE_LEVEL]
+			.map(p => gl.getFramebufferAttachmentParameter(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, p)).join(' ');
+	});
+	step('clear faces', () => faces.map((f, i) => {
+		gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, f, cube, 0);
+		gl.clearColor(i / 5, 1 - i / 5, 0.5, 1);
+		gl.clear(gl.COLOR_BUFFER_BIT);
+		return read(1, 1);
+	}).join(' '));
+	step('draw face', () => {
+		gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, faces[2], cube, 0);
+		gl.useProgram(solid);
+		gl.uniform4f(gl.getUniformLocation(solid, 'c'), 1, 0, 1, 1);
+		draw(corner);
+		return read();
+	});
+	step('faces kept', () => faces.map(f => {
+		gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, f, cube, 0);
+		return read(1, 1) + '/' + read().split(',')[15];
+	}).join(' '));
+	step('copy into face', () => {
+		gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, faces[0], cube, 0);
+		gl.bindTexture(gl.TEXTURE_CUBE_MAP, cube);
+		gl.copyTexSubImage2D(faces[5], 0, 2, 2, 0, 0, 2, 2);
+		gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, faces[5], cube, 0);
+		return read();
+	});
+	step('level 1', () => {
+		gl.generateMipmap(gl.TEXTURE_CUBE_MAP);
+		gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, faces[1], cube, 1);
+		const s = gl.checkFramebufferStatus(gl.FRAMEBUFFER);
+		gl.viewport(0, 0, 2, 2);
+		gl.clearColor(0, 0, 1, 1);
+		gl.clear(gl.COLOR_BUFFER_BIT);
+		const r = read(2, 2);
+		gl.viewport(0, 0, 4, 4);
+		return s + ' ' + r;
+	});
+	step('sample', () => {
+		gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+		gl.useProgram(sample);
+		gl.activeTexture(gl.TEXTURE0);
+		gl.bindTexture(gl.TEXTURE_CUBE_MAP, cube);
+		gl.uniform1i(gl.getUniformLocation(sample, 's'), 0);
+		const dirs = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1], [-0.9, 0.5, 1], [0.5, -1, 0.9]];
+		return dirs.map(d => {
+			gl.uniform3fv(gl.getUniformLocation(sample, 'd'), d);
+			draw(full);
+			return read(1, 1);
+		}).join(' ');
+	});
+	step('feedback loop', () => {
+		gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
+		gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, faces[4], cube, 0);
+		gl.useProgram(sample);
+		draw(full);
+		const e = err();
+		gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+		return e;
+	});
+	if (!v2) return;
+	step('depth cube', () => {
+		const dc = gl.createTexture();
+		gl.bindTexture(gl.TEXTURE_CUBE_MAP, dc);
+		gl.texStorage2D(gl.TEXTURE_CUBE_MAP, 1, gl.DEPTH_COMPONENT24, 4, 4);
+		const c2 = gl.createTexture();
+		gl.bindTexture(gl.TEXTURE_2D, c2);
+		gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, 4, 4);
+		gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
+		gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, c2, 0);
+		gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, faces[1], dc, 0);
+		const s = gl.checkFramebufferStatus(gl.FRAMEBUFFER);
+		gl.clearDepth(0.5); gl.clearColor(0, 0, 0, 1);
+		gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+		gl.enable(gl.DEPTH_TEST);
+		gl.useProgram(solid);
+		gl.uniform4f(gl.getUniformLocation(solid, 'c'), 0, 1, 0, 1);
+		draw(full);
+		gl.disable(gl.DEPTH_TEST);
+		return s + ' ' + read();
+	});
+	step('storage cube', () => {
+		const sc = gl.createTexture();
+		gl.bindTexture(gl.TEXTURE_CUBE_MAP, sc);
+		gl.texStorage2D(gl.TEXTURE_CUBE_MAP, 2, gl.RGBA8, 4, 4);
+		gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
+		gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, null, 0);
+		gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, faces[5], sc, 1);
+		gl.viewport(0, 0, 2, 2);
+		gl.clearColor(1, 0.5, 0.25, 1);
+		gl.clear(gl.COLOR_BUFFER_BIT);
+		const r = gl.checkFramebufferStatus(gl.FRAMEBUFFER) + ' ' + read(2, 2);
+		gl.viewport(0, 0, 4, 4);
+		return r;
+	});
+	step('blit into face', () => {
+		const rfb = gl.createFramebuffer();
+		const src = gl.createTexture();
+		gl.bindTexture(gl.TEXTURE_2D, src);
+		gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 2, 2, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 255, 255, 255, 255]));
+		gl.bindFramebuffer(gl.READ_FRAMEBUFFER, rfb);
+		gl.framebufferTexture2D(gl.READ_FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, src, 0);
+		gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, fb);
+		gl.framebufferTexture2D(gl.DRAW_FRAMEBUFFER, gl.COLOR_ATTACHMENT0, faces[3], cube, 0);
+		gl.blitFramebuffer(0, 0, 2, 2, 0, 0, 4, 4, gl.COLOR_BUFFER_BIT, gl.NEAREST);
+		gl.bindFramebuffer(gl.READ_FRAMEBUFFER, fb);
+		return read();
+	});
+};
+run(document.getElementById('c').getContext('webgl', { antialias: false, preserveDrawingBuffer: true }), 'gl1', false);
+run(document.getElementById('d').getContext('webgl2', { antialias: false, preserveDrawingBuffer: true }), 'gl2', true);
+window.result = out.join('\n');
+</script>
