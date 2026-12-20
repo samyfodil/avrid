@@ -274,8 +274,8 @@ if (listen && listen[0] === 'window') {
 			settle(...args);
 			break;
 		case 'message': {
-			const [[data], origin, info] = args;
-			const e = new g.MessageEvent('message', { data, origin });
+			const [[data], origin, info, ports] = args;
+			const e = new g.MessageEvent('message', { data, origin, ports: [...(ports ?? [])] });
 			api.setMessageSource(e, worker(info));
 			containerHooks.message(container, e);
 			break;
@@ -482,8 +482,8 @@ if (listen && listen[0] === 'service') {
 			break;
 		}
 		case 'message': {
-			const [[data], origin, from] = args;
-			const e = new ExtendableMessageEvent('message', { data, origin, source: client(from) });
+			const [[data], origin, from, ports] = args;
+			const e = new ExtendableMessageEvent('message', { data, origin, source: client(from), ports: [...(ports ?? [])] });
 			extend(e);
 			break;
 		}

@@ -1,0 +1,10 @@
+{
+"/": {
+"type": "text/html",
+"body": "<!doctype html><link rel=icon href='data:,'><script>const w = new SharedWorker('/w.js'); const ch = new MessageChannel(); ch.port1.onmessage = e => { console.log('page got', e.data, e.ports.length); if (String(e.data).startsWith('worker port got')) ch.port1.postMessage('two'); if (e.ports.length) { e.ports[0].onmessage = ev => console.log('page via worker port', ev.data); e.ports[0].postMessage('hello back'); } }; w.port.postMessage({hi: 1}, [ch.port2]); ch.port1.postMessage('one');</script>"
+},
+"/w.js": {
+"type": "text/javascript",
+"body": "onconnect = e => { const p = e.ports[0]; p.onmessage = ev => { const q = ev.ports[0]; q.postMessage('worker got ' + JSON.stringify(ev.data) + ' with ' + ev.ports.length); q.onmessage = m => { q.postMessage('echo ' + m.data); if (m.data === 'one') { const c = new MessageChannel(); c.port1.onmessage = x => q.postMessage('worker port got ' + x.data); q.postMessage('take', [c.port2]); } }; }; };"
+}
+}

@@ -1,7 +1,6 @@
 package js
 
 import (
-	"errors"
 	"slices"
 	"sync"
 	"sync/atomic"
@@ -117,20 +116,14 @@ func (r *Runtime) postBridged(b bridge, v wjs.Value, buffers, move wjs.Value) er
 	if err != nil {
 		return err
 	}
+	var ports []int
 	if !move.IsUndefined() {
 		ends, err := move.Call(wjs.Value{})
 		if err != nil {
 			return err
 		}
-		var ports []int
 		if err := r.vm.ExportTo(ends, &ports); err != nil {
 			return err
-		}
-		if len(ports) > 0 {
-			for _, p := range ports {
-				r.closePort(p)
-			}
-			return errors.New("a MessagePort cannot be sent to or from a shared worker")
 		}
 	}
 	moved := make([][]byte, len(abs))
@@ -138,10 +131,75 @@ func (r *Runtime) postBridged(b bridge, v wjs.Value, buffers, move wjs.Value) er
 		bs, _ := r.vm.Bytes(ab)
 		moved[i] = slices.Clone(bs)
 	}
-	d := delivery{kind: toPort, to: b.end, data: data, buffers: moved, origin: r.origin()}
 	to := b.rt
-	r.send(to, func() { to.inbox = append(to.inbox, d) })
+	ends, setup, retarget := r.moveAcross(to, ports)
+	d := delivery{kind: toPort, to: b.end, data: data, buffers: moved, origin: r.origin(), ports: ends}
+	r.send(to, func() {
+		for _, s := range setup {
+			to.bridgeEnd(s.end, s.other.rt, s.other.end)
+		}
+		to.inbox = append(to.inbox, d)
+		to.receive()
+	})
+	retarget()
 	return nil
+}
+
+// arrival is an end of a channel that moves to another group, end there,
+// and its other end.
+type arrival struct {
+	end   int
+	other bridge
+}
+
+// moveAcross moves ends, the ends of channels here a message carries, to
+// runtime to, of another group: each is an end there of a new id, bridged
+// to its other end, which is told so, by retarget once the message is on
+// its way, and what comes for it here after is forwarded there.
+func (r *Runtime) moveAcross(to *Runtime, ends []int) (ids []int, setup []arrival, retarget func()) {
+	var tell []func()
+	for _, p := range ends {
+		n := bridgeID()
+		ids = append(ids, n)
+		if r.grp.forward == nil {
+			r.grp.forward = map[int]bridge{}
+		}
+		r.grp.forward[p] = bridge{to, n}
+		delete(r.grp.owner, p)
+		if b, ok := r.grp.bridges[p]; ok {
+			delete(r.grp.bridges, p)
+			setup = append(setup, arrival{n, b})
+			c := b.rt
+			tell = append(tell, func() { r.send(c, func() { c.retarget(b.end, bridge{to, n}) }) })
+			continue
+		}
+		q := r.grp.peer[p]
+		holder := r.grp.owner[q]
+		if holder == nil {
+			holder = r
+		}
+		setup = append(setup, arrival{n, bridge{holder, q}})
+		r.bridgeEnd(q, to, n)
+		r.grp.owner[q] = holder
+	}
+	return ids, setup, func() {
+		for _, t := range tell {
+			t()
+		}
+	}
+}
+
+// retarget has end here, bridged to an end that moved to another group,
+// bridged to b, where it is now, or tells where end went in turn.
+func (r *Runtime) retarget(end int, b bridge) {
+	if _, ok := r.grp.bridges[end]; ok {
+		r.grp.bridges[end] = b
+		return
+	}
+	if f, ok := r.grp.forward[end]; ok {
+		to := f.rt
+		r.send(to, func() { to.retarget(f.end, b) })
+	}
 }
 
 // closeBridged closes bridged end end, telling its other end.

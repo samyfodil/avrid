@@ -1,0 +1,5 @@
+console log page port got worker got {"hi":1} with 1
+console log page port got echo one
+console log page port got echo two
+console log page got from worker take 1
+console log page via worker port pong for ping

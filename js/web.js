@@ -5085,14 +5085,17 @@ handlers(MessagePort.prototype, ['message', 'messageerror']);
 }
 
 function flush(port) {
-	task(() => {
-		const s = ports.get(port);
-		if (s.closed) return;
-		for (const [data, ps] of s.queue.splice(0)) {
-			if (s.sink) s.sink(data);
-			else api.fireNative(port, message({ data, ports: ps }));
-		}
-	});
+	task(() => flushNow(port));
+}
+
+// flushNow dispatches what port's queue holds, in the task that runs.
+function flushNow(port) {
+	const s = ports.get(port);
+	if (s.closed) return;
+	for (const [data, ps] of s.queue.splice(0)) {
+		if (s.sink) s.sink(data);
+		else api.fireNative(port, message({ data, ports: ps }));
+	}
 }
 
 // The ports the platform keeps for itself, which carry transferred
@@ -5569,7 +5572,7 @@ function receive(kind, to, sent, origin, target, arrived) {
 		if (!p) return;
 		const s = ports.get(p);
 		s.queue.push([data, ps]);
-		if (s.started) flush(p);
+		if (s.started) flushNow(p);
 		break;
 	}
 	case 3: {

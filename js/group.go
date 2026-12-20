@@ -37,8 +37,10 @@ type group struct {
 	// OffscreenCanvas, by the ids they have here.
 	placeholders map[int]placeholder
 	// bridges are the other ends of the channels whose ends here are in
-	// other groups.
+	// other groups, and forward where the ends that moved to another
+	// group went, for what comes for them here after.
 	bridges map[int]bridge
+	forward map[int]bridge
 
 	// vms are the VMs of the windows, which Interrupt reaches from any
 	// goroutine, under mu.
@@ -172,6 +174,12 @@ func (r *Runtime) receive() {
 		for _, d := range in {
 			if d.kind == toPort || d.kind == toClosed {
 				// An end that moved on since takes it where it is now.
+				if f, ok := r.grp.forward[d.to]; ok {
+					d.to = f.end
+					to := f.rt
+					r.send(to, func() { to.inbox = append(to.inbox, d) })
+					continue
+				}
 				if o := r.grp.owner[d.to]; o != r {
 					if o != nil {
 						o.inbox = append(o.inbox, d)

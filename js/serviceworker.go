@@ -745,27 +745,22 @@ func (o *swOrigin) client(id string) *swClient {
 	return o.clients[i]
 }
 
-// swPost sends v, with the ArrayBuffers of buffers moved, to the scripts
-// of runtime to, for deliver to give them.
-func (r *Runtime) swPost(to *Runtime, v, buffers, move wjs.Value, deliver func(to *Runtime, data wjs.Value)) error {
+// swPost sends v, with the ArrayBuffers of buffers moved and the ends of
+// the channels move gives, to the scripts of runtime to, for deliver to
+// give them with the ports made there for those ends.
+func (r *Runtime) swPost(to *Runtime, v, buffers, move wjs.Value, deliver func(to *Runtime, data, ports wjs.Value)) error {
 	data, abs, err := r.serialize(v, buffers)
 	if err != nil {
 		return err
 	}
+	var ports []int
 	if !move.IsUndefined() {
 		ends, err := move.Call(wjs.Value{})
 		if err != nil {
 			return err
 		}
-		var ports []int
 		if err := r.vm.ExportTo(ends, &ports); err != nil {
 			return err
-		}
-		if len(ports) > 0 {
-			for _, p := range ports {
-				r.closePort(p)
-			}
-			return fmt.Errorf("a MessagePort cannot be sent to or from a service worker")
 		}
 	}
 	moved := make([][]byte, len(abs))
@@ -773,18 +768,28 @@ func (r *Runtime) swPost(to *Runtime, v, buffers, move wjs.Value, deliver func(t
 		bs, _ := r.vm.Bytes(ab)
 		moved[i] = slices.Clone(bs)
 	}
+	ids, setup, retarget := r.moveAcross(to, ports)
 	to.toMail(func() {
+		for _, s := range setup {
+			to.bridgeEnd(s.end, s.other.rt, s.other.end)
+		}
+		ends := make([]any, len(ids))
+		for i, id := range ids {
+			ends[i] = []int{id, 0}
+		}
+		ports := to.call(to.cloning.arrive, to.val(ends))
 		bufs := make([]wjs.Value, len(moved))
 		for i, b := range moved {
 			bufs[i], _ = to.vm.NewArrayBuffer(b)
 		}
-		v, err := to.deserialize(data, bufs, wjs.Value{})
+		v, err := to.deserialize(data, bufs, ports)
 		if err != nil {
 			to.report(err)
 			return
 		}
-		deliver(to, v)
+		deliver(to, v, ports)
 	})
+	retarget()
 	return nil
 }
 
@@ -909,8 +914,8 @@ func (r *Runtime) swHost(set func(string, func(c wjs.FunctionCall) (wjs.Value, e
 			from = []any{cl.id, cl.url, "window", cl.frameType}
 		}
 		origin := r.origin()
-		return undef, r.swPost(to, c.Argument(1), c.Argument(2), c.Argument(3), func(to *Runtime, data wjs.Value) {
-			to.call(to.sw.notify, to.val("message"), data, to.val(origin), to.val(from))
+		return undef, r.swPost(to, c.Argument(1), c.Argument(2), c.Argument(3), func(to *Runtime, data, ports wjs.Value) {
+			to.call(to.sw.notify, to.val("message"), data, to.val(origin), to.val(from), ports)
 		})
 	})
 	// swDone(id, ok) settles the lifecycle event id.
@@ -994,9 +999,9 @@ func (r *Runtime) swHost(set func(string, func(c wjs.FunctionCall) (wjs.Value, e
 			return undef, nil
 		}
 		info, origin := v.info(), r.origin()
-		return undef, r.swPost(cl.rt, c.Argument(1), c.Argument(2), c.Argument(3), func(to *Runtime, data wjs.Value) {
+		return undef, r.swPost(cl.rt, c.Argument(1), c.Argument(2), c.Argument(3), func(to *Runtime, data, ports wjs.Value) {
 			if to.sw != nil && to.sw.notify.IsObject() {
-				to.call(to.sw.notify, to.val("message"), data, to.val(origin), to.val(info))
+				to.call(to.sw.notify, to.val("message"), data, to.val(origin), to.val(info), ports)
 			}
 		})
 	})
