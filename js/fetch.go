@@ -264,8 +264,12 @@ func (r *Runtime) fetchHost(c wjs.FunctionCall) (wjs.Value, error) {
 	}
 	r.cacheMode(req, c.Argument(7).String())
 	r.referral(req, c.Argument(8), c.Argument(9))
+	initiator := c.Argument(6).String()
+	if initiator == "xmlhttprequest" {
+		r.matchPreload(req, true)
+	}
 	resp, err := r.fetch(req)
-	return r.response(req, c.Argument(6).String(), resp, err)
+	return r.response(req, initiator, resp, err)
 }
 
 // cacheMode gives req the cache mode a script asked for, or, while a
@@ -337,12 +341,8 @@ func (r *Runtime) fetchAsync(c wjs.FunctionCall) (wjs.Value, error) {
 			r.call(r.scriptTimed, r.val("resolve-promise"), r.val("Window.fetch.then"), r.val(nil), r.val(start), r.val(end), r.val(u))
 		}
 	}
-	if initiator == "fetch" {
-		m := r.page.MatchFetch(req.URL, req.Method, req.Mode, cmp.Or(req.Credentials, "same-origin"), conditional(req.Header))
-		if m.Warn != "" && r.opt.Console != nil {
-			r.opt.Console("warn", m.Warn)
-		}
-		if m.Used {
+	if initiator == "fetch" || initiator == "xmlhttprequest" {
+		if m := r.matchPreload(req, false); m.Used {
 			r.fromPreload(req, m.Kind, deliver)
 			return wjs.Value{}, nil
 		}
@@ -351,6 +351,17 @@ func (r *Runtime) fetchAsync(c wjs.FunctionCall) (wjs.Value, error) {
 		r.fetchLater(req, deliver)
 	}
 	return wjs.Value{}, nil
+}
+
+// matchPreload matches req, a script's fetch or XHR, synchronous if sync,
+// to the page's link preloads, logging Chrome's warning of one it may not
+// use.
+func (r *Runtime) matchPreload(req *Request, sync bool) page.FetchMatch {
+	m := r.page.MatchFetch(req.URL, req.Method, req.Mode, cmp.Or(req.Credentials, "same-origin"), conditional(req.Header), sync)
+	if m.Warn != "" && r.opt.Console != nil {
+		r.opt.Console("warn", m.Warn)
+	}
+	return m
 }
 
 // fromPreload answers req, a fetch that a link preload as fetch of kind

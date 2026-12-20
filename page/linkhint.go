@@ -330,13 +330,14 @@ type FetchMatch struct {
 	Warn string
 }
 
-// MatchFetch matches a script's fetch of url by method, in request mode
-// mode and credentials mode credentials, conditional if it carries
-// conditional headers, to the page's first link preload of url as fetch
+// MatchFetch matches a script's fetch or XHR of url by method, in request
+// mode mode and credentials mode credentials, conditional if it carries
+// conditional headers, synchronous if sync, to the page's first link
+// preload of url as fetch
 // no fetch used yet, as Blink's ResourceFetcher::MatchPreload does by
 // Resource::CanReuse: one that differs is kept and, but for a module
 // preload, warned of.
-func (p *Page) MatchFetch(url, method, mode, credentials string, conditional bool) FetchMatch {
+func (p *Page) MatchFetch(url, method, mode, credentials string, conditional, sync bool) FetchMatch {
 	s := p.opt.preloads
 	if s == nil {
 		return FetchMatch{}
@@ -359,6 +360,8 @@ func (p *Page) MatchFetch(url, method, mode, credentials string, conditional boo
 			why = "because the request credentials mode does not match. Consider taking a look at crossorigin attribute."
 		case conditional:
 			why = "due to an unknown reason."
+		case sync:
+			why = "because the new request is synchronous."
 		case method != "GET":
 			why = "because the request HTTP method does not match."
 		case mode != pmode:

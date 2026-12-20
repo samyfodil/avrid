@@ -1,0 +1,16 @@
+request /d1 other
+request /d2 other
+request /d3 other
+console /d1 async 201 1 body /d1 1
+console A preload for 'http://127.0.0.1:P/d2' is found, but is not used because the request credentials mode does not match. Consider taking a look at crossorigin attribute.
+request /d2 xhr
+console /d2 async 201 2 body /d2 2
+console A preload for 'http://127.0.0.1:P/d3' is found, but is not used because the new request is synchronous.
+request /d3 xhr
+console /d3 sync 201 2 body /d3 2
+console /d3 async 201 1 body /d3 1
+request /d1 xhr
+console /d1 async 201 2 body /d1 2
+console entries /d1:link /d2:link /d3:link /d2:xmlhttprequest /d3:xmlhttprequest /d1:xmlhttprequest
+hits {"/d1":2,"/d2":2,"/d3":2}
+modes {"/d1":["cors","cors"],"/d2":["no-cors","cors"],"/d3":["cors","cors"]}
