@@ -3422,3 +3422,18 @@ func TestWebGLMultisample(t *testing.T) {
 		chromePage(t, "webgl2msaaround")
 	}
 }
+
+// TestSVGClipShape: a clip-path basic shape on SVG elements cuts what
+// hits them as Chrome's does, in the reference box Blink's
+// SVGResources::ReferenceBoxForEffects gives it: the stroke bounding box
+// by default, the object bounding box for fill-box, the viewport for
+// view-box; and the shape computes with its box as Chrome serializes it.
+func TestSVGClipShape(t *testing.T) { chromePage(t, "svgclipshape") }
+
+// TestClipPathComputed: getComputedStyle gives clip-path as Chrome does:
+// a basic shape with its sides, corners and radii shortened, its center
+// only if given and its reference box unless border-box; rect() and
+// xywh() as inset(); path() data absolute, each segment with its command,
+// and invalid data making it none; and the url() of fill, stroke and the
+// markers.
+func TestClipPathComputed(t *testing.T) { chromePage(t, "clippathcomputed") }

@@ -74,6 +74,12 @@ func shapesChrome(t *testing.T, name string, rcp ...image.Rectangle) {
 // layout containment has no baseline of its own.
 func TestContainChrome(t *testing.T) { shapesChrome(t, "contain") }
 
+// TestSVGClipShapeChrome checks clip-path basic shapes on SVG elements
+// against Chrome's pixels: each shape in its reference box, under the
+// element's transform, and a rectangle on whole pixels clipped to as a
+// region, as Skia keeps it.
+func TestSVGClipShapeChrome(t *testing.T) { shapesChrome(t, "svgclipshape") }
+
 // TestAtomicPositionedChrome checks the absolute descendants of relatively
 // positioned inline blocks and buttons against Chrome's pixels: they paint
 // after the box's own background, in the stacking context around it.

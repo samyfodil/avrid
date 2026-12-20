@@ -80,8 +80,14 @@ emoji in it draws as the face's missing glyph. A `<use>` element draws a copy of
 references, made again when either changes and kept from scripts as Chrome's shadow tree is,
 each element of it matching selectors as the element it copies. Points over SVG content hit the
 shape, text or image drawn there as each `pointer-events` value has it, inside the `clipPath`
-its `clip-path` names, and a container with `pointer-events: bounding-box` in its box; a
-`clip-path` basic shape on an SVG element cuts neither what draws nor what hits.
+its `clip-path` names, and a container with `pointer-events: bounding-box` in its box. A
+`clip-path` basic shape on an SVG element cuts what draws and what hits as Chrome's does, in its
+fill, stroke or view box, except that a group's or text's stroke box is taken as its object
+bounding box. An SVG element drawn through a clip path or shape whose edge crosses one of Chrome's
+256px raster tiles is a level or so off near it, and a stroke drawn through a clip whose side
+edges fall between pixels is a few levels off along its slanted edges. `getComputedStyle` gives
+a `url()` in `clip-path`, `fill`, `stroke` and the markers only for a reference within the
+document, `none` for one to another file, and leaves out a paint server's fallback of `none`.
 
 Shared workers are shared by the pages given the same `js.Origins`, a browser context's tabs,
 and run on once the page that started one closes, while another is connected. A `MessagePort`

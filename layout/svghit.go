@@ -128,13 +128,25 @@ func (s *SVGMeasure) hitElement(n, c dom.Ref, ct svgXform, vw, vh, x, y float32,
 // inClip reports whether point (x, y), outside the space ct of element c,
 // is in the clipPath c's clip-path names: in one of its shapes, under the
 // clipPath's units and transform, by their clip-rule. A clip-path naming
-// no clipPath, or one in a box not computed, cuts nothing.
+// no clipPath, or one in a box not computed, cuts nothing. A basic shape
+// cuts as svgClipBasic draws it.
 func (s *SVGMeasure) inClip(c dom.Ref, ct svgXform, vw, vh, x, y float32) bool {
 	e := &s.e
 	d := e.doc
-	ref := e.svgStyle(c).X(e.mem).Paint.ClipPath
+	paint := &e.svgStyle(c).X(e.mem).Paint
+	ref := paint.ClipPath
 	if ref == 0 {
-		return true
+		if paint.ClipShape == 0 {
+			return true
+		}
+		inv, ok := ct.invert()
+		if !ok {
+			return false
+		}
+		p, rule, ok := e.svgBasicPath(c, paint.ClipShape, vw, vh)
+		in := !ok || scan.Contains(p, rule, inv.x(x)+mul(inv.c, y), mul(inv.b, x)+inv.y(y))
+		e.releaseRaster()
+		return in
 	}
 	cp := e.svgByID(style.Server(e.mem, ref))
 	if cp == 0 || d.NS(cp) != dom.NSSVG || string(d.Name(cp)) != "clipPath" {

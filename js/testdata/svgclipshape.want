@@ -1,0 +1,10 @@
+40,30:a 12,12:svg 82,12:b 110,30:b 152,12:c 180,30:c 245,12:d 245,45:d 30,90:e 12,72:svg 140,72:svg 140,85:f 200,90:svg 230,110:svg 35,145:h 60,150:h 170,155:i
+a=circle(20px)
+b=inset(0px round 10px)
+c=inset(0px) fill-box
+d=polygon(50% 0px, 100% 100%, 0px 100%)
+e=ellipse(40% 30% at 50% 50%)
+f=inset(10% 0px 0px)
+g=circle(30px at 30px 30px) view-box
+h=path("M 0 0 L 40 0 L 20 30 Z")
+i=margin-box

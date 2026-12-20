@@ -53,6 +53,42 @@ func (e *engine) clipBox(s *style.Style, ex *style.Ext, x, y, w, h float32, x0, 
 		box = [4]float32{box[0] - m[3], box[1] - m[0], box[2] + m[1], box[3] + m[2]}
 		rr = outsetRadii(r, m)
 	}
+	p := &e.rast().path
+	evenOdd := cs.EvenOdd != 0
+	e.shapePath(p, cs, vals, data, box, &rr, true)
+	lm := (*LayerMask)(e.mem.Ptr(c.Mask))
+	lm.Shape = e.frame.Alloc(uint32(unsafe.Sizeof(ClipShape{})), 4)
+	sh := (*ClipShape)(e.mem.Ptr(lm.Shape))
+	sh.EvenOdd = uint32(bit(evenOdd))
+	sh.Boxed = uint32(bit(cs.Kind == style.ShapePolygon || cs.Kind == style.ShapePath))
+	fx0, fy0 := float32(math.Inf(1)), float32(math.Inf(1))
+	fx1, fy1 := float32(math.Inf(-1)), float32(math.Inf(-1))
+	for _, q := range p.Points {
+		fx0, fy0, fx1, fy1 = min(fx0, q.X), min(fy0, q.Y), max(fx1, q.X), max(fy1, q.Y)
+	}
+	if !(fx1 > fx0 && fy1 > fy0) || fx0 < -1<<24 || fy0 < -1<<24 || fx1 > 1<<24 || fy1 > 1<<24 {
+		return
+	}
+	ox, oy := float32(x0), float32(y0)
+	sh.Bounds = [4]int32{int32(math.Floor(float64(fx0 - ox))), int32(math.Floor(float64(fy0 - oy))),
+		int32(math.Ceil(float64(fx1 - ox))), int32(math.Ceil(float64(fy1 - oy)))}
+	sh.NV, sh.NP, sh.NW = uint32(len(p.Verbs)), uint32(len(p.Points)), uint32(len(p.Weights))
+	sh.Verbs = e.frame.Alloc(sh.NV, 4)
+	sh.Pts = e.frame.Alloc(8*sh.NP, 4)
+	sh.Weights = e.frame.Alloc(4*max(sh.NW, 1), 4)
+	copy(unsafe.Slice((*scan.Verb)(e.mem.Ptr(sh.Verbs)), sh.NV), p.Verbs)
+	pts := unsafe.Slice((*scan.Point)(e.mem.Ptr(sh.Pts)), sh.NP)
+	for i, q := range p.Points {
+		pts[i] = scan.Point{X: q.X - ox, Y: q.Y - oy}
+	}
+	copy(unsafe.Slice((*float32)(e.mem.Ptr(sh.Weights)), sh.NW), p.Weights)
+}
+
+// shapePath sets p to the path of clip shape cs, with its values vals or
+// its path data, in reference box box, x0, y0, x1 and y1, whose corners
+// are rounded rr; snap has an inset whose edges are near whole pixels
+// meet them, as Skia's clip to a rectangle does.
+func (e *engine) shapePath(p *scan.Path, cs *style.ClipShape, vals [][2]float32, data []byte, box [4]float32, rr *[4][2]float32, snap bool) {
 	bx, by := box[0], box[1]
 	W, H := max(box[2]-box[0], 0), max(box[3]-box[1], 0)
 	res := func(v [2]float32, base float32) float32 {
@@ -61,12 +97,10 @@ func (e *engine) clipBox(s *style.Style, ex *style.Ext, x, y, w, h float32, x0, 
 		}
 		return v[0] + v[1]*base/100
 	}
-	p := &e.rast().path
 	p.Reset()
-	evenOdd := cs.EvenOdd != 0
 	switch cs.Kind {
 	case style.ShapeBox:
-		rrectPath(p, box[0], box[1], box[0]+W, box[1]+H, &rr)
+		rrectPath(p, box[0], box[1], box[0]+W, box[1]+H, rr)
 	case style.ShapeInset:
 		left, top := res(vals[3], W), res(vals[0], H)
 		iw := max(W-left-res(vals[1], W), 0)
@@ -78,7 +112,7 @@ func (e *engine) clipBox(s *style.Style, ex *style.Ext, x, y, w, h float32, x0, 
 		constrainRadii(&ir, iw, ih)
 		ix0, iy0 := left+bx, top+by
 		ix1, iy1 := ix0+iw, iy0+ih
-		if ir == ([4][2]float32{}) && nearlyIntegral(ix0) && nearlyIntegral(iy0) && nearlyIntegral(ix1) && nearlyIntegral(iy1) {
+		if snap && ir == ([4][2]float32{}) && nearlyIntegral(ix0) && nearlyIntegral(iy0) && nearlyIntegral(ix1) && nearlyIntegral(iy1) {
 			// Skia clips to a rectangle this close to whole pixels
 			// without antialiasing.
 			ix0, iy0 = float32(math.Floor(float64(ix0)+0.5)), float32(math.Floor(float64(iy0)+0.5))
@@ -127,32 +161,6 @@ func (e *engine) clipBox(s *style.Style, ex *style.Ext, x, y, w, h float32, x0, 
 			e.svgCurvePath(p, svgXform{a: 1, d: 1, e: bx, f: by})
 		}
 	}
-	lm := (*LayerMask)(e.mem.Ptr(c.Mask))
-	lm.Shape = e.frame.Alloc(uint32(unsafe.Sizeof(ClipShape{})), 4)
-	sh := (*ClipShape)(e.mem.Ptr(lm.Shape))
-	sh.EvenOdd = uint32(bit(evenOdd))
-	sh.Boxed = uint32(bit(cs.Kind == style.ShapePolygon || cs.Kind == style.ShapePath))
-	fx0, fy0 := float32(math.Inf(1)), float32(math.Inf(1))
-	fx1, fy1 := float32(math.Inf(-1)), float32(math.Inf(-1))
-	for _, q := range p.Points {
-		fx0, fy0, fx1, fy1 = min(fx0, q.X), min(fy0, q.Y), max(fx1, q.X), max(fy1, q.Y)
-	}
-	if !(fx1 > fx0 && fy1 > fy0) || fx0 < -1<<24 || fy0 < -1<<24 || fx1 > 1<<24 || fy1 > 1<<24 {
-		return
-	}
-	ox, oy := float32(x0), float32(y0)
-	sh.Bounds = [4]int32{int32(math.Floor(float64(fx0 - ox))), int32(math.Floor(float64(fy0 - oy))),
-		int32(math.Ceil(float64(fx1 - ox))), int32(math.Ceil(float64(fy1 - oy)))}
-	sh.NV, sh.NP, sh.NW = uint32(len(p.Verbs)), uint32(len(p.Points)), uint32(len(p.Weights))
-	sh.Verbs = e.frame.Alloc(sh.NV, 4)
-	sh.Pts = e.frame.Alloc(8*sh.NP, 4)
-	sh.Weights = e.frame.Alloc(4*max(sh.NW, 1), 4)
-	copy(unsafe.Slice((*scan.Verb)(e.mem.Ptr(sh.Verbs)), sh.NV), p.Verbs)
-	pts := unsafe.Slice((*scan.Point)(e.mem.Ptr(sh.Pts)), sh.NP)
-	for i, q := range p.Points {
-		pts[i] = scan.Point{X: q.X - ox, Y: q.Y - oy}
-	}
-	copy(unsafe.Slice((*float32)(e.mem.Ptr(sh.Weights)), sh.NW), p.Weights)
 }
 
 func bit(b bool) uint8 {

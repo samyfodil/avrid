@@ -22,7 +22,8 @@ type ClipShape struct {
 	// EvenOdd is a polygon's or path's fill rule.
 	EvenOdd uint8
 	// Radii says, two bits per radius of a circle or an ellipse, which are
-	// a RadiusClosest or RadiusFarthest side keyword instead.
+	// a RadiusClosest or RadiusFarthest side keyword instead, and has
+	// ShapeAt set if the shape's center is given.
 	Radii uint8
 	N     uint32
 }
@@ -37,18 +38,24 @@ const (
 	ShapePath
 )
 
-// Reference boxes. fill-box, stroke-box and view-box are the border box.
+// Reference boxes. A CSS box takes fill-box, stroke-box and view-box as
+// its border box; an SVG element takes padding-box and content-box as its
+// fill-box, and border-box and margin-box as its stroke-box.
 const (
 	GeomBorder = iota
 	GeomPadding
 	GeomContent
 	GeomMargin
+	GeomFill
+	GeomStroke
+	GeomView
 )
 
-// Radius keywords, in ClipShape.Radii.
+// Radius keywords, in ClipShape.Radii, and the flag of a center given.
 const (
 	RadiusClosest  = 1
 	RadiusFarthest = 2
+	ShapeAt        = 1 << 4
 )
 
 // Shape is the clip-path shape at ref, in m, and its values.
@@ -144,8 +151,14 @@ const maxShapeValues = 1024
 
 func geomBox(w []byte) (uint8, bool) {
 	switch {
-	case equalFold(w, "border-box"), equalFold(w, "fill-box"), equalFold(w, "stroke-box"), equalFold(w, "view-box"):
+	case equalFold(w, "border-box"):
 		return GeomBorder, true
+	case equalFold(w, "fill-box"):
+		return GeomFill, true
+	case equalFold(w, "stroke-box"):
+		return GeomStroke, true
+	case equalFold(w, "view-box"):
+		return GeomView, true
 	case equalFold(w, "padding-box"):
 		return GeomPadding, true
 	case equalFold(w, "content-box"):
@@ -390,6 +403,9 @@ func (a *applier) circle(r *reader, vals *[maxShapeValues][2]float32, cs *ClipSh
 	} else {
 		cs.Radii = RadiusClosest
 	}
+	if !r.done() {
+		cs.Radii |= ShapeAt
+	}
 	return 3, a.center(r, vals, 1)
 }
 
@@ -406,6 +422,9 @@ func (a *applier) ellipse(r *reader, vals *[maxShapeValues][2]float32, cs *ClipS
 		}
 	} else {
 		cs.Radii = RadiusClosest | RadiusClosest<<2
+	}
+	if !r.done() {
+		cs.Radii |= ShapeAt
 	}
 	return 4, a.center(r, vals, 2)
 }
@@ -455,7 +474,7 @@ func pathShape(r *reader, cs *ClipShape) ([]byte, bool) {
 		return nil, false
 	}
 	t := r.peek()
-	if t == nil || t.Kind != css.String {
+	if t == nil || t.Kind != css.String || !validPath(r.text(t)) {
 		return nil, false
 	}
 	r.i++

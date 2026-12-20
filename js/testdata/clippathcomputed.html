@@ -1,0 +1,38 @@
+<!doctype html><meta charset=utf-8>
+<body><svg><clipPath id=k></clipPath><linearGradient id=g></linearGradient><rect id=r></rect></svg>
+<script>
+onload = () => {
+  const out = [];
+  const d = document.createElement('div');
+  document.body.append(d);
+  for (const v of ['circle()', 'circle(20px)', 'circle(closest-side)', 'circle(farthest-side at left top)', 'circle(at 10px 20%)',
+    'circle(10% at right 5px bottom 10%)', 'circle(calc(10px + 5%))', 'ellipse()', 'ellipse(10px 20%)',
+    'ellipse(closest-side farthest-side at center)', 'ellipse(10px 20px at 30% 40%)', 'ellipse(at top)', 'inset(0)', 'inset(1px 2px)',
+    'inset(1px 2px 3px)', 'inset(1px 2px 3px 4px)', 'inset(1px 1px 1px 1px)', 'inset(5% round 3px)', 'inset(0 round 1px 2px)',
+    'inset(0 round 1px 2px 3px 4px / 5px)', 'inset(0 round 0)', 'inset(0 round 10px 10px 10px 10px / 10px)', 'rect(1px 2px 3px 4px)',
+    'xywh(1px 2px 3px 4px)', 'polygon(0 0, 10px 20%, 30% 40px)', 'polygon(evenodd, 0 0, 1px 1px, 2px 0)',
+    'polygon(nonzero, 0 0, 1px 1px, 2px 0)', 'border-box', 'padding-box', 'content-box', 'margin-box', 'fill-box', 'stroke-box',
+    'view-box', 'circle(1px) border-box', 'border-box circle(1px)', 'padding-box inset(1px)', 'url(#k)', 'url("#k")', 'none',
+    'circle(1em)', 'inset(calc(1px + 2%))']) {
+    d.style.clipPath = '';
+    d.style.clipPath = v;
+    out.push(v + ' => ' + getComputedStyle(d).clipPath);
+  }
+  for (const v of ['M0 0 L10 10z', 'm 1 2 h 3 v 4 c 1 2 3 4 5 6 a 1 2 3 0 1 4 5 q 1 2 3 4 t 5 6 s 1 2 3 4 z', 'M0 0 10 10 20 20',
+    'm1 1 2 2 3 3z l1 1', 'M.5.5l1e1-2.5E-1', 'M0 0a1 1 0 115 5', 'M0 0 a 1 1 0 1 1 5 5 1 1 0 0 0 1 1', 'M1 2z m3 4 h1',
+    'M0 0 Q1 1 2 2 T3 3 4 4', 'M0 0 C1 1 2 2 3 3 4 4 5 5 6 6', 'M 0.123456789 1000000 L 1e-7 3', 'M0 0 L', '', 'M0 0 z z',
+    'M1 1 Z L 2 2', 'M0 0,', 'M0 0 z 1 1', 'L1 1']) {
+    d.style.clipPath = '';
+    d.style.clipPath = 'path("' + v + '")';
+    out.push(JSON.stringify(v) + ' => ' + getComputedStyle(d).clipPath);
+  }
+  const r = document.getElementById('r');
+  for (const [p, v] of [['fill', 'url(#g)'], ['fill', 'url(#g) red'], ['fill', 'url(#nope)'], ['stroke', 'url(#g) currentcolor'],
+    ['marker-start', 'url(#g)'], ['marker-end', 'url("#g")']]) {
+    r.style.cssText = '';
+    r.style.setProperty(p, v);
+    out.push(p + ': ' + v + ' => ' + getComputedStyle(r).getPropertyValue(p));
+  }
+  window.result = out.join('\n');
+};
+</script>

@@ -710,10 +710,13 @@ func (c *computed) more1(prop string) (string, bool) {
 		if x.Paint.ClipPath == 0 && x.Paint.ClipShape == 0 {
 			return "none", true
 		}
+		return c.clipPath(x), true
 	case "marker-start", "marker-mid", "marker-end":
-		if x.Paint.Markers[map[string]int{"marker-start": 0, "marker-mid": 1, "marker-end": 2}[prop]] == 0 {
+		ref := x.Paint.Markers[map[string]int{"marker-start": 0, "marker-mid": 1, "marker-end": 2}[prop]]
+		if ref == 0 {
 			return "none", true
 		}
+		return serverURL(c.n.p.mem, ref), true
 	case "stroke-dasharray":
 		d := style.Dashes(c.n.p.mem, x.Paint.Dash)
 		if len(d) == 0 {
@@ -885,7 +888,13 @@ func (c *computed) filters(ref pagemem.Ref) string {
 // paint is fill or stroke: a color, none, or a paint server.
 func (c *computed) paint(v uint32, server pagemem.Ref) string {
 	if server != 0 {
-		return ""
+		// No fallback and a fallback of none are both kept as 0, printed
+		// as no fallback.
+		u := serverURL(c.n.p.mem, server)
+		if v != 0 {
+			u += " " + c.color(v)
+		}
+		return u
 	}
 	if v == 0 {
 		return "none"

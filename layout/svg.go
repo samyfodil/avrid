@@ -250,7 +250,7 @@ func (e *engine) svgChildren(n dom.Ref, t svgXform, alpha float32, vw, vh float3
 			continue
 		}
 		ct := e.svgTransform(c, t, vw, vh)
-		clip, bounds := e.svgClip, e.svgBounds
+		clip, bounds, listClip := e.svgClip, e.svgBounds, e.list.clip
 		if e.svgClipFor(c, ct, vw, vh) {
 			bkey := e.svgBlendStart(c)
 			m := e.svgMaskOf(c)
@@ -287,7 +287,7 @@ func (e *engine) svgChildren(n dom.Ref, t svgXform, alpha float32, vw, vh float3
 			}
 			e.list.setKey(bkey)
 		}
-		e.svgClip, e.svgBounds = clip, bounds
+		e.svgClip, e.svgBounds, e.list.clip = clip, bounds, listClip
 	}
 }
 
