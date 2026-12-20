@@ -60,3 +60,10 @@ func shapesChrome(t *testing.T, name string, rcp ...image.Rectangle) {
 		t.Errorf("%d pixels unlike Chrome's, first at %v", n, at)
 	}
 }
+
+// TestContainChrome checks contain: layout and paint against Chrome's
+// pixels: either makes a box the containing block of its absolute and
+// fixed descendants, a stacking context and a block formatting context,
+// paint clips its contents to its padding box, and an inline block with
+// layout containment has no baseline of its own.
+func TestContainChrome(t *testing.T) { shapesChrome(t, "contain") }

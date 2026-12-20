@@ -19,7 +19,6 @@ css/CSS2/floats/floats-wrap-bfc-with-margin-008.tentative.html  # Chrome fails i
 css/CSS2/floats/floats-wrap-bfc-with-margin-009.tentative.html  # Chrome fails it too: avrid renders it as Chrome does
 css/CSS2/positioning/position-relative-035.xht  # Chrome on Linux fails it too: in Liberation Serif the line it hides fits "&nbsp;FAIL&nbsp; Text"
 css/css-cascade/all-prop-initial-visited.html  # :visited never matches (no history)
-css/css-position/change-insets-inside-strict-containment-nested.html  # its script runs, and avrid does not yet redraw what it changes as Chrome does
 css/css-position/containing-block-change-button.html  # its script runs, and avrid does not yet redraw what it changes as Chrome does
 css/css-position/position-absolute-center-001.html  # the available width of an absolutely positioned box centered at its static position is not adjusted (CSS Align 3)
 css/css-position/position-absolute-center-002.html  # an absolutely positioned box centered at its static position is sized in its containing block, not in twice the room from the center of its static position rectangle to the nearer edge as in Chrome

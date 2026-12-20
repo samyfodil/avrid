@@ -117,7 +117,7 @@ func (e *engine) enter(n dom.Ref, s *style.Style, kind uint8, cbw float32) boxSt
 	clipped := s.Ext != 0 && s.X(e.mem).Paint.ClipShape != 0
 	masked := e.masked(s)
 	comp := s.Ext != 0 && s.X(e.mem).Will&style.WillComposite != 0
-	isolated := s.Ext != 0 && s.X(e.mem).Isolate || e.contained(s)
+	isolated := s.Ext != 0 && s.X(e.mem).Isolate || e.containsBox(s)
 	blend := uint8(0)
 	if s.Ext != 0 {
 		blend = s.X(e.mem).Blend
@@ -213,10 +213,10 @@ func (e *engine) enter(n dom.Ref, s *style.Style, kind uint8, cbw float32) boxSt
 	}
 	// A transformed or filtered box is the containing block of its
 	// absolute and fixed descendants, so that they move with it, and so is
-	// one content-visibility contains.
-	if pos || transformed || filtered || e.contained(s) {
+	// one with layout or paint containment.
+	if pos || transformed || filtered || e.containsBox(s) {
 		bs.pend, bs.icb = int32(e.pend.Len()), int32(e.icbs.Len())
-		bs.fixedCB = transformed || filtered || e.contained(s)
+		bs.fixedCB = transformed || filtered || e.containsBox(s)
 	}
 	if kind != kindFlow || e.bfcRoot(n, s) {
 		bs.newBFC = true
@@ -227,7 +227,7 @@ func (e *engine) enter(n dom.Ref, s *style.Style, kind uint8, cbw float32) boxSt
 
 // clipStart opens n's overflow clip, after its background is reserved.
 func (e *engine) clipStart(bs *boxState, n dom.Ref, s *style.Style) {
-	if s.Overflow == 0 && !e.contained(s) || n == e.viewportScroller || n == e.viewportBody {
+	if s.Overflow == 0 && !e.clipsPaint(s) || n == e.viewportScroller || n == e.viewportBody {
 		return
 	}
 	bs.clipAt = int32(e.list.openClip(uint32(e.xformRec)))

@@ -1,0 +1,18 @@
+<!doctype html><style>
+body{margin:0;background:#fff;font:16px/20px sans-serif}
+.c{position:absolute;width:60px;height:60px;background:#ddd}
+.fx{position:fixed;left:10px;top:10px;width:20px;height:20px;background:#c00}
+.ab{position:absolute;right:-10px;bottom:-10px;width:30px;height:30px;background:#00c}
+.over{width:90px;height:20px;margin-top:30px;background:#0a0}
+.neg{position:relative;z-index:-1;width:30px;height:30px;margin:15px;background:#c0c}
+.ib{display:inline-block;width:30px;height:30px;background:#fa0}
+.fl{float:left;width:20px;height:25px;background:#08a}
+</style>
+<div class=c style="left:10px;top:10px;contain:layout"><div class=fx></div></div>
+<div class=c style="left:90px;top:10px;contain:paint"><div class=ab></div><div class=over></div></div>
+<div class=c style="left:170px;top:10px;contain:strict"><div class=fx></div><div class=over></div></div>
+<div class=c style="left:10px;top:85px;contain:paint"><div class=neg></div></div>
+<div class=c style="left:90px;top:85px;contain:layout;overflow:visible"><div class=over></div></div>
+<div style="position:absolute;left:170px;top:85px;width:100px">x<span class=ib style="contain:layout"><span style="display:block;height:10px"></span>y</span>z</div>
+<div style="position:absolute;left:10px;top:150px;width:120px"><div class=fl></div><div style="contain:layout;background:#cc0;height:20px">ab</div></div>
+<div style="position:absolute;left:170px;top:150px;width:100px"><div class=fl></div><div style="contain:paint;background:#0cc;height:20px">ab</div></div>

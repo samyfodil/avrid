@@ -80,7 +80,7 @@ func (e *engine) inlineBlock(n dom.Ref, s *style.Style, avail float32, kind uint
 	e.inlineBase = ib
 	h = s.Margin[style.Top] + bh + s.Margin[style.Bottom]
 	asc = h
-	if hasBase && !e.contained(s) {
+	if hasBase && !e.layoutContained(s) {
 		switch {
 		case !scrolls(s):
 			asc = base

@@ -174,6 +174,39 @@ func (e *engine) contained(s *style.Style) bool {
 	return s.Ext != 0 && s.X(e.mem).ContentVis != 0
 }
 
+// containsBox reports whether s's box contains its contents as layout or
+// paint containment, or content-visibility, does: it is a stacking
+// context, a block formatting context and the containing block of its
+// absolute and fixed descendants. Containment does not apply to inline
+// boxes and the internal boxes of tables but cells.
+func (e *engine) containsBox(s *style.Style) bool {
+	if e.contained(s) {
+		return true
+	}
+	return s.Ext != 0 && s.X(e.mem).Contains&(style.ContainLayout|style.ContainPaint) != 0 && containable(s)
+}
+
+// clipsPaint reports whether s's box clips its contents to its padding
+// box as paint containment, or content-visibility, does.
+func (e *engine) clipsPaint(s *style.Style) bool {
+	return e.contained(s) || s.Ext != 0 && s.X(e.mem).Contains&style.ContainPaint != 0 && containable(s)
+}
+
+// layoutContained reports whether layout containment applies to s's box,
+// which then has no baseline of its own.
+func (e *engine) layoutContained(s *style.Style) bool {
+	return e.contained(s) || s.Ext != 0 && s.X(e.mem).Contains&style.ContainLayout != 0 && containable(s)
+}
+
+func containable(s *style.Style) bool {
+	switch s.Display {
+	case style.DisplayInline, style.DisplayRowGroup, style.DisplayHeaderGroup, style.DisplayFooterGroup,
+		style.DisplayRow, style.DisplayColumn, style.DisplayColumnGroup, style.DisplayContents, style.DisplayNone:
+		return false
+	}
+	return true
+}
+
 func hMargins(s *style.Style) float32 {
 	return s.Margin[style.Left] + s.Margin[style.Right]
 }

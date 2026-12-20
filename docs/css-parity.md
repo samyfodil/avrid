@@ -456,8 +456,9 @@ Each test:
   taking the size last laid out and `contentvisibilityautostatechange`
   fired. Both clip the contents to the padding box and make the box a
   stacking context, a block formatting context and the containing block of
-  its absolute and fixed descendants; `contain: layout` and `paint` do not
-  yet. `@font-face` loads TrueType and CFF fonts,
+  its absolute and fixed descendants, as `contain: layout` and `paint` do;
+  `paint` clips too, and an inline block with layout containment has no
+  baseline of its own. `@font-face` loads TrueType and CFF fonts,
   bare, in WOFF or WOFF2, or the first of a collection. Text falls
   back per character through the family list (each family's faces by
   `unicode-range`, the last declared first), then the generic family, then
