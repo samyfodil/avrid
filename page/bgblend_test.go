@@ -115,3 +115,10 @@ func TestMinHeightKeywordChrome(t *testing.T) { shapesChrome(t, "minheightkw") }
 // ratio, unless min-height or max-height is a keyword too, which names
 // the height the ratio gives the width.
 func TestReplacedKeywordChrome(t *testing.T) { shapesChrome(t, "replacedkw") }
+
+// TestRatioBarsChrome checks boxes with a preferred aspect ratio and
+// scroll bars against Chrome's pixels, taken with its scroll bars shown:
+// a content-box ratio relates the content box with the bars' room, and a
+// box whose overflow is auto shows bars where its content overflows, in
+// a page rendered whole too.
+func TestRatioBarsChrome(t *testing.T) { shapesChrome(t, "ratiobars") }

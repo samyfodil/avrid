@@ -27,9 +27,8 @@ css/css-position/position-absolute-in-inline-007b.html  # an absolute box in an 
 css/css-position/position-absolute-in-inline-008b.html  # an absolute box in an inline box broken across columns, the inline box split around a block or inside another inline box, is not broken across them as in Chrome
 css/css-position/position-absolute-in-inline-009.html  # an absolute box in an inline box broken across columns, the inline box split around a block or inside another inline box, is not broken across them as in Chrome
 css/css-position/position-absolute-in-inline-010.html  # an absolute box in an inline box broken across columns, the inline box split around a block or inside another inline box, is not broken across them as in Chrome
-css/css-sizing/aspect-ratio/block-aspect-ratio-011.html  # overflow: auto never shows scroll bars
 css/css-values/viewport-page-print.html  # print reftest (paged media)
-css/css-values/viewport-units-scrollbars-auto-vhw-001.html  # overflow: auto never shows scroll bars
+css/css-values/viewport-units-scrollbars-auto-vhw-001.html  # a page rendered whole shows no scroll bars for the viewport's overflow: auto
 css/selectors/first-line-bidi-002.html  # the built-in fonts have no Arabic glyphs: their wider missing-glyph boxes push a word off the first line
 css/selectors/is-where-visited.html  # :visited never matches (no history)
 mathml/presentation-markup/operators/embellished-op-1-4.html  # Chrome fails it too: avrid renders the test and the reference as Chrome does

@@ -42,7 +42,7 @@ given end tags.
 | css-display | 4 | 0 | 0 |
 | css-position | 99 | 8 | 9 (scrolling 9) |
 | css-position/static-position | 36 | 0 | 0 |
-| css-sizing/aspect-ratio | 268 | 1 | 0 |
+| css-sizing/aspect-ratio | 269 | 0 | 0 |
 | css-syntax | 1 | 0 | 0 |
 | css-values | 95 | 2 | 0 |
 | css-values/calc-size | 19 | 0 | 0 |
@@ -64,9 +64,9 @@ given end tags.
 | mathml/relations/css-styling/padding-border-margin | 7 | 0 | 0 |
 | mathml/relations/html5-tree | 6 | 4 | 0 |
 | mathml/relations/text-and-math | 3 | 0 | 0 |
-| **Total** | **1888** | **51** | **11** |
+| **Total** | **1889** | **50** | **11** |
 
-Of the tests that run, 1888 of 1939 pass.
+Of the tests that run, 1889 of 1939 pass.
 
 ## Failing tests
 
@@ -81,10 +81,10 @@ By reason:
 | Chrome places the float on the line too, beside the text before it, which the rest of the nowrap text then overlaps | 3 |
 | print reftest (paged media) | 3 |
 | :visited never matches (no history) | 2 |
-| overflow: auto never shows scroll bars | 2 |
 | the MathML is in an SVG foreignObject, whose content is not drawn | 2 |
 | Chrome on Linux fails it too: in Liberation Serif the line it hides fits "&nbsp;FAIL&nbsp; Text" | 1 |
 | a frame is not scrolled to its URL's fragment | 1 |
+| a page rendered whole shows no scroll bars for the viewport's overflow: auto | 1 |
 | an absolutely positioned box centered at its static position is sized in its containing block, not in twice the room from the center of its static position rectangle to the nearer edge as in Chrome | 1 |
 | the CSS 2.1 reference keeps a table narrower than its caption; CSS Tables 3 and Chrome widen it | 1 |
 | the available width of an absolutely positioned box centered at its static position is not adjusted (CSS Align 3) | 1 |
@@ -122,9 +122,8 @@ Each test:
 | css-position/position-absolute-in-inline-008b.html | an absolute box in an inline box broken across columns, the inline box split around a block or inside another inline box, is not broken across them as in Chrome |
 | css-position/position-absolute-in-inline-009.html | an absolute box in an inline box broken across columns, the inline box split around a block or inside another inline box, is not broken across them as in Chrome |
 | css-position/position-absolute-in-inline-010.html | an absolute box in an inline box broken across columns, the inline box split around a block or inside another inline box, is not broken across them as in Chrome |
-| css-sizing/aspect-ratio/block-aspect-ratio-011.html | overflow: auto never shows scroll bars |
 | css-values/viewport-page-print.html | print reftest (paged media) |
-| css-values/viewport-units-scrollbars-auto-vhw-001.html | overflow: auto never shows scroll bars |
+| css-values/viewport-units-scrollbars-auto-vhw-001.html | a page rendered whole shows no scroll bars for the viewport's overflow: auto |
 | selectors/first-line-bidi-002.html | the built-in fonts have no Arabic glyphs: their wider missing-glyph boxes push a word off the first line |
 | selectors/is-where-visited.html | :visited never matches (no history) |
 | mathml/presentation-markup/operators/embellished-op-1-4.html | Chrome fails it too: avrid renders the test and the reference as Chrome does |
@@ -455,8 +454,8 @@ Each test:
   content box lets it; sticky inline boxes, replaced elements and flex items
   stay put. `overflow: scroll` takes 15px gutters from
   the content box and draws classic scroll bars (a horizontal bar's thumb fills
-  its track); `overflow: auto` clips like `hidden` and draws none, even when the
-  content overflows.
+  its track), as `overflow: auto` does where the content overflows; a page
+  rendered whole shows none for the viewport.
 - A formatting context root (`overflow` other than visible, `display: flow-root`,
   a table) beside floats is fitted at its top edge only.
 - `clip: rect()` applies to absolutely positioned blocks only.

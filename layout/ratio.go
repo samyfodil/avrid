@@ -17,9 +17,14 @@ func (e *engine) ratio(s *style.Style) (r float32, border bool) {
 }
 
 // ratioHeight is the content height ratio r gives a box of content width w.
+// Without border, it relates content boxes with their scroll bars' room,
+// which avrid keeps in the padding.
 func ratioHeight(s *style.Style, r float32, border bool, w float32) float32 {
 	if border {
 		return max((w+hExtra(s))/r-vExtra(s), 0)
+	}
+	if gx, gy := s.Gutters(); gx != 0 || gy != 0 {
+		return max((w+gx)/r-gy, 0)
 	}
 	return w / r
 }
@@ -28,6 +33,9 @@ func ratioHeight(s *style.Style, r float32, border bool, w float32) float32 {
 func ratioWidth(s *style.Style, r float32, border bool, h float32) float32 {
 	if border {
 		return max(mul(h+vExtra(s), r)-hExtra(s), 0)
+	}
+	if gx, gy := s.Gutters(); gx != 0 || gy != 0 {
+		return max(mul(h+gy, r)-gx, 0)
 	}
 	return h * r
 }
