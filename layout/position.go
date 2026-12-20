@@ -80,9 +80,12 @@ type pending struct {
 	sc    uint32 // the stacking context it paints in
 	fixed bool
 	done  bool
-	rtl   bool   // the static position is its right edge
-	top   bool   // in the top layer, its containing block the viewport's
-	in    uint32 // 1 + the deferral its mark is in, 0 if none
+	rtl   bool // the static position is its right edge
+	// center says the static position is its center, as center
+	// alignment in a flex container puts it (CSS Align 3 section 5.4).
+	center bool
+	top    bool   // in the top layer, its containing block the viewport's
+	in     uint32 // 1 + the deferral its mark is in, 0 if none
 }
 
 // deferral is the layout of an absolute box, done after what follows it
@@ -862,6 +865,9 @@ func (e *engine) absBox(p pending, cbx, cby, cbw, cbh float32) {
 	switch {
 	case !la && !ra:
 		avail -= L + R
+	case la && ra && p.center:
+		// Twice the distance from the center to the nearer edge.
+		avail -= cbw - 2*max(min(sx-cbx, cbx+cbw-sx), 0)
 	case la && ra && p.rtl:
 		avail -= cbx + cbw - sx
 	case la && ra:
@@ -873,6 +879,8 @@ func (e *engine) absBox(p pending, cbx, cby, cbw, cbh float32) {
 	}
 	solveX := func(bw float32) float32 {
 		switch {
+		case la && ra && p.center:
+			L = sx - cbx - (bw+ml+mr)/2
 		case la && ra && p.rtl:
 			L = sx - cbx - bw - ml - mr
 		case la && ra:

@@ -122,3 +122,9 @@ func TestReplacedKeywordChrome(t *testing.T) { shapesChrome(t, "replacedkw") }
 // box whose overflow is auto shows bars where its content overflows, in
 // a page rendered whole too.
 func TestRatioBarsChrome(t *testing.T) { shapesChrome(t, "ratiobars") }
+
+// TestAbsCenterChrome checks absolutely positioned boxes that a flex
+// container centers at their static position against Chrome's pixels:
+// their available width is twice the distance from the center to the
+// nearer edge of the containing block, so near an edge they wrap.
+func TestAbsCenterChrome(t *testing.T) { shapesChrome(t, "abscenter") }

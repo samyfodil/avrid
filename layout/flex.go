@@ -1067,6 +1067,15 @@ func (e *engine) flexAbs(f *flexBox, c dom.Ref, x, y, h float32) {
 	if !auto(style.Top, style.Bottom) {
 		fy = 0
 	}
+	if autoX && fx == 0.5 {
+		if fy != 0 {
+			_, bh := e.absExtent(c, cs, f.w)
+			y += mul(h-bh, fy)
+		}
+		e.staticPos(c, x+f.w/2, y, false)
+		e.pend.At(e.pend.Len() - 1).center = true
+		return
+	}
 	// In right-to-left text the static position is the box's right edge.
 	rtl := autoX && cs.RTL()
 	if fx != 0 || fy != 0 || rtl {

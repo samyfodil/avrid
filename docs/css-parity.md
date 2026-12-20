@@ -40,7 +40,7 @@ given end tags.
 | CSS2/zindex | 31 | 0 | 0 |
 | css-cascade | 21 | 1 | 0 |
 | css-display | 4 | 0 | 0 |
-| css-position | 99 | 8 | 9 (scrolling 9) |
+| css-position | 100 | 7 | 9 (scrolling 9) |
 | css-position/static-position | 36 | 0 | 0 |
 | css-sizing/aspect-ratio | 269 | 0 | 0 |
 | css-syntax | 1 | 0 | 0 |
@@ -64,9 +64,9 @@ given end tags.
 | mathml/relations/css-styling/padding-border-margin | 7 | 0 | 0 |
 | mathml/relations/html5-tree | 6 | 4 | 0 |
 | mathml/relations/text-and-math | 3 | 0 | 0 |
-| **Total** | **1889** | **50** | **11** |
+| **Total** | **1890** | **49** | **11** |
 
-Of the tests that run, 1889 of 1939 pass.
+Of the tests that run, 1890 of 1939 pass.
 
 ## Failing tests
 
@@ -87,7 +87,6 @@ By reason:
 | a page rendered whole shows no scroll bars for the viewport's overflow: auto | 1 |
 | an absolutely positioned box centered at its static position is sized in its containing block, not in twice the room from the center of its static position rectangle to the nearer edge as in Chrome | 1 |
 | the CSS 2.1 reference keeps a table narrower than its caption; CSS Tables 3 and Chrome widen it | 1 |
-| the available width of an absolutely positioned box centered at its static position is not adjusted (CSS Align 3) | 1 |
 | the built-in fonts have no Arabic glyphs: their wider missing-glyph boxes push a word off the first line | 1 |
 | the reference aligns an inline box with vertical-align: top, supported only for atomic inlines | 1 |
 
@@ -114,7 +113,6 @@ Each test:
 | CSS2/floats/floats-wrap-bfc-with-margin-009.tentative.html | Chrome fails it too: avrid renders it as Chrome does |
 | CSS2/positioning/position-relative-035.xht | Chrome on Linux fails it too: in Liberation Serif the line it hides fits "&nbsp;FAIL&nbsp; Text" |
 | css-cascade/all-prop-initial-visited.html | :visited never matches (no history) |
-| css-position/position-absolute-center-001.html | the available width of an absolutely positioned box centered at its static position is not adjusted (CSS Align 3) |
 | css-position/position-absolute-center-002.html | an absolutely positioned box centered at its static position is sized in its containing block, not in twice the room from the center of its static position rectangle to the nearer edge as in Chrome |
 | css-position/position-absolute-iframe-print-001.sub.html | print reftest (paged media) |
 | css-position/position-absolute-iframe-print-002.sub.html | print reftest (paged media) |
