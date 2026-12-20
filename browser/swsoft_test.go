@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -20,6 +21,11 @@ import (
 // worker controls has its script checked a second after, each such
 // navigation before then putting that off, and a changed one installed.
 func TestServiceWorkerSoftUpdateChrome(t *testing.T) {
+	if underRace {
+		// A navigation under the race detector can take longer than the
+		// second the check waits, so the steps no longer come before it.
+		t.Skip("timing needs navigations faster than a second")
+	}
 	want, err := os.ReadFile("testdata/swsoft.want")
 	if err != nil {
 		t.Fatal(err)
@@ -78,7 +84,17 @@ func TestServiceWorkerSoftUpdateChrome(t *testing.T) {
 		_, err := p.Reload(ctx, GotoOptions{})
 		return err
 	}
-	step("open", 500*time.Millisecond, gotoURL("/"))
+	step("open", 0, gotoURL("/"))
+	// The worker claims the page once it activated.
+	for end := time.Now().Add(10 * time.Second); time.Now().Before(end); time.Sleep(20 * time.Millisecond) {
+		mu.Lock()
+		done := slices.Contains(log, "console controllerchange")
+		mu.Unlock()
+		if done {
+			break
+		}
+	}
+	time.Sleep(200 * time.Millisecond)
 	step("reload", 200*time.Millisecond, reload)
 	step("reload", 200*time.Millisecond, reload)
 	step("other", 3500*time.Millisecond, gotoURL("/other"))
