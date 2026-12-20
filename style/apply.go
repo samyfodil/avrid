@@ -3012,6 +3012,48 @@ func (a *applier) text(b []byte) pagemem.Ref {
 	return a.kept(ref, size)
 }
 
+// A targ is an argument of a transform function as Chrome's computed
+// style map writes it: a number, an angle in degrees, a length or
+// percentage, or none.
+type targ struct {
+	kind uint8
+	v    float64
+	l    lenPct
+}
+
+const (
+	targNum = iota
+	targDeg
+	targLen
+	targNone
+)
+
+// append appends v to b, a length unzoomed by z.
+func (v targ) append(b []byte, z float32) []byte {
+	pct := func(b []byte) []byte { return append(strconv.AppendFloat(b, float64(v.l.pct), 'g', -1, 32), '%') }
+	px := func(b []byte, p float32) []byte {
+		return append(strconv.AppendFloat(b, float64(p/z), 'g', -1, 32), "px"...)
+	}
+	switch v.kind {
+	case targNum:
+		return strconv.AppendFloat(b, v.v, 'g', -1, 64)
+	case targDeg:
+		return append(strconv.AppendFloat(b, v.v, 'g', -1, 64), "deg"...)
+	case targNone:
+		return append(b, "none"...)
+	}
+	l := v.l
+	switch {
+	case !l.has:
+		return px(b, l.px)
+	case l.px == 0:
+		return pct(b)
+	case l.px < 0:
+		return append(px(append(pct(append(b, "calc("...)), " - "...), -l.px), ')')
+	}
+	return append(px(append(pct(append(b, "calc("...)), " + "...), l.px), ')')
+}
+
 // Text is the text at ref that applier.text kept.
 func Text(m *pagemem.Memory, ref pagemem.Ref) []byte {
 	if ref == 0 {
@@ -4304,14 +4346,15 @@ func (a *applier) transform(r *reader) bool {
 	// text is the list as Chrome's computed style map gives it, each
 	// function in its 2D or 3D form, lengths in px or percent unzoomed and
 	// angles in degrees; it is not kept if a translation is not linear.
-	var text []byte
+	var buf [384]byte
+	text := buf[:0]
 	keep := a.arena != nil
 	z := a.zoom
 	if z == 0 {
 		z = 1
 	}
 	var lv lenPct
-	fn := func(name string, args ...string) {
+	fn := func(name string, args ...targ) {
 		if len(text) > 0 {
 			text = append(text, ' ')
 		}
@@ -4321,24 +4364,14 @@ func (a *applier) transform(r *reader) bool {
 			if i > 0 {
 				text = append(text, ", "...)
 			}
-			text = append(text, v...)
+			text = v.append(text, z)
 		}
 		text = append(text, ')')
 	}
-	nm := func(v float64) string { return strconv.FormatFloat(v, 'g', -1, 64) }
-	deg := func(v float64) string { return nm(v) + "deg" }
-	px := func(v float32) string { return strconv.FormatFloat(float64(v/z), 'g', -1, 32) + "px" }
-	lp := func(v lenPct) string {
-		switch {
-		case !v.has:
-			return px(v.px)
-		case v.px == 0:
-			return strconv.FormatFloat(float64(v.pct), 'g', -1, 32) + "%"
-		case v.px < 0:
-			return "calc(" + strconv.FormatFloat(float64(v.pct), 'g', -1, 32) + "% - " + px(-v.px) + ")"
-		}
-		return "calc(" + strconv.FormatFloat(float64(v.pct), 'g', -1, 32) + "% + " + px(v.px) + ")"
-	}
+	nm := func(v float64) targ { return targ{kind: targNum, v: v} }
+	deg := func(v float64) targ { return targ{kind: targDeg, v: v} }
+	px := func(v float32) targ { return targ{kind: targLen, l: lenPct{px: v}} }
+	lp := func(v lenPct) targ { return targ{kind: targLen, l: v} }
 	// length reads a translation along axis: px, or a percentage of the
 	// border box's width or height, or a calculation of them that is
 	// neither, kept as a term moving e and f by the factors the matrix so
@@ -4421,7 +4454,7 @@ func (a *applier) transform(r *reader) bool {
 			if !ok {
 				return false
 			}
-			fn("translate", "0px", lp(lv))
+			fn("translate", px(0), lp(lv))
 			apply(id, zero, ty)
 			push(T3Translate, 0, ty[0], 0, 0, ty[2])
 		case equalFold(name, "translate3d"):
@@ -4447,7 +4480,7 @@ func (a *applier) transform(r *reader) bool {
 			if !ok || p {
 				return false
 			}
-			fn("translate3d", "0px", "0px", px(tz))
+			fn("translate3d", px(0), px(0), px(tz))
 			push(T3Translate, 0, 0, float64(tz))
 			is3D = is3D || tz != 0
 		case equalFold(name, "scale"), equalFold(name, "scalex"), equalFold(name, "scaley"), equalFold(name, "scale3d"):
@@ -4493,7 +4526,7 @@ func (a *applier) transform(r *reader) bool {
 				return false
 			}
 			push(T3Scale, 1, 1, sz)
-			fn("scale3d", "1", "1", nm(sz))
+			fn("scale3d", nm(1), nm(1), nm(sz))
 			is3D = is3D || sz != 1
 		case equalFold(name, "rotate"), equalFold(name, "rotatez"):
 			t, ok := a.angle(&args)
@@ -4506,7 +4539,7 @@ func (a *applier) transform(r *reader) bool {
 			if equalFold(name, "rotate") {
 				fn("rotate", deg(t))
 			} else {
-				fn("rotate3d", "0", "0", "1", deg(t))
+				fn("rotate3d", nm(0), nm(0), nm(1), deg(t))
 			}
 		case equalFold(name, "rotatex"), equalFold(name, "rotatey"):
 			t, ok := a.angle(&args)
@@ -4517,11 +4550,11 @@ func (a *applier) transform(r *reader) bool {
 			if equalFold(name, "rotatex") {
 				apply([4]float64{1, 0, 0, c}, zero, zero)
 				push(T3Rotate, 1, 0, 0, t)
-				fn("rotate3d", "1", "0", "0", deg(t))
+				fn("rotate3d", nm(1), nm(0), nm(0), deg(t))
 			} else {
 				apply([4]float64{c, 0, 0, 1}, zero, zero)
 				push(T3Rotate, 0, 1, 0, t)
-				fn("rotate3d", "0", "1", "0", deg(t))
+				fn("rotate3d", nm(0), nm(1), nm(0), deg(t))
 			}
 			is3D = true
 		case equalFold(name, "rotate3d"):
@@ -4581,7 +4614,7 @@ func (a *applier) transform(r *reader) bool {
 				return false
 			}
 			apply([4]float64{m[0], m[1], m[4], m[5]}, [3]float64{m[12]}, [3]float64{m[13]})
-			var vs [16]string
+			var vs [16]targ
 			for i, v := range m {
 				vs[i] = nm(v)
 			}
@@ -4598,7 +4631,7 @@ func (a *applier) transform(r *reader) bool {
 				is3D = true
 			case !ok && args.keyword("none"):
 				push(T3Persp, 0)
-				fn("perspective", "none")
+				fn("perspective", targ{kind: targNone})
 			default:
 				return false
 			}
