@@ -77,9 +77,8 @@ off by up to a tenth of a pixel. SVG text draws in its own face only, with no fa
 emoji in it draws as the face's missing glyph. A `<use>` element draws a copy of what it
 references, made again when either changes and kept from scripts as Chrome's shadow tree is,
 each element of it matching selectors as the element it copies. Points over SVG content hit the
-shape, text or image drawn there, as `pointer-events: visiblePainted` has it, but for a
-`clip-path` or `mask`, which do not cut what hits, the SVG values of `pointer-events` but
-`none`, which act as that default, and a fill or stroke of `transparent`, which hits nothing.
+shape, text or image drawn there as each `pointer-events` value has it, but a `clip-path` or
+`mask` does not cut what hits, and `bounding-box` hits no container.
 
 Shared workers are shared by the pages given the same `js.Origins`, a browser context's tabs,
 and run on once the page that started one closes, while another is connected. A `MessagePort`

@@ -843,8 +843,10 @@ func copyExt(p Prop, dst, src *Ext) bool {
 	switch p {
 	case pFill:
 		dst.Paint.Fill, dst.Paint.FillServer = src.Paint.Fill, src.Paint.FillServer
+		dst.Paint.Flags = dst.Paint.Flags&^FillNone | src.Paint.Flags&FillNone
 	case pStroke:
 		dst.Paint.Stroke, dst.Paint.StrokeServer = src.Paint.Stroke, src.Paint.StrokeServer
+		dst.Paint.Flags = dst.Paint.Flags&^StrokePainted | src.Paint.Flags&StrokePainted
 	case pStopColor:
 		dst.Paint.StopColor = src.Paint.StopColor
 	case pStopOpacity:
@@ -858,7 +860,7 @@ func copyExt(p Prop, dst, src *Ext) bool {
 	case pColorInterpFilters:
 		dst.Paint.Flags = dst.Paint.Flags&^FilterSRGB | src.Paint.Flags&FilterSRGB
 	case pPointerEvents:
-		dst.Paint.Flags = dst.Paint.Flags&^PointerNone | src.Paint.Flags&PointerNone
+		dst.Paint.Flags = dst.Paint.Flags&^(PointerNone|PointerMask) | src.Paint.Flags&(PointerNone|PointerMask)
 	case pInteractivity:
 		dst.Paint.Flags = dst.Paint.Flags&^InteractivityInert | src.Paint.Flags&InteractivityInert
 	case pUserSelect:

@@ -1,0 +1,14 @@
+auto [auto]: root root root root root root root
+visiblePainted [visiblepainted]: root root root root root root root
+visibleFill [visiblefill]: a2 root root root d2 root e2
+visibleStroke [visiblestroke]: root root root root root root e3
+visible [visible]: a4 root root root d4 root e4
+painted [painted]: root b5 c5 root root root root
+fill [fill]: a6 b6 root c6 d6 root e6
+stroke [stroke]: root root c7 root root root e7
+all [all]: a8 b8 c8 c8 d8 root e8
+bounding-box [bounding-box]: a9 b9 root c9 d9 d9 e9
+none [none]: root root root root root root root
+VISIBLEFILL [visiblefill]: a11 root root root d11 root e11
+bogus [auto]: root root root root root root root
+inherit [auto]: root root root root root root root

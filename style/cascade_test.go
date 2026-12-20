@@ -720,10 +720,10 @@ func TestSVGPaint(t *testing.T) {
 	if p := s("bad").Paint; p.Fill != 0xff0000ff || p.StrokeWidth != 3 {
 		t.Errorf("invalid attributes = %+v", p)
 	}
-	if p := s("j").Paint; p.Flags != EvenOdd|CapRound|JoinBevel || p.MiterLimit != 10 {
+	if p := s("j").Paint; p.Flags&^StrokePainted != EvenOdd|CapRound|JoinBevel || p.MiterLimit != 10 {
 		t.Errorf("rule, cap, join and miter limit = %+v", p)
 	}
-	if p := s("k").Paint; p.Flags != 0 || p.MiterLimit != 4 {
+	if p := s("k").Paint; p.Flags&^StrokePainted != 0 || p.MiterLimit != 4 {
 		t.Errorf("unsupported join and miter limit under 1 = %+v", p)
 	}
 	if p := s("da"); len(Dashes(p.m, p.Paint.Dash)) != 6 || Dashes(p.m, p.Paint.Dash)[4] != 2 || p.Paint.DashOffset != 3 {

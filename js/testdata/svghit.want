@@ -16,3 +16,7 @@ text: t
 tspan: ts
 line: l
 line off: root
+transparent fill: tr
+fill-opacity 0: fo
+transparent stroke: st
+inside unfilled transparent stroke: root

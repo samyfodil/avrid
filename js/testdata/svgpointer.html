@@ -1,0 +1,23 @@
+<!doctype html><style>body { margin: 0 } svg { display: block }</style>
+<svg id=root width=200 height=200></svg>
+<script>
+const out = [];
+const ns = 'http://www.w3.org/2000/svg', root = document.getElementById('root');
+const values = ['auto', 'visiblePainted', 'visibleFill', 'visibleStroke', 'visible', 'painted', 'fill', 'stroke', 'all', 'bounding-box', 'none', 'VISIBLEFILL', 'bogus', 'inherit'];
+const el = (tag, attrs) => { const e = document.createElementNS(ns, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); root.append(e); return e; };
+values.forEach((v, i) => {
+	const y = 2 + i * 14;
+	el('rect', { id: `a${i}`, x: 10, y, width: 10, height: 10, fill: 'none', style: `pointer-events: ${v}` });
+	el('rect', { id: `b${i}`, x: 40, y, width: 10, height: 10, fill: 'red', visibility: 'hidden', style: `pointer-events: ${v}` });
+	el('rect', { id: `c${i}`, x: 70, y, width: 10, height: 10, fill: 'none', stroke: 'black', 'stroke-width': 3, visibility: 'hidden', style: `pointer-events: ${v}` });
+	el('circle', { id: `d${i}`, cx: 106, cy: y + 5, r: 5, fill: 'none', stroke: 'blue', 'stroke-width': 1, style: `pointer-events: ${v}` });
+	el('text', { id: `e${i}`, x: 130, y: y + 10, 'font-size': 12, fill: 'none', style: `pointer-events: ${v}` }).textContent = 'Wm';
+});
+values.forEach((v, i) => {
+	const y = 2 + i * 14;
+	const at = (x, yy) => { const e = document.elementFromPoint(x, yy); return e ? e.id || e.nodeName : 'null'; };
+	out.push(`${v} [${getComputedStyle(document.getElementById('a' + i)).pointerEvents}]: ` +
+		[at(15, y + 5), at(45, y + 5), at(69, y + 5), at(75, y + 5), at(106, y + 5), at(102, y + 1), at(134, y + 6)].join(' '));
+});
+window.result = out.join('\n');
+</script>

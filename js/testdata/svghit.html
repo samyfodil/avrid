@@ -10,6 +10,8 @@
 <defs><g id=sym><rect id=sr width=10 height=10 /></g></defs>
 <use id=u href="#sym" x=100 y=35 />
 <text id=t x=5 y=90 font-size=12>Hi<tspan id=ts fill=blue>there</tspan></text>
+<rect id=tr x=35 y=60 width=15 height=15 fill=transparent /><rect id=fo x=55 y=60 width=15 height=15 fill-opacity=0 />
+<rect id=st x=75 y=60 width=10 height=10 fill=none stroke=transparent stroke-width=4 />
 <line id=l x1=90 y1=70 x2=140 y2=70 stroke=black stroke-width=6 />
 </svg>
 <script>
@@ -35,5 +37,9 @@ at('text', ...u(7, 87));
 at('tspan', ...u(25, 87));
 at('line', ...u(110, 70));
 at('line off', ...u(110, 74));
+at('transparent fill', ...u(42, 67));
+at('fill-opacity 0', ...u(62, 67));
+at('transparent stroke', ...u(75, 65));
+at('inside unfilled transparent stroke', ...u(80, 65));
 window.result = out.join('\n');
 </script>

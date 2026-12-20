@@ -507,8 +507,8 @@ func (c *computed) value(prop string) string {
 	case "cursor":
 		return style.Cursors[x.Paint.Cursor]
 	case "pointer-events":
-		if x.Paint.Flags&style.PointerNone != 0 {
-			return "none"
+		if k := int(x.Paint.Flags&style.PointerMask) >> style.PointerShift; k < len(style.PointerEvents) {
+			return style.PointerEvents[k]
 		}
 		return "auto"
 	case "interactivity":

@@ -83,7 +83,7 @@ func (s *SVGMeasure) hitElement(n, c dom.Ref, ct svgXform, vw, vh, x, y float32,
 	case string(name) == "text":
 		return s.hitText(c, vw, vh, ux, uy)
 	case string(name) == "image":
-		if !e.hittable(e.svgStyle(c)) {
+		if r := e.svgHitRules(e.svgStyle(c), true); !r.fill && !r.stroke && !r.box {
 			return 0
 		}
 		ix, iy, iw, ih := num("x", vw), num("y", vh), num("width", vw), num("height", vh)
@@ -92,14 +92,17 @@ func (s *SVGMeasure) hitElement(n, c dom.Ref, ct svgXform, vw, vh, x, y float32,
 		}
 		return 0
 	default:
-		if !e.hittable(e.svgStyle(c)) {
+		r := e.svgHitRules(e.svgStyle(c), false)
+		if r.box {
+			if b, ok := s.BBox(c, vw, vh); ok && ux >= b[0] && uy >= b[1] && ux <= b[0]+b[2] && uy <= b[1]+b[3] {
+				return c
+			}
 			return 0
 		}
-		p := e.svgPaintOf(c, 1)
-		if string(name) != "line" && (p.fill != 0 || p.fillServer != 0) && s.Hit(c, vw, vh, ux, uy, false) {
+		if r.fill && string(name) != "line" && s.Hit(c, vw, vh, ux, uy, false) {
 			return c
 		}
-		if (p.stroke != 0 || p.strokeServer != 0) && s.Hit(c, vw, vh, ux, uy, true) {
+		if r.stroke && s.Hit(c, vw, vh, ux, uy, true) {
 			return c
 		}
 		return 0
@@ -114,7 +117,7 @@ func (s *SVGMeasure) hitText(root dom.Ref, vw, vh, x, y float32) dom.Ref {
 	var hit dom.Ref
 	for _, g := range s.layText(root, vw, vh) {
 		st := e.svgStyle(g.el)
-		if !e.hittable(st) {
+		if r := e.svgHitRules(st, false); !r.fill && !r.stroke && !r.box {
 			continue
 		}
 		asc, desc, _ := e.vmetrics(st)
@@ -128,4 +131,41 @@ func (s *SVGMeasure) hitText(root dom.Ref, vw, vh, x, y float32) dom.Ref {
 		}
 	}
 	return hit
+}
+
+// svgHitRules is what of an SVG element styled st hits, as Blink's
+// PointerEventsHitRules has it for its pointer-events: its fill, its
+// stroke, or its bounding box, each only if painted where the value
+// requires it, and only if visible where it requires that. An image
+// counts as painted.
+type svgHitRules struct{ fill, stroke, box bool }
+
+func (e *engine) svgHitRules(st *style.Style, image bool) svgHitRules {
+	x := st.X(e.mem).Paint
+	if x.Flags&style.Inert != 0 {
+		return svgHitRules{}
+	}
+	visible := st.Flags&style.Hidden == 0
+	fill, stroke := image || x.Flags&style.FillNone == 0, image || x.Flags&style.StrokePainted != 0
+	switch style.PointerEvents[int(x.Flags&style.PointerMask)>>style.PointerShift] {
+	case "auto", "visiblepainted":
+		return svgHitRules{fill: visible && fill, stroke: visible && stroke}
+	case "visiblefill":
+		return svgHitRules{fill: visible}
+	case "visiblestroke":
+		return svgHitRules{stroke: visible}
+	case "visible":
+		return svgHitRules{fill: visible, stroke: visible}
+	case "painted":
+		return svgHitRules{fill: fill, stroke: stroke}
+	case "fill":
+		return svgHitRules{fill: true}
+	case "stroke":
+		return svgHitRules{stroke: true}
+	case "all":
+		return svgHitRules{fill: true, stroke: true}
+	case "bounding-box":
+		return svgHitRules{box: true}
+	}
+	return svgHitRules{}
 }

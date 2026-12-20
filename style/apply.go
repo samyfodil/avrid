@@ -746,15 +746,23 @@ func (a *applier) apply(p Prop, mem *pagemem.Memory, toks []css.Token) bool {
 		}
 		return true
 	case pFill, pStroke:
-		c, server, ok := a.paint(&l, &r)
+		c, server, none, ok := a.paint(&l, &r)
 		if !ok {
 			return false
 		}
 		x := a.ext()
 		if p == pFill {
 			x.Paint.Fill, x.Paint.FillServer = c, server
+			x.Paint.Flags &^= FillNone
+			if none {
+				x.Paint.Flags |= FillNone
+			}
 		} else {
 			x.Paint.Stroke, x.Paint.StrokeServer = c, server
+			x.Paint.Flags &^= StrokePainted
+			if !none {
+				x.Paint.Flags |= StrokePainted
+			}
 		}
 		return true
 	case pAccentColor:
@@ -1743,11 +1751,19 @@ func (a *applier) apply(p Prop, mem *pagemem.Memory, toks []css.Token) bool {
 		if !ok || !r.done() {
 			return false
 		}
+		k := -1
+		for i, name := range PointerEvents {
+			if equalFold(w, name) {
+				k = i
+			}
+		}
+		if k < 0 {
+			return false
+		}
 		x := a.ext()
-		if equalFold(w, "none") {
+		x.Paint.Flags = x.Paint.Flags&^(PointerNone|PointerMask) | uint32(k)<<PointerShift
+		if k == 1 {
 			x.Paint.Flags |= PointerNone
-		} else {
-			x.Paint.Flags &^= PointerNone
 		}
 		return true
 	case pUserSelect:
@@ -3313,26 +3329,28 @@ func (a *applier) dashes(l *lengths, r *reader) bool {
 // paint reads a fill or stroke: none, a color, or a url() to a paint
 // server with an optional fallback, which server is a reference to the
 // fragment it names (see Server); 0 for none.
-func (a *applier) paint(l *lengths, r *reader) (c uint32, server pagemem.Ref, ok bool) {
+// paint reads an SVG paint: its color, its paint server, and whether it
+// is none, with no server.
+func (a *applier) paint(l *lengths, r *reader) (c uint32, server pagemem.Ref, none, ok bool) {
 	if t := r.peek(); t.Kind == css.URL || t.Kind == css.Function && equalFold(r.text(t), "url") {
 		if server, ok = a.urlRef(r); !ok {
-			return 0, 0, false
+			return 0, 0, false, false
 		}
 		if r.done() {
-			return 0, server, true
+			return 0, server, false, true
 		}
 	}
 	if r.keyword("none") {
-		return 0, server, r.done()
+		return 0, server, server == 0, r.done()
 	}
 	c, current, ok := l.color(r)
 	if !ok || !r.done() {
-		return 0, 0, false
+		return 0, 0, false, false
 	}
 	if current {
 		c = a.currentColor()
 	}
-	return c, server, true
+	return c, server, false, true
 }
 
 // image reads none, a url() or an image function.

@@ -1594,6 +1594,11 @@ var Cursors = [...]string{"auto", "default", "none", "context-menu", "help", "po
 	"ne-resize", "nw-resize", "se-resize", "sw-resize", "ew-resize", "ns-resize", "nesw-resize",
 	"nwse-resize", "zoom-in", "zoom-out"}
 
+// PointerEvents are pointer-events' keywords, auto first. The SVG ones
+// tell how SVG content hits; an HTML box takes all but none as auto.
+var PointerEvents = [...]string{"auto", "none", "visiblepainted", "visiblefill", "visiblestroke", "visible",
+	"painted", "fill", "stroke", "all", "bounding-box"}
+
 // Paint.Flags.
 const (
 	EvenOdd          = 1 << iota // fill-rule: evenodd
@@ -1606,7 +1611,7 @@ const (
 	ClipEvenOdd                  // clip-rule: evenodd
 	FilterSRGB                   // color-interpolation-filters: sRGB or auto
 	MaskAlpha                    // mask-type: alpha
-	PointerNone                  // pointer-events: none, or an SVG value but auto
+	PointerNone                  // pointer-events: none
 	NonScalingStroke             // vector-effect: non-scaling-stroke
 
 	InteractivityInert // interactivity: inert
@@ -1621,11 +1626,21 @@ const (
 	UserSelectNone
 	UserSelectAll
 
+	// FillNone is fill: none, and StrokePainted stroke other than none,
+	// which hit as a transparent paint does where none does not.
+	FillNone
+	StrokePainted
+
 	CapMask    = CapRound | CapSquare
 	JoinMask   = JoinRound | JoinBevel
 	AnchorMask = AnchorMiddle | AnchorEnd
 
 	UserSelectMask = UserSelectText | UserSelectNone | UserSelectAll
+
+	// PointerMask holds pointer-events' keyword, its index in
+	// PointerEvents shifted up by PointerShift.
+	PointerShift = 19
+	PointerMask  = 0xf << PointerShift
 )
 
 // Baseline values of dominant-baseline and alignment-baseline.

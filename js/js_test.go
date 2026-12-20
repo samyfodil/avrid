@@ -3377,6 +3377,7 @@ func TestInternalsGaps(t *testing.T)     { chromePage(t, "internalsgaps") }
 func TestCSSAnimationKept(t *testing.T)  { chromePageFrames(t, "cssanimkeep") }
 func TestUseTree(t *testing.T)           { chromePage(t, "usetree") }
 func TestSVGHit(t *testing.T)            { chromePage(t, "svghit") }
+func TestSVGPointerEvents(t *testing.T)  { chromePage(t, "svgpointer") }
 
 func TestWebGLPixelBuffers(t *testing.T) { chromePage(t, "webgl2pbo") }
 
