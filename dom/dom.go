@@ -191,6 +191,9 @@ type Document struct {
 	ctl         map[Ref]ctlState
 	faces       map[Ref]*faceState
 	states      map[Ref][]string
+	// isValues are the is values of the elements whose is value is not
+	// their is attribute (see IsValue).
+	isValues map[Ref]isValue
 	// san holds what sanitize makes of a value, until its next call.
 	san        [64]byte
 	watchNames func(name []byte, added bool)
@@ -764,6 +767,7 @@ func (d *Document) AddAttr(n Ref, ns Namespace, name, value []byte) {
 
 // AddAttrExt is AddAttr with the attribute's Ext.
 func (d *Document) AddAttrExt(n Ref, ns Namespace, ext uint32, name, value []byte) {
+	d.isChanging(n, ns, name)
 	ch := d.namesChanging(n, ns, name)
 	defer d.namesChanged(n, ch)
 	defer d.selectChanged(n, d.selectChanging(n))
@@ -786,6 +790,7 @@ func (d *Document) AddAttrExt(n Ref, ns Namespace, ext uint32, name, value []byt
 // the record array.
 func (d *Document) SetAttrValue(n Ref, i int, value []byte) {
 	a := d.Attrs(n)[i]
+	d.isChanging(n, a.NS, d.AttrName(&a))
 	ch := d.namesChanging(n, a.NS, d.AttrName(&a))
 	defer d.namesChanged(n, ch)
 	defer d.selectChanged(n, d.selectChanging(n))
@@ -801,6 +806,7 @@ func (d *Document) SetAttrValue(n Ref, i int, value []byte) {
 // RemoveAttr removes n's attribute i, copying the record array.
 func (d *Document) RemoveAttr(n Ref, i int) {
 	a := d.Attrs(n)[i]
+	d.isChanging(n, a.NS, d.AttrName(&a))
 	ch := d.namesChanging(n, a.NS, d.AttrName(&a))
 	defer d.namesChanged(n, ch)
 	defer d.selectChanged(n, d.selectChanging(n))
@@ -863,6 +869,9 @@ func (d *Document) Clone(n Ref) Ref {
 		d.setU32(c+off, d.u32(n+off))
 	}
 	d.cloneControl(n, c)
+	if v, ok := d.isValues[n]; ok {
+		d.isValues[c] = v
+	}
 	return c
 }
 

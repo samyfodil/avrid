@@ -1,0 +1,35 @@
+<!doctype html><link rel=icon href="data:,"><div id=host></div><script>
+const log = s => console.log(s);
+const a = document.createElement('button', { is: 'my-btn' });
+log('before define: ' + a.outerHTML + ' attr=' + a.getAttribute('is') + ' has=' + a.hasAttribute('is'));
+class B extends HTMLButtonElement {}
+customElements.define('my-btn', B, { extends: 'button' });
+const c = document.createElement('button', { is: 'my-btn' });
+log('after define: ' + c.outerHTML + ' attr=' + c.getAttribute('is') + ' inst=' + (c instanceof B) + ' attrs=' + c.attributes.length);
+c.setAttribute('is', 'other');
+log('set other: ' + c.outerHTML);
+c.removeAttribute('is');
+log('removed: ' + c.outerHTML);
+const d = document.createElementNS('http://www.w3.org/1999/xhtml', 'button', { is: 'my-btn' });
+log('NS: ' + d.outerHTML + ' inst=' + (d instanceof B));
+log('div: ' + document.createElement('div', { is: 'my-btn' }).outerHTML);
+log('string opt: ' + document.createElement('span', 'my-btn').outerHTML);
+const host = document.getElementById('host');
+host.append(c.cloneNode(), a.cloneNode());
+log('clones: ' + host.innerHTML + ' inst=' + (host.firstChild instanceof B) + ',' + (host.lastChild instanceof B));
+log('xml: ' + new XMLSerializer().serializeToString(document.createElement('button', { is: 'my-btn' })));
+const e = document.createElement('button', { is: 'later-btn' }); e.id = 'x'; e.className = 'c';
+log('attrs: ' + e.outerHTML);
+log('empty: ' + document.createElement('button', { is: '' }).outerHTML);
+host.append(e);
+class L extends HTMLButtonElement { constructor() { super(); log('upgraded ' + this.id); } }
+customElements.define('later-btn', L, { extends: 'button' });
+log('inst after define: ' + (e instanceof L));
+const t = document.createElement('template'); t.content.append(document.createElement('button', { is: 'later-btn' }));
+log('template: ' + t.innerHTML);
+const p = document.createElement('div'); p.innerHTML = '<button is="later-btn" id=p></button>'; const q = p.firstChild; q.removeAttribute('is');
+log('parsed removed: ' + p.innerHTML + ' inst=' + (q instanceof L));
+const r = document.createElement('div'); r.innerHTML = '<button id=r></button>'; r.firstChild.setAttribute('is', 'later-btn'); document.body.append(r);
+log('parsed set: ' + r.innerHTML + ' inst=' + (r.firstChild instanceof L));
+log('done');
+</script>

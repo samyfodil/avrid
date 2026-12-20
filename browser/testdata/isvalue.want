@@ -1,0 +1,18 @@
+before define: <button is="my-btn"></button> attr=null has=false
+after define: <button is="my-btn"></button> attr=null inst=true attrs=0
+set other: <button is="other"></button>
+removed: <button is="my-btn"></button>
+NS: <button is="my-btn"></button> inst=true
+div: <div is="my-btn"></div>
+string opt: <span is="my-btn"></span>
+clones: <button is="my-btn"></button><button is="my-btn"></button> inst=true,true
+xml: <button xmlns="http://www.w3.org/1999/xhtml"></button>
+attrs: <button is="later-btn" id="x" class="c"></button>
+empty: <button is=""></button>
+upgraded x
+inst after define: true
+upgraded 
+template: <button is="later-btn"></button>
+upgraded p
+parsed removed: <button is="later-btn" id="p"></button> inst=true
+parsed set: <button id="r" is="later-btn"></button> inst=false

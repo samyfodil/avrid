@@ -3179,19 +3179,25 @@ const validCustomName = n => n.includes('-') && pcenName.test(n) && !reservedNam
 const ceDefs = new Map();      // name → definition
 const ceByCtor = new Map();    // constructor → definition
 const ceDefOf = S.ceDefOf ??= new WeakMap(); // element → the definition that upgraded or made it
-const isValues = S.isValues ??= new WeakMap(); // element createElement made → its is value, or null
 const internalsHidden = S.internalsHidden ??= new WeakSet(); // hosts whose shadow root their internals do not see
 const ceFailed = S.ceFailed ??= new WeakSet();
 const ceWaiting = new Map();   // name → whenDefined's promise and its resolve
 const internals = S.internals ??= new WeakMap();
 let ceDefining = false;
 
+// isOption is the is value createElement's options o give: their is, or
+// in Chrome's older form o itself, a string; null for none.
+function isOption(o) {
+	if (typeof o === 'string') return o;
+	return o != null && typeof o === 'object' && o.is != null ? String(o.is) : null;
+}
+
 // definitionOf is the definition element el would be upgraded by, or null.
 function definitionOf(el) {
 	const local = el.localName;
 	let d = ceDefs.get(local);
 	if (d && d.localName === d.name) return d;
-	const is = el.getAttribute('is');
+	const is = h.isValue(ref(el));
 	if (is !== null && (d = ceDefs.get(is)) && d.localName === local) return d;
 	return null;
 }
@@ -3707,8 +3713,7 @@ class HTMLElement extends Element {
 	attachInternals() {
 		const fail = m => new DOMException("Failed to execute 'attachInternals' on 'HTMLElement': " + m, 'NotSupportedError');
 		const own = ceDefOf.get(this);
-		// A parsed element's is value is its is attribute as it was made.
-		const is = validCustomName(this.localName) ? null : isValues.has(this) ? isValues.get(this) : this.getAttribute('is');
+		const is = validCustomName(this.localName) ? null : h.isValue(ref(this));
 		if (is !== null || own && own.localName !== own.name) throw fail('Unable to attach ElementInternals to a customized built-in element.');
 		const d = this.namespaceURI === xhtml ? ceDefs.get(this.localName) : undefined;
 		if (!d || d.localName !== d.name) throw fail('Unable to attach ElementInternals to non-custom elements.');
@@ -5578,7 +5583,7 @@ class Document extends Node {
 	}
 	createElement(name, o = undefined) {
 		name = String(name);
-		const is = o != null && typeof o === 'object' && o.is != null ? String(o.is) : null;
+		const is = isOption(o);
 		// Only the window's document has its custom element registry.
 		if (ceDefs.size && this === document) {
 			const local = name.toLowerCase();
@@ -5598,17 +5603,24 @@ class Document extends Node {
 			}
 			if (is !== null && (d = ceDefs.get(is)) && d.localName === local) {
 				const el = wrap(call(h.createElement, name));
-				isValues.set(el, is);
+				h.setIsValue(ref(el), is);
 				upgrade(el, d);
 				return el;
 			}
 		}
 		const el = wrap(call(h.createElement, name));
-		if (el.namespaceURI === xhtml) isValues.set(el, is);
+		if (el.namespaceURI === xhtml) h.setIsValue(ref(el), is);
 		return el;
 	}
-	createElementNS(ns, name) {
-		return wrap(call(h.createElementNS, ns == null ? '' : String(ns), String(name).replace(/^.*:/, '')));
+	createElementNS(ns, name, o = undefined) {
+		const el = wrap(call(h.createElementNS, ns == null ? '' : String(ns), String(name).replace(/^.*:/, '')));
+		if (el.namespaceURI === xhtml) {
+			const is = isOption(o);
+			h.setIsValue(ref(el), is);
+			const d = is !== null && this === document ? ceDefs.get(is) : undefined;
+			if (d && d.localName === el.localName) upgrade(el, d);
+		}
+		return el;
 	}
 	createTextNode(s) { return wrap(h.createText(String(s))); }
 	createAttribute(name) {
@@ -5814,7 +5826,7 @@ class XMLSerializer {
 		if (!(n instanceof Node)) throw new TypeError("Failed to execute 'serializeToString' on 'XMLSerializer': parameter 1 is not of type 'Node'.");
 		switch (n.nodeType) {
 		case 1: {
-			const o = n.outerHTML;
+			const o = h.outerMarkup(ref(n));
 			if (n.namespaceURI !== 'http://www.w3.org/1999/xhtml' || n.hasAttribute('xmlns')) return o;
 			const at = n.localName.length + 1;
 			return o.slice(0, at) + ' xmlns="http://www.w3.org/1999/xhtml"' + o.slice(at);

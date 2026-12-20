@@ -190,7 +190,7 @@ formAssociated, formDisabled and formReset callbacks, submission values of strin
 `FormData`, `setValidity` with its anchor, labels, custom states and `:state()`, the role, ARIA
 values and labelling elements in the accessibility tree, and form state restored on going back
 through formStateRestoreCallback. What they lack: a file a user picked loses its path in a kept
-form state, and an element `createElement` gives an `is` value is serialized without it.
+form state.
 
 WebGL 2 contexts take GLSL ES 3.00 shaders, multiple render targets, integer, float, 3D and array
 textures, immutable storage, sampler objects, instancing, vertex arrays, uniform blocks and arrays

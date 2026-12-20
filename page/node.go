@@ -424,7 +424,7 @@ func (n Node) Define() {
 // CustomElements is the custom elements of n's tree and the shadow trees
 // in it, n among them, in shadow-including tree order: the HTML elements
 // whose name is a valid custom element name, and those with an is
-// attribute.
+// value.
 func (n Node) CustomElements() []Node {
 	if !n.node() {
 		return nil
@@ -434,7 +434,7 @@ func (n Node) CustomElements() []Node {
 	var walk func(r dom.Ref)
 	walk = func(r dom.Ref) {
 		if d.Kind(r) == dom.KindElement {
-			if _, is := d.Attr(r, "is"); is || d.CustomName(r) {
+			if _, is := d.IsValue(r); is || d.CustomName(r) {
 				out = append(out, n.p.node(r))
 			}
 			if s, _ := d.ShadowRoot(r); s != 0 {
@@ -1013,6 +1013,9 @@ func (n Node) GetHTML(serializable bool, roots []Node) string {
 type shadowsOut struct {
 	all   bool
 	roots []dom.Ref
+	// xml leaves out the is values that are not attributes, as an XML
+	// serialization does.
+	xml bool
 }
 
 // shadow serializes the shadow root of host, if sh takes it, as a
@@ -1056,6 +1059,33 @@ func (n Node) OuterHTML() string {
 	return b.String()
 }
 
+// IsValue is element n's is value, ok if it has one (dom.IsValue).
+func (n Node) IsValue() (string, bool) {
+	if !n.node() {
+		return "", false
+	}
+	return n.p.doc.IsValue(n.ref())
+}
+
+// SetIsValue gives element n the is value v, or none unless has, as
+// createElement does.
+func (n Node) SetIsValue(v string, has bool) {
+	if n.node() {
+		n.p.doc.SetIsValue(n.ref(), v, has)
+	}
+}
+
+// OuterMarkup serializes n as OuterHTML does but for the is values that
+// are not attributes, which XMLSerializer leaves out.
+func (n Node) OuterMarkup() string {
+	if !n.node() {
+		return ""
+	}
+	var b strings.Builder
+	serialize(&b, n.p.doc, n.ref(), &shadowsOut{xml: true})
+	return b.String()
+}
+
 var voidTags = map[dom.Tag]bool{
 	dom.TagArea: true, dom.TagBase: true, dom.TagBr: true, dom.TagCol: true, dom.TagEmbed: true,
 	dom.TagHr: true, dom.TagImg: true, dom.TagInput: true, dom.TagLink: true, dom.TagMeta: true,
@@ -1095,6 +1125,11 @@ func serialize(b *strings.Builder, d *dom.Document, r dom.Ref, sh *shadowsOut) {
 		name := d.Name(r)
 		b.WriteByte('<')
 		b.Write(name)
+		if v, ok := d.IsValueApart(r); ok && (sh == nil || !sh.xml) {
+			b.WriteString(` is="`)
+			escape(b, []byte(v), true)
+			b.WriteByte('"')
+		}
 		as := d.Attrs(r)
 		var q []byte
 		for i := range as {

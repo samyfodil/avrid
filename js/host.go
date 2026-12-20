@@ -340,6 +340,18 @@ func (r *Runtime) host() wjs.Value {
 	})
 	get("innerHTML", func(n page.Node) any { return n.InnerHTML() })
 	get("outerHTML", func(n page.Node) any { return n.OuterHTML() })
+	get("outerMarkup", func(n page.Node) any { return n.OuterMarkup() })
+	get("isValue", func(n page.Node) any {
+		if v, ok := n.IsValue(); ok {
+			return v
+		}
+		return nil
+	})
+	set("setIsValue", func(c wjs.FunctionCall) (wjs.Value, error) {
+		v := c.Argument(1)
+		node(c, 0).SetIsValue(v.String(), !v.IsNull() && !v.IsUndefined())
+		return undef, nil
+	})
 	set("getHTML", func(c wjs.FunctionCall) (wjs.Value, error) {
 		roots, err := nodes(c.Argument(2))
 		if err != nil {
