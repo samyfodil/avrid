@@ -3319,6 +3319,11 @@ func TestPseudoStyle(t *testing.T) { chromePage(t, "pseudostyle") }
 // first letter each inherits from the element.
 func TestFirstLineStyle(t *testing.T) { chromePage(t, "firstlinestyle") }
 
+// TestPlaceholderSize: getComputedStyle's width and height of the
+// ::placeholder of text areas and inputs, as Chrome gives them: the box
+// layout gave it, its lines wrapped in the text area's content box.
+func TestPlaceholderSize(t *testing.T) { chromePage(t, "placeholdersize") }
+
 // TestFieldSelectionAway: a focused text field reads its selection as
 // none at its start while the document's selection is elsewhere, and its
 // own once the selection is set in it or it is focused again, as Chrome's

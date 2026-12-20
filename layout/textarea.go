@@ -60,8 +60,13 @@ func (e *engine) textArea(n dom.Ref, s *style.Style, start uint32, x0, y0, bw, b
 	}
 	e.overflowExtent(&bs, s, py)
 	if pr := e.placeholderOf(n, s); pr != 0 && !e.dry {
-		bs.extent = max(bs.extent, e.areaPlaceholder(n, pr, cx, cw, cy))
+		h := e.areaPlaceholder(n, pr, cx, cw, cy)
+		bs.extent = max(bs.extent, h)
 		e.overflowExtent(&bs, s, py)
+		if e.hits {
+			ps := e.style(pr)
+			e.list.Placeholders.Push(PseudoBox{n, cw - ps.Margin[style.Left] - ps.Margin[style.Right], h + vExtra(ps)})
+		}
 	}
 	// Its lines are in a block of its own, which its padding does not
 	// follow across.

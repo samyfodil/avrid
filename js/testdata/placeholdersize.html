@@ -1,0 +1,13 @@
+<!doctype html><meta charset=utf-8><style>textarea,input{font:13px sans-serif}#t3::placeholder{padding:3px} .lh::placeholder{line-height:22px;margin-left:4px}</style>
+<textarea id=t1 placeholder="hello there"></textarea>
+<textarea id=t2 rows=4 cols=30 placeholder="multi line placeholder text here that wraps"></textarea>
+<textarea id=t3 style="padding:5px;width:120px" placeholder="pad"></textarea>
+<textarea id=t4 placeholder="x">val</textarea>
+<textarea id=t5 style="width:60px" placeholder="a long placeholder that wraps lines"></textarea>
+<textarea id=t6 class=lh placeholder="lh one two three four five six seven eight nine"></textarea>
+<input id=i1 placeholder="inp">
+<input id=i2 style="width:90px;padding:4px" placeholder="inp2">
+<script>
+const q=id=>{const c=getComputedStyle(document.getElementById(id),'::placeholder');return [c.width,c.height,c.display,c.paddingTop,c.overflow,c.whiteSpace,c.textOverflow].join(',')};
+window.result=['t1','t2','t3','t4','t5','t6','i1','i2'].map(i=>i+':'+q(i)).join("\n");console.log(JSON.stringify(window.result))
+</script>
