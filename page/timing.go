@@ -22,6 +22,9 @@ type Timing struct {
 	Status                     int
 	Transfer, Encoded, Decoded int64
 	Opaque                     bool
+	// NoStore is set for a response with Cache-Control no-store, which a
+	// later load of its URL does not take (see sheetGen).
+	NoStore bool
 }
 
 // Initiator is what fetched a resource, as Resource Timing's
@@ -52,15 +55,14 @@ func (p *Page) TakeTimed() []Timed {
 }
 
 // time notes how u, which by fetched as kind, was fetched, if Options.Timing says,
-// and is when its fetch ended, if it says that, and whether its response
-// is opaque.
-func (c *resCache) time(opt *Options, u string, kind Kind, by Initiator) (time.Time, bool) {
+// and is its Timing, if it says that.
+func (c *resCache) time(opt *Options, u string, kind Kind, by Initiator) Timing {
 	if opt.Timing == nil {
-		return time.Time{}, false
+		return Timing{}
 	}
 	t, ok := opt.Timing(u, kind)
 	if !ok {
-		return time.Time{}, false
+		return Timing{}
 	}
 	if by.Type != "" && !t.Start.IsZero() {
 		// The entry of what a preload fetched is the preload's, whichever
@@ -76,7 +78,7 @@ func (c *resCache) time(opt *Options, u string, kind Kind, by Initiator) (time.T
 		}
 		c.timed = append(c.timed, Timed{URL: strings.Clone(u), Initiator: by, Timing: t})
 	}
-	return t.End, t.Opaque
+	return t
 }
 
 // byElement is element n's fetch, as its name has it, blocking rendering

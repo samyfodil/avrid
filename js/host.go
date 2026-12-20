@@ -699,7 +699,8 @@ func (r *Runtime) host() wjs.Value {
 	})
 	// sheetText is [text, url, same origin] of the sheet of style sheet
 	// element 0, null if a link's file did not load; sheetFile is [text,
-	// same origin] of the sheet at URL 0, null if it did not load.
+	// same origin] of the sheet at URL 0 as style sheet element 1's sheet,
+	// if not 0, imports it, null if it did not load.
 	set("sheetText", func(c wjs.FunctionCall) (wjs.Value, error) {
 		text, from, same, ok := node(c, 0).SheetText()
 		if !ok {
@@ -709,7 +710,11 @@ func (r *Runtime) host() wjs.Value {
 	})
 	set("sheetURL", func(c wjs.FunctionCall) (wjs.Value, error) { return val(node(c, 0).SheetURL()), nil })
 	set("sheetFile", func(c wjs.FunctionCall) (wjs.Value, error) {
-		text, same, ok := p.SheetFile(str(c, 0))
+		var from page.Node
+		if h := num(c, 1); h != 0 {
+			from = node(c, 1)
+		}
+		text, same, ok := p.SheetFile(str(c, 0), from)
 		if !ok {
 			return val(nil), nil
 		}

@@ -232,9 +232,6 @@ I and U, undo and redo, copy, cut and paste, and drag and drop. A gap remains: a
   on its way.
 - The loader is synchronous until the first paint. Inserted module scripts and `import()` do not
   yet load fully in the background.
-- A style sheet link added after the load event loads its URL again as Chrome's does, but before
-  that event one of a URL the document loaded with `no-store` gets the first load's sheet, where
-  Chrome fetches it again, and a sheet an `@import` loads is always the first load's.
 - The HTTP cache revalidates a subresource that `stale-while-revalidate` lets it use in the
   background, as Chrome does, but that request is not a page's `request` event, and routes do not
   see it, where Chrome's is and they do. It keeps no partial (206)

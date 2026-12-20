@@ -133,7 +133,7 @@ type Options struct {
 	// sheetLoads is the load of its URL each style sheet link's is, and
 	// sheetGens how many loads past the first each URL had (see sheetGen);
 	// loadDone is set once the document's load event fired.
-	sheetLoads map[dom.Ref]sheetLoad
+	sheetLoads map[sheetKey]sheetLoad
 	sheetGens  map[string]uint32
 	loadDone   bool
 }

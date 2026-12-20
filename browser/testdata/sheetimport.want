@@ -1,0 +1,9 @@
+console /bad.css error
+console /media.css load
+console after /imp3.css #a { order: 3; }
+console after /impc3.css #a { order: 2; }
+console after /ns.css #a { order: 3; }
+console before /imp2.css #a { order: 2; }
+console before /impc2.css #a { order: 1; }
+console before /ns.css #a { order: 2; }
+hits {"/bad.css":1,"/c.css":2,"/i.css":3,"/imp1.css":1,"/imp2.css":1,"/imp3.css":1,"/impc1.css":1,"/impc2.css":1,"/impc3.css":1,"/m.css":1,"/media.css":1,"/missing.css":1,"/ns.css":3}

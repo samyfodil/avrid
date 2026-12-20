@@ -1,6 +1,7 @@
 package page
 
 import (
+	"bytes"
 	"errors"
 	"image"
 	"net/url"
@@ -84,6 +85,7 @@ func loadSheets(d *dom.Document, els []sheetEl, sh *css.Sheet, a *pagemem.Arena,
 	var st struct {
 		base              *url.URL
 		pending, blocking bool
+		el                dom.Ref
 	}
 	baseURL := func() *url.URL {
 		if st.base == nil {
@@ -130,7 +132,9 @@ func loadSheets(d *dom.Document, els []sheetEl, sh *css.Sheet, a *pagemem.Arena,
 			if from != "" {
 				opt.sheetRef(s, from)
 			}
-			data, err := load(opt, a, s, KindStyle, byCSS(st.blocking))
+			by := byCSS(st.blocking)
+			by.gen = opt.importGen(st.el, s, KindStyle.Mode())
+			data, err := load(opt, a, s, KindStyle, by)
 			if err != nil {
 				st.pending = st.pending || errors.Is(err, ErrPending)
 				return "", nil, false
@@ -139,6 +143,7 @@ func loadSheets(d *dom.Document, els []sheetEl, sh *css.Sheet, a *pagemem.Arena,
 		}
 	}
 	for i := range els {
+		st.el = els[i].n
 		switch e := &els[i]; {
 		case e.from == unread:
 			e.from, st.pending, st.blocking = uint32(sh.Rules.Len()), false, !e.adopted && renderBlocking(d, e.n)
@@ -575,32 +580,111 @@ func (n Node) SheetLoaded() error {
 	md := p.opt.media()
 	by := byElement(d, r, renderBlocking(d, r) && mediaAttrMatches(d, r, &md, &p.scratch))
 	by.gen = p.opt.sheetGen(r, u.String(), (KindStyle | by.cors).Mode())
-	_, err = load(&p.opt, &p.scratch, u.String(), KindStyle, by)
-	return err
+	data, err := load(&p.opt, &p.scratch, u.String(), KindStyle, by)
+	if err != nil {
+		return err
+	}
+	return p.importsLoaded(r, u.String(), data, by.Blocking, 0)
+}
+
+// maxImportWalk bounds how deep importsLoaded follows @import.
+const maxImportWalk = 16
+
+// importsLoaded is SheetLoaded for the sheets style sheet element n's
+// sheet, src at u, imports, whatever their media, as Blink's
+// StyleRuleImport requests each: ErrPending while one is on its way, the
+// error one failed with, which the link's error event reports, else nil.
+func (p *Page) importsLoaded(n dom.Ref, u string, src []byte, blocking bool, depth int) error {
+	if depth == maxImportWalk || !hasImport(src) {
+		return nil
+	}
+	base, err := url.Parse(u)
+	if err != nil {
+		return nil
+	}
+	var hrefs []string
+	css.Imports(&p.scratch, src, func(href []byte) { hrefs = append(hrefs, strings.TrimSpace(string(href))) })
+	var pending error
+	for _, h := range hrefs {
+		v, err := base.Parse(h)
+		if err != nil {
+			continue
+		}
+		s := v.String()
+		p.opt.sheetRef(s, u)
+		by := byCSS(blocking)
+		by.gen = p.opt.importGen(n, s, KindStyle.Mode())
+		data, err := load(&p.opt, &p.scratch, s, KindStyle, by)
+		if err == nil {
+			err = p.importsLoaded(n, s, data, blocking, depth+1)
+		}
+		switch {
+		case errors.Is(err, ErrPending):
+			pending = err
+		case err != nil:
+			return err
+		}
+	}
+	return pending
+}
+
+// hasImport reports whether src may have an @import rule.
+func hasImport(src []byte) bool {
+	for i := bytes.IndexByte(src, '@'); i >= 0 && i+7 <= len(src); {
+		if bytes.EqualFold(src[i+1:i+7], []byte("import")) {
+			return true
+		}
+		j := bytes.IndexByte(src[i+1:], '@')
+		if j < 0 {
+			break
+		}
+		i += 1 + j
+	}
+	return false
 }
 
 // LoadFired notes that the document's load event fired: from then on, a
 // style sheet link of a URL the document loaded loads it again.
 func (p *Page) LoadFired() { p.opt.loadDone = true }
 
-// sheetLoad is the URL a style sheet link loads, and which load of it.
+// sheetLoad is the URL a style sheet link, or an @import of the sheet
+// of the element sheetKey names, loads, and which load of it.
 type sheetLoad struct {
 	url string
 	gen uint32
 }
 
+// sheetKey is style sheet element n's link, or, if imp is set, its sheet's
+// @import of imp.
+type sheetKey struct {
+	n   dom.Ref
+	imp string
+}
+
 // sheetGen is which load of url, of mode, style sheet link n's is: the
 // one it had if it has not changed its URL, else the URL's latest, but
 // for a link made after the document's load event fired when that one
-// is fetched, which loads it again. Blink's ResourceFetcher reuses a
-// resource of its document only until then, but for one still loading,
-// and the HTTP cache answers from what it keeps if that is still fresh.
+// is fetched, which loads it again, as does any link once a load of a
+// no-store response ended. Blink's ResourceFetcher reuses a resource of
+// its document only until then, but for one still loading, and never one
+// with Cache-Control no-store (DetermineRevalidationPolicy), and the HTTP
+// cache answers from what it keeps if that is still fresh.
 func (opt *Options) sheetGen(n dom.Ref, url string, mode Kind) uint32 {
-	if l, ok := opt.sheetLoads[n]; ok && l.url == url {
+	return opt.loadGen(sheetKey{n: n}, url, mode)
+}
+
+// importGen is sheetGen for an @import of url in style sheet element n's
+// sheet.
+func (opt *Options) importGen(n dom.Ref, url string, mode Kind) uint32 {
+	return opt.loadGen(sheetKey{n, url}, url, mode)
+}
+
+func (opt *Options) loadGen(k sheetKey, url string, mode Kind) uint32 {
+	if l, ok := opt.sheetLoads[k]; ok && l.url == url {
 		return l.gen
 	}
 	g := opt.sheetGens[url]
-	if opt.loadDone && opt.cache != nil && opt.cache.fetched(url, mode, g) {
+	if done, noStore := opt.cache.fetchedOf(url, mode, g); done && (opt.loadDone || noStore) {
 		g++
 		if opt.sheetGens == nil {
 			opt.sheetGens = map[string]uint32{}
@@ -608,8 +692,9 @@ func (opt *Options) sheetGen(n dom.Ref, url string, mode Kind) uint32 {
 		opt.sheetGens[strings.Clone(url)] = g
 	}
 	if opt.sheetLoads == nil {
-		opt.sheetLoads = map[dom.Ref]sheetLoad{}
+		opt.sheetLoads = map[sheetKey]sheetLoad{}
 	}
-	opt.sheetLoads[n] = sheetLoad{strings.Clone(url), g}
+	k.imp = strings.Clone(k.imp)
+	opt.sheetLoads[k] = sheetLoad{strings.Clone(url), g}
 	return g
 }

@@ -1,0 +1,11 @@
+<!doctype html><link rel=icon href="data:,">
+<link rel=stylesheet href=/ns.css><link rel=stylesheet href=/imp1.css><link rel=stylesheet href=/impc1.css>
+<p id=a>a</p>
+<script>
+const add = (h, when) => { const l = document.createElement('link'); l.rel = 'stylesheet'; l.href = h; l.onload = () => { const r = l.sheet.cssRules[0]; console.log(when + ' ' + h + ' ' + (r.styleSheet ? r.styleSheet.cssRules[0] : r).cssText); }; document.head.append(l); };
+add('/ns.css', 'before');
+add('/imp2.css', 'before');
+add('/impc2.css', 'before');
+for (const h of ['/bad.css', '/media.css']) { const l = document.createElement('link'); l.rel = 'stylesheet'; l.href = h; l.onload = () => console.log(h + ' load'); l.onerror = () => console.log(h + ' error'); document.head.append(l); }
+onload = () => setTimeout(() => { add('/ns.css', 'after'); add('/imp3.css', 'after'); add('/impc3.css', 'after'); }, 100);
+</script>

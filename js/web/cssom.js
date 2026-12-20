@@ -1085,7 +1085,8 @@ class CSSImportRule extends CSSRule {
 			const parent = top.sheet;
 			let url;
 			try { url = new g.URL(s.href, parent ? base(state(parent)) : document.baseURI).href; } catch { return null; }
-			const f = H.sheetFile(url);
+			const o = parent && sheetOwners.get(parent);
+			const f = H.sheetFile(url, o ? api.ref(o) : 0);
 			if (!f) return null;
 			const sheet = new g.CSSStyleSheet();
 			S.constructedIn.delete(sheet);

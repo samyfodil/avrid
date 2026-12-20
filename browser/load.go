@@ -41,7 +41,12 @@ type resources struct {
 	// given are the modules the documents were given, which a module
 	// imported again is not fetched for in the background, and modules
 	// those fetched compiled, for their documents to take.
-	given   map[resKey]bool
+	given map[resKey]bool
+	// had is what each document was given, by any referrer, which a style
+	// sheet's imports and fonts are not fetched again for in the
+	// background: Blink's ResourceFetcher answers them from what its
+	// document has, and a load of one again the page asks for itself.
+	had     map[resKey]bool
 	modules js.Modules
 	arrived chan struct{}
 	// came is signalled as each fetch in the background ends.
@@ -105,7 +110,7 @@ type fetched struct {
 
 func newResources(fetch func(string, page.Kind, asker) ([]byte, page.Timing, error), console func(level, msg string)) *resources {
 	r := &resources{console: console, slots: make(chan struct{}, maxFetches), pending: map[resKey]bool{},
-		done: map[resKey]fetched{}, given: map[resKey]bool{}, arrived: make(chan struct{}, 1), timed: map[resKey]page.Timing{}}
+		done: map[resKey]fetched{}, given: map[resKey]bool{}, had: map[resKey]bool{}, arrived: make(chan struct{}, 1), timed: map[resKey]page.Timing{}}
 	r.came.L = &r.mu
 	r.fetch = func(u string, kind page.Kind, a asker) ([]byte, page.Timing, error) {
 		b, t, err := fetch(u, kind, a)
@@ -155,11 +160,12 @@ func (r *resources) timing(a asker) func(string, page.Kind) (page.Timing, bool) 
 // give is what fetching k came to, which its document takes, noting how
 // it was fetched for its page to ask.
 func (r *resources) give(k resKey, f fetched) ([]byte, error) {
+	t := k
+	t.u, t.a.ref = strings.Clone(k.u), ""
 	if !f.t.Start.IsZero() || f.t.Opaque {
-		t := k
-		t.u, t.a.ref = strings.Clone(k.u), ""
 		r.timed[t] = f.t
 	}
+	r.had[t] = true
 	js.LogBlocked(r.console, f.err)
 	return f.b, f.err
 }
@@ -238,7 +244,9 @@ func (r *resources) prefetch(a asker, u string, kind page.Kind) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	k := keyOf(a, u, kind)
-	if _, ok := r.done[k]; ok || r.pending[k] || r.given[k] {
+	h := k
+	h.a.ref = ""
+	if _, ok := r.done[k]; ok || r.pending[k] || r.given[k] || r.had[h] {
 		return
 	}
 	r.pending[k] = true
@@ -406,6 +414,7 @@ func (b *Tab) start(to navigation, from string) {
 		}
 		body, err := b.gate.fetch(r)
 		r.Timing.Opaque = r.cors.typ() == "opaque"
+		r.Timing.NoStore = r.got != nil && hasToken(r.got.Header.Values("Cache-Control"), "no-store")
 		if r.Kind.Base() == page.KindOther && err == nil && r.got != nil {
 			resp := &js.Response{Type: r.cors.typ(), Header: http.Header{}}
 			if resp.Type != "opaque" {

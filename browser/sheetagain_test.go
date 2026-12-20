@@ -84,3 +84,91 @@ func TestSheetAgainChrome(t *testing.T) {
 		t.Errorf("got\n%s\nwant\n%s", g, w)
 	}
 }
+
+// TestSheetImportAgainChrome links a no-store style sheet and sheets that
+// @import a no-store one and one with no cache headers, links each again
+// before the load event and after, and compares what the new links get
+// and what the server was asked with Chrome 143's
+// (testdata/sheetimport.want, recorded by zz_loc/sheetimport.mjs): a
+// no-store sheet is fetched each time it is asked for, and the other
+// again once the load event fired. A link's load event waits for its
+// imports, whatever their media, and is an error event if one failed.
+func TestSheetImportAgainChrome(t *testing.T) {
+	want, err := os.ReadFile("testdata/sheetimport.want")
+	if err != nil {
+		t.Fatal(err)
+	}
+	html, err := os.ReadFile("testdata/sheetimport.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var mu sync.Mutex
+	hits := map[string]int{}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		p := r.URL.Path
+		if p == "/" {
+			w.Header().Set("Content-Type", "text/html")
+			w.Write(html)
+			return
+		}
+		mu.Lock()
+		hits[p]++
+		n := hits[p]
+		mu.Unlock()
+		if p == "/missing.css" {
+			w.WriteHeader(404)
+			return
+		}
+		w.Header().Set("Content-Type", "text/css")
+		if p == "/ns.css" || p == "/i.css" {
+			w.Header().Set("Cache-Control", "no-store")
+		}
+		switch {
+		case p == "/bad.css":
+			w.Write([]byte(`@import "/missing.css";`))
+		case p == "/media.css":
+			w.Write([]byte(`@import "/m.css" print;`))
+		case strings.HasPrefix(p, "/impc"):
+			w.Write([]byte(`@import "/c.css";`))
+		case strings.HasPrefix(p, "/imp"):
+			w.Write([]byte(`@import "/i.css";`))
+		default:
+			w.Write([]byte("#a { order: " + strconv.Itoa(n) + "; }"))
+		}
+	}))
+	defer srv.Close()
+	br, err := Launch(LaunchOptions{Process: os.Getenv(inChildEnv) != ""})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer br.Close()
+	c, err := br.NewContext(ContextOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := c.NewPage()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	p.OnConsole(func(m ConsoleMessage) {
+		if m.Level != "log" {
+			return
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		got = append(got, "console "+m.Text)
+	})
+	if _, err := p.Goto(context.Background(), srv.URL+"/", GotoOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(1500 * time.Millisecond)
+	mu.Lock()
+	defer mu.Unlock()
+	slices.Sort(got)
+	h, _ := json.Marshal(hits)
+	got = append(got, "hits "+string(h))
+	if g, w := strings.Join(got, "\n"), strings.TrimSpace(string(want)); g != w {
+		t.Errorf("got\n%s\nwant\n%s", g, w)
+	}
+}

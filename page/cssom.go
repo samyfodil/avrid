@@ -206,28 +206,37 @@ func (n Node) SheetText() (text, from string, sameOrigin, ok bool) {
 			enc = e
 		}
 	}
-	text, ok = p.sheetFile(u.String(), enc)
+	gen := p.opt.sheetGens[u.String()]
+	if l, has := p.opt.sheetLoads[sheetKey{n: r}]; has && l.url == u.String() {
+		gen = l.gen
+	}
+	text, ok = p.sheetFile(u.String(), enc, gen)
 	return text, u.String(), p.sameOrigin(u), ok
 }
 
 // SheetFile is the text of the style sheet at URL u, as @import loads it,
-// and whether it is of the document's origin; ok is false if it did not
-// load.
-func (p *Page) SheetFile(u string) (text string, sameOrigin, ok bool) {
+// the load of it the sheet of style sheet element from imports if from is
+// not zero, and whether it is of the document's origin; ok is false if it
+// did not load.
+func (p *Page) SheetFile(u string, from Node) (text string, sameOrigin, ok bool) {
 	pu, err := url.Parse(u)
 	if err != nil {
 		return "", false, false
 	}
-	text, ok = p.sheetFile(u, p.enc)
+	gen := p.opt.sheetGens[u]
+	if !from.IsZero() {
+		gen = p.opt.importGen(from.ref(), u, KindStyle.Mode())
+	}
+	text, ok = p.sheetFile(u, p.enc, gen)
 	return text, p.sameOrigin(pu), ok
 }
 
-func (p *Page) sheetFile(u string, enc charset.Encoding) (string, bool) {
+func (p *Page) sheetFile(u string, enc charset.Encoding, gen uint32) (string, bool) {
 	if p.opt.Resources == nil {
 		return "", false
 	}
 	defer p.scratch.Reset()
-	data, err := load(&p.opt, &p.scratch, u, KindStyle, Initiator{Type: "link", gen: p.opt.sheetGens[u]})
+	data, err := load(&p.opt, &p.scratch, u, KindStyle, Initiator{Type: "link", gen: gen})
 	if err != nil {
 		return "", false
 	}

@@ -50,8 +50,8 @@ type resEntry struct {
 	image                    pagemem.Ref
 	fetched, failed, decoded bool
 	// opaque is set for a response from another origin fetched without
-	// CORS.
-	opaque bool
+	// CORS, noStore for one with Cache-Control no-store.
+	opaque, noStore bool
 	// face is the font cache face the bytes are, plus one; 0 if not added.
 	face uint16
 	// end is when the fetch ended, in ns since the Unix epoch.
@@ -91,20 +91,29 @@ func entryHash(u string, mode Kind, gen uint32) uint64 {
 	return (fnv(unsafe.Slice(unsafe.StringData(u), len(u))) + uint64(mode)*0x9e3779b97f4a7c15 + uint64(gen)*0xc2b2ae3d27d4eb4f) | 1
 }
 
-// fetched reports whether load gen of u, of mode, ended.
-func (c *resCache) fetched(u string, mode Kind, gen uint32) bool {
+// fetchedOf is fetched of c, which may be nil.
+func (c *resCache) fetchedOf(u string, mode Kind, gen uint32) (done, noStore bool) {
+	if c == nil {
+		return false, false
+	}
+	return c.fetched(u, mode, gen)
+}
+
+// fetched reports whether load gen of u, of mode, ended, and whether
+// its response had Cache-Control no-store.
+func (c *resCache) fetched(u string, mode Kind, gen uint32) (done, noStore bool) {
 	es := c.entries.Slice()
 	if len(es) == 0 {
-		return false
+		return false, false
 	}
 	h := entryHash(u, mode, gen)
 	mask := uint64(len(es) - 1)
 	for i := h & mask; ; i = (i + 1) & mask {
 		switch es[i].hash {
 		case h:
-			return es[i].fetched
+			return es[i].fetched, es[i].noStore
 		case 0:
-			return false
+			return false, false
 		}
 	}
 }
@@ -201,12 +210,13 @@ func (c *resCache) load(opt *Options, scratch *pagemem.Arena, u string, kind Kin
 		c.waiting |= 1 << kind.Base()
 		return nil, err
 	}
-	end, opaque := c.time(opt, u, kind, by)
+	t := c.time(opt, u, kind, by)
+	end := t.End
 	if end.IsZero() {
 		end = mono.Now()
 	}
 	e := c.atGen(u, mode, by.gen)
-	e.fetched, e.end, e.opaque = true, end.UnixNano(), opaque
+	e.fetched, e.end, e.opaque, e.noStore = true, end.UnixNano(), t.Opaque, t.NoStore
 	if err != nil {
 		e.failed = true
 		return nil, err
