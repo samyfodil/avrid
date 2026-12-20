@@ -1,0 +1,14 @@
+is undefined: ok
+is on html: threw NotSupportedError: Failed to execute 'attachInternals' on 'HTMLElement': Unable to attach ElementInternals to a customized built-in element.
+is attr: ok
+is parsed: ok
+is parsed div: threw NotSupportedError: Failed to execute 'attachInternals' on 'HTMLElement': Unable to attach ElementInternals to a customized built-in element.
+is set later: threw NotSupportedError: Failed to execute 'attachInternals' on 'HTMLElement': Unable to attach ElementInternals to non-custom elements.
+is p: null 0 <x-a></x-a>
+plain: ok
+undefined el: threw NotSupportedError: Failed to execute 'attachInternals' on 'HTMLElement': Unable to attach ElementInternals to non-custom elements.
+pre shadow:  true
+dsd shadow: true open
+ctor shadow: closed 
+later shadow: true
+upgrade shadow: null

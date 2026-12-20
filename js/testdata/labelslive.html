@@ -1,0 +1,26 @@
+<!doctype html><body>
+<form><label id=l1>A <input id=i1></label><input id=i2><x-f id=f1></x-f></form>
+<script>
+const out = [];
+customElements.define('x-f', class extends HTMLElement { static formAssociated = true; constructor() { super(); this.i = this.attachInternals(); } });
+const ids = l => l ? [...l].map(e => e.id).join(',') + '#' + l.length : String(l);
+const L1 = i1.labels, L2 = i2.labels, F = f1.i.labels;
+out.push('same: ' + (i1.labels === L1) + ' ' + (f1.i.labels === F) + ' ' + Object.prototype.toString.call(F));
+out.push('start: ' + ids(L1) + ' ' + ids(L2) + ' ' + ids(F));
+const a = document.createElement('label'); a.id = 'l2'; a.htmlFor = 'i2'; document.body.append(a);
+const b = document.createElement('label'); b.id = 'l3'; b.htmlFor = 'f1'; document.body.prepend(b);
+const c = document.createElement('label'); c.id = 'l4'; c.htmlFor = 'i1'; document.body.append(c);
+out.push('added: ' + ids(L1) + ' ' + ids(L2) + ' ' + ids(F));
+const l1 = document.getElementById('l1'); a.htmlFor = 'f1'; l1.remove();
+out.push('moved: ' + ids(L1) + ' ' + ids(L2) + ' ' + ids(F) + ' ' + ids(l1.querySelector('input').labels));
+i2.type = 'hidden';
+out.push('hidden: ' + ids(i2.labels) + ' ' + ids(L2));
+const h = document.createElement('div'); document.body.append(h);
+const r = h.attachShadow({ mode: 'open' });
+r.innerHTML = '<label id=s1 for=si>s</label><input id=si><label id=s2><meter id=m></meter></label>';
+const si = r.getElementById('si'), m = r.getElementById('m');
+out.push('shadow: ' + ids(si.labels) + ' ' + ids(m.labels) + ' ' + r.getElementById('s1').control?.id);
+const d = document.createElement('div'); d.innerHTML = '<label id=d1 for=di>d</label><input id=di><label id=d2><progress id=p></progress></label>';
+out.push('detached: ' + ids(d.querySelector('#di').labels) + ' ' + ids(d.querySelector('#p').labels) + ' ' + d.querySelector('#d1').control);
+window.result = out.join('\n');
+</script>

@@ -243,6 +243,7 @@ type Page struct {
 	hiddenArena pagemem.Arena
 	// generated is set while the tree is as styling left it.
 	generated   bool
+	shadowsDue  bool // the parser closed a template declaring a shadow root
 	cache       resCache
 	renderArena pagemem.Arena
 	// lastBase is the document's base URL as rebase last noted it, when
@@ -695,6 +696,11 @@ func open(src []byte, opt Options, live bool) (p *Page, err error) {
 	hopt, pa := html.Options{Scripting: opt.Scripting, Meta: p.referrerMeta}, scratch
 	if live && opt.Script != nil {
 		hopt.Script = p.parserScript
+		hopt.Template = func(n dom.Ref) {
+			if _, ok := doc.Attr(n, "shadowrootmode"); ok {
+				p.shadowsDue = true
+			}
+		}
 		pa = new(pagemem.Arena)
 		pa.Init(mem)
 	}
@@ -1853,6 +1859,11 @@ func (p *Page) styleAgain(f func()) {
 // parserScript gives Options.Script script n, which the parser has just
 // closed.
 func (p *Page) parserScript(n dom.Ref, in *html.Input) {
+	if p.shadowsDue {
+		// Chrome has attached the declarative shadow roots before.
+		p.shadowsDue = false
+		p.doc.AttachShadows()
+	}
 	p.syncBase(true)
 	p.dirty, p.relayout, p.touchedAll = true, true, true
 	p.busy++

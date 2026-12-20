@@ -1,0 +1,23 @@
+labels wrapped: l1 l2
+labels first: l3 / l4
+label control: i1 i2 i3
+computed iterate: true accent-color true function
+computed keys: 1 120 true
+inline style iterate: |color
+unclosed is: 1
+unclosed not: 1
+unclosed where: 2
+unclosed nested: 1
+unclosed attr: 1
+unclosed string: 1
+bad selector: SyntaxError: Failed to execute 'querySelectorAll' on 'Element': 'b:nope' is not a valid selector.
+bad selector matches: SyntaxError: Failed to execute 'matches' on 'Element': '::x' is not a valid selector.
+bad selector closest: SyntaxError: Failed to execute 'closest' on 'Element': 'a:b:c' is not a valid selector.
+bad selector one: ok
+bad selector empty: SyntaxError: Failed to execute 'querySelector' on 'Document': The provided selector is empty.
+focus into shadow: outer:focus:outer:- outer:focusin:outer:- outer:blur:outer:hostA outer:focusout:outer:hostA a1:focus:a1:outer hostA:focus:hostA:outer a1:focusin:a1:outer hostA:focusin:hostA:outer | hostA a1 true true 1
+focus within shadow: a1:blur:a1:a2 a1:focusout:a1:a2 a2:focus:a2:a1 a2:focusin:a2:a1 | hostA
+focus out of shadow: a2:blur:a2:outer hostA:blur:hostA:outer a2:focusout:a2:outer hostA:focusout:hostA:outer outer:focus:outer:hostA outer:focusin:outer:hostA | outer null
+delegates focus: outer:blur:outer:hostB outer:focusout:outer:hostB hostB:focus:hostB:outer hostB:focusin:hostB:outer | hostB b1 true true 1 1
+focus again:  | b1
+blur shadow: hostB:blur:hostB:- hostB:focusout:hostB:- | BODY

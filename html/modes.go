@@ -212,7 +212,19 @@ func (p *parser) endTemplate() {
 		return
 	}
 	p.generateAllImpliedEndTags()
+	var t dom.Ref
+	if p.template != nil {
+		s := p.stack.Slice()
+		for i := len(s) - 1; i >= 0 && t == 0; i-- {
+			if s[i].ns == dom.NSHTML && s[i].tag == dom.TagTemplate {
+				t = s[i].n
+			}
+		}
+	}
 	p.popUntil(dom.TagTemplate)
+	if t != 0 {
+		p.template(t)
+	}
 	p.clearAFEToMarker()
 	p.templateModes.Truncate(p.templateModes.Len() - 1)
 	p.resetMode()

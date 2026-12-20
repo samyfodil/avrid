@@ -188,6 +188,18 @@ function call(fn, ...args) {
 	}
 }
 
+// select calls fn with node n and selector sel, throwing the SyntaxError
+// Chrome's method m throws if sel is no selector.
+function select(n, m, fn, sel, ...args) {
+	try {
+		return fn.call(h, ref(n), sel, ...args);
+	} catch (e) {
+		if (!/^SyntaxError: /.test(e?.message ?? '')) throw e;
+		const on = n.nodeType === 9 ? 'Document' : n.nodeType === 11 ? 'DocumentFragment' : 'Element';
+		throw new DOMException(`Failed to execute '${m}' on '${on}': ` + (sel === '' ? 'The provided selector is empty.' : `'${sel}' is not a valid selector.`), 'SyntaxError');
+	}
+}
+
 function ref(o) {
 	const r = refs.get(o);
 	if (r === undefined) throw new TypeError('not a Node');
@@ -333,7 +345,7 @@ const staticList = (hs, nodes) => h.staticList(hs, nodes, nodes ? NodeList.proto
 // while it lives, as Chrome keeps them: of arg, the tag name, classes or
 // name, only weakly.
 const listKind = { childNodes: 0, children: 1, tag: 2, cls: 3, name: 4, forms: 5, images: 6, links: 7, anchors: 8, embeds: 9,
-	scripts: 10, areas: 11, fieldset: 12, datalist: 13, rows: 14, tbodies: 15, cells: 16, none: 17, tagns: 19 };
+	scripts: 10, areas: 11, fieldset: 12, datalist: 13, rows: 14, tbodies: 15, cells: 16, none: 17, tagns: 19, labels: 20 };
 const nodeLists = S.nodeLists ??= new WeakMap();
 function live(node, kind, arg = undefined) {
 	let m = nodeLists.get(node);
@@ -342,7 +354,7 @@ function live(node, kind, arg = undefined) {
 	let l = m.get(key);
 	if (l instanceof WeakRef) l = deref(l);
 	if (!l) {
-		const k = listKind[kind], nodes = k === 0 || k === 4;
+		const k = listKind[kind], nodes = k === 0 || k === 4 || k === 20;
 		l = h.collection(ref(node), k, arg ?? '', nodes, nodes ? NodeList.prototype : HTMLCollection.prototype);
 		m.set(key, arg === undefined ? l : weak(l));
 	}
@@ -2002,8 +2014,8 @@ const parentNode = {
 		h.setText(ref(this), '');
 		if (ns.length) this.appendChild(nodesOf(ns));
 	},
-	querySelector(sel) { return wrap(call(h.qs, ref(this), String(sel))); },
-	querySelectorAll(sel) { return call(h.qsaList, ref(this), String(sel), NodeList.prototype); },
+	querySelector(sel) { return wrap(select(this, 'querySelector', h.qs, String(sel))); },
+	querySelectorAll(sel) { return select(this, 'querySelectorAll', h.qsaList, String(sel), NodeList.prototype); },
 };
 // getElementsByTagName and getElementsByClassName, which documents and
 // elements have.
@@ -2983,7 +2995,11 @@ class Element extends Node {
 			if (d?.disableShadow && (d.localName === this.localName))
 				throw new DOMException("Failed to execute 'attachShadow' on 'Element': attachShadow() is disabled by disabledFeatures static field.", 'NotSupportedError');
 		}
-		return wrap(call(h.attachShadow, ref(this), mode === 'closed', !!init.delegatesFocus, !!init.serializable, !!init.clonable));
+		const root = wrap(call(h.attachShadow, ref(this), mode === 'closed', !!init.delegatesFocus, !!init.serializable, !!init.clonable));
+		// Only a shadow root attached to an element being made or that is
+		// custom is available to its internals.
+		if (!ceDefOf.has(this) && !ceDefs.get(this.localName)?.stack.some(t => t.el === this)) internalsHidden.add(this);
+		return root;
 	}
 	get shadowRoot() { return h.shadowClosed(ref(this)) ? null : wrap(h.shadowRoot(ref(this))); }
 	hasAttribute(name) { return h.getAttr(ref(this), String(name)) !== null; }
@@ -3058,9 +3074,9 @@ class Element extends Node {
 	}
 	insertAdjacentElement(where, el) { return insertAdjacent(this, where, el); }
 	insertAdjacentText(where, s) { insertAdjacent(this, where, document.createTextNode(String(s))); }
-	matches(sel) { return call(h.matches, ref(this), String(sel)); }
-	webkitMatchesSelector(sel) { return this.matches(sel); }
-	closest(sel) { return wrap(call(h.closest, ref(this), String(sel))); }
+	matches(sel) { return select(this, 'matches', h.matches, String(sel)); }
+	webkitMatchesSelector(sel) { return select(this, 'webkitMatchesSelector', h.matches, String(sel)); }
+	closest(sel) { return wrap(select(this, 'closest', h.closest, String(sel))); }
 	computedStyleMap() { return S.typedomModule().computedStyleMap(this); }
 	getBoundingClientRect() {
 		const b = h.bounds(ref(this));
@@ -3164,6 +3180,8 @@ const validCustomName = n => n.includes('-') && pcenName.test(n) && !reservedNam
 const ceDefs = new Map();      // name → definition
 const ceByCtor = new Map();    // constructor → definition
 const ceDefOf = S.ceDefOf ??= new WeakMap(); // element → the definition that upgraded or made it
+const isValues = S.isValues ??= new WeakMap(); // element createElement made → its is value, or null
+const internalsHidden = S.internalsHidden ??= new WeakSet(); // hosts whose shadow root their internals do not see
 const ceFailed = S.ceFailed ??= new WeakSet();
 const ceWaiting = new Map();   // name → whenDefined's promise and its resolve
 const internals = S.internals ??= new WeakMap();
@@ -3389,7 +3407,6 @@ class ElementInternals {
 	const needs1 = (n, m) => {
 		if (n < 1) throw new TypeError(`${running(m)}: 1 argument required, but only 0 present.`);
 	};
-	const labelLists = S.faceLabels ??= new WeakMap();
 	const stateSets = new WeakMap();
 	const aria = S.internalsAria ??= new WeakMap(); // ElementInternals → attribute → value
 	const ariaSet = (i, attr, v) => {
@@ -3411,15 +3428,7 @@ class ElementInternals {
 		get willValidate() { return h.willValidate(ref(face(this, reading('willValidate')))); },
 		get validity() { return validityState(face(this, reading('validity'))); },
 		get validationMessage() { return h.validationMessage(ref(face(this, reading('validationMessage')))); },
-		get labels() {
-			const el = face(this, reading('labels'));
-			const ls = labelsOf(el);
-			const c = labelLists.get(el);
-			if (c && c.ls.length === ls.length && c.ls.every((l, k) => l === ls[k])) return c.list;
-			const list = staticList(ls.map(ref), true);
-			labelLists.set(el, { ls, list });
-			return list;
-		},
+		get labels() { return live(face(this, reading('labels')), 'labels'); },
 		get states() {
 			let s = stateSets.get(this);
 			if (!s) {
@@ -3428,7 +3437,10 @@ class ElementInternals {
 			}
 			return s;
 		},
-		get shadowRoot() { return wrap(h.shadowRoot(ref(targetOf(this)))); },
+		get shadowRoot() {
+			const el = targetOf(this);
+			return internalsHidden.has(el) ? null : wrap(h.shadowRoot(ref(el)));
+		},
 	};
 	const ariaProp = (p, attr) => Object.defineProperty(m, p, {
 		...accessors({
@@ -3584,15 +3596,6 @@ function restoreFace(el, vec) {
 	if (st !== null && d?.formStateRestore) reaction(el, d.formStateRestore, [st, 'restore']);
 }
 
-// labelsOf is the label elements in element el's tree whose labeled
-// control it is, in tree order.
-function labelsOf(el) {
-	const root = el.getRootNode();
-	const ls = root.querySelectorAll ? [...root.querySelectorAll('label')] : [];
-	if (root.localName === 'label') ls.unshift(root);
-	return ls.filter(l => l.control === el);
-}
-
 // A CustomStateSet holds the custom states of the element of the
 // ElementInternals it belongs to, which :state() matches; stateOf maps
 // one to its element and its states.
@@ -3705,7 +3708,9 @@ class HTMLElement extends Element {
 	attachInternals() {
 		const fail = m => new DOMException("Failed to execute 'attachInternals' on 'HTMLElement': " + m, 'NotSupportedError');
 		const own = ceDefOf.get(this);
-		if (own && own.localName !== own.name) throw fail('Unable to attach ElementInternals to a customized built-in element.');
+		// A parsed element's is value is its is attribute as it was made.
+		const is = validCustomName(this.localName) ? null : isValues.has(this) ? isValues.get(this) : this.getAttribute('is');
+		if (is !== null || own && own.localName !== own.name) throw fail('Unable to attach ElementInternals to a customized built-in element.');
 		const d = this.namespaceURI === xhtml ? ceDefs.get(this.localName) : undefined;
 		if (!d || d.localName !== d.name) throw fail('Unable to attach ElementInternals to non-custom elements.');
 		if (d.disableInternals) throw fail('ElementInternals is disabled by disabledFeature static field.');
@@ -4901,7 +4906,8 @@ const htmlClassOf = name => {
 			// Form-associated custom elements are labelable too.
 			const face = c => facesMade && h.isFace(ref(c));
 			let c;
-			if (f !== null) c = document.getElementById(f);
+			const scope = this.getRootNode();
+			if (f !== null) c = scope instanceof Document || scope instanceof ShadowRoot ? scope.getElementById(f) : null;
 			else if (!facesMade) c = this.querySelector('button, input:not([type=hidden i]), meter, output, progress, select, textarea');
 			else c = [...this.querySelectorAll('*')].find(e => face(e) || /^(button|input|meter|output|progress|select|textarea)$/.test(e.localName) &&
 				e.namespaceURI === xhtml && !(e.localName === 'input' && e.type === 'hidden'));
@@ -4916,9 +4922,7 @@ const htmlClassOf = name => {
 		},
 	});
 	on(['Button', 'Input', 'Meter', 'Output', 'Progress', 'Select', 'TextArea'], {
-		get labels() {
-			return this.id ? document.querySelectorAll('label[for="' + CSS.escape(this.id) + '"]') : staticList([], true);
-		},
+		get labels() { return this.localName === 'input' && this.type === 'hidden' ? null : live(this, 'labels'); },
 	});
 	// The meter's numbers, each clamped to the range as HTML has them.
 	on(['Meter'], {
@@ -5568,6 +5572,7 @@ class Document extends Node {
 	}
 	createElement(name, o = undefined) {
 		name = String(name);
+		const is = o != null && typeof o === 'object' && o.is != null ? String(o.is) : null;
 		// Only the window's document has its custom element registry.
 		if (ceDefs.size && this === document) {
 			const local = name.toLowerCase();
@@ -5585,14 +5590,16 @@ class Document extends Node {
 					return el;
 				}
 			}
-			const is = o != null && typeof o === 'object' && o.is != null ? String(o.is) : null;
 			if (is !== null && (d = ceDefs.get(is)) && d.localName === local) {
 				const el = wrap(call(h.createElement, name));
+				isValues.set(el, is);
 				upgrade(el, d);
 				return el;
 			}
 		}
-		return wrap(call(h.createElement, name));
+		const el = wrap(call(h.createElement, name));
+		if (el.namespaceURI === xhtml) isValues.set(el, is);
+		return el;
 	}
 	createElementNS(ns, name) {
 		return wrap(call(h.createElementNS, ns == null ? '' : String(ns), String(name).replace(/^.*:/, '')));

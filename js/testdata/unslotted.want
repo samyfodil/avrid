@@ -1,0 +1,5 @@
+a: rgb(9, 9, 9),16px,3px,flex,auto,auto
+s: rgb(9, 9, 9),7px,block
+b: rgb(0, 0, 0),block,16px
+d: rgb(0, 0, 0),2px,auto,block,2px
+rects: 0:0:null 0:0:null 0:0:null 0:0:null

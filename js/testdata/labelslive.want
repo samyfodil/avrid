@@ -1,0 +1,7 @@
+same: true true [object NodeList]
+start: l1#1 #0 #0
+added: l1,l4#2 l2#1 l3#1
+moved: #0 #0 l3,l2#2 #0
+hidden: null #0
+shadow: s1#1 s2#1 si
+detached: #0 #0 null

@@ -1,0 +1,15 @@
+<!doctype html><style>#h { color: rgb(1, 2, 3); font-size: 20px; } .c { color: rgb(9, 9, 9); padding: 3px; display: flex; } .c span { width: 7px; } #h > #b { margin-top: 5px; } body #d { margin-left: 4px; }</style>
+<div id=h><p class=c id=a>a <span id=s>s</span></p><p slot=none id=b>b</p>text</div>
+<div id=g><p id=d style="margin: 2px">d</p></div>
+<script>
+const out = [];
+h.attachShadow({ mode: 'open' }).innerHTML = '<slot name=x></slot>';
+g.attachShadow({ mode: 'open' }).innerHTML = '';
+const cs = (el, ps) => { const c = getComputedStyle(el); return ps.map(p => c.getPropertyValue(p)).join(','); };
+out.push('a: ' + cs(a, ['color', 'font-size', 'padding-top', 'display', 'width', 'height']));
+out.push('s: ' + cs(s, ['color', 'width', 'display']));
+out.push('b: ' + cs(b, ['color', 'display', 'margin-top']));
+out.push('d: ' + cs(d, ['color', 'margin-top', 'width', 'display', 'margin-left']));
+out.push('rects: ' + [a, s, b, d].map(e => e.getClientRects().length + ':' + e.offsetWidth + ':' + e.offsetParent).join(' '));
+window.result = out.join('\n');
+</script>

@@ -1,0 +1,91 @@
+<!doctype html><body>
+<label id=l1>Name <input id=i1></label>
+<label id=l2 for=i1>Other</label>
+<label id=l3>Wrap <input id=i2><input id=i3></label>
+<label id=l4 for=i3>For i3</label>
+<div id=hostA></div><div id=hostB tabindex=0></div><input id=outer>
+<p id=p>a <b>b</b> <i class=x>c</i></p>
+<script>
+const out = [];
+const step = (name, f) => {
+	try {
+		out.push(name + ': ' + f());
+	} catch (e) {
+		out.push(name + ': threw ' + e.name + ': ' + e.message);
+	}
+};
+step('labels wrapped', () => [...i1.labels].map(l => l.id).join(' '));
+step('labels first', () => [...i2.labels].map(l => l.id).join(' ') + ' / ' + [...i3.labels].map(l => l.id).join(' '));
+step('label control', () => [l1.control?.id, l3.control?.id, l4.control?.id].join(' '));
+step('computed iterate', () => {
+	const cs = getComputedStyle(p);
+	const names = [...cs];
+	return [names.length === cs.length, names[0], names.includes('color'), typeof cs[Symbol.iterator]].join(' ');
+});
+step('computed keys', () => {
+	const cs = getComputedStyle(p);
+	let n = 0;
+	for (const k of cs) if (k === 'display') n++;
+	return n + ' ' + Array.from(cs).indexOf('display') + ' ' + (cs.item(0) === [...cs][0]);
+});
+step('inline style iterate', () => [...p.querySelector('b').style].join(',') + '|' + (p.style.color = 'red', [...p.style].join(',')));
+const sel = s => {
+	try {
+		return p.querySelectorAll(s).length;
+	} catch (e) {
+		return e.name + ': ' + e.message;
+	}
+};
+step('unclosed is', () => sel('b:is(b'));
+step('unclosed not', () => sel('i:not(.y'));
+step('unclosed where', () => sel(':where(b, i'));
+step('unclosed nested', () => sel(':is(b, :not(i'));
+step('unclosed attr', () => sel('i[class=x'));
+step('unclosed string', () => sel('i[class="x'));
+step('bad selector', () => sel('b:nope'));
+step('bad selector matches', () => { try { p.matches('::x'); return 'ok'; } catch (e) { return e.name + ': ' + e.message; } });
+step('bad selector closest', () => { try { p.closest('a:b:c'); return 'ok'; } catch (e) { return e.name + ': ' + e.message; } });
+step('bad selector one', () => { try { document.querySelector('[x'); return 'ok'; } catch (e) { return e.name + ': ' + e.message; } });
+step('bad selector empty', () => { try { document.querySelector(''); return 'ok'; } catch (e) { return e.name + ': ' + e.message; } });
+const log = [];
+const watch = (n, el) => ['focus', 'blur', 'focusin', 'focusout'].forEach(t => el.addEventListener(t, e => log.push(n + ':' + t + ':' + (e.target.id || e.target.nodeName) + ':' + (e.relatedTarget ? e.relatedTarget.id || e.relatedTarget.nodeName : '-'))));
+const ra = hostA.attachShadow({ mode: 'open' });
+ra.innerHTML = '<input id=a1><input id=a2>';
+const rb = hostB.attachShadow({ mode: 'open', delegatesFocus: true });
+rb.innerHTML = '<input id=b1>';
+watch('hostA', hostA); watch('hostB', hostB); watch('outer', outer);
+watch('a1', ra.getElementById('a1')); watch('a2', ra.getElementById('a2'));
+step('focus into shadow', () => {
+	log.length = 0;
+	outer.focus();
+	ra.getElementById('a1').focus();
+	return log.join(' ') + ' | ' + document.activeElement.id + ' ' + ra.activeElement?.id + ' ' + hostA.matches(':focus') + ' ' + hostA.matches(':focus-within') + ' ' + document.querySelectorAll(':focus').length;
+});
+step('focus within shadow', () => {
+	log.length = 0;
+	ra.getElementById('a2').focus();
+	return log.join(' ') + ' | ' + document.activeElement.id;
+});
+step('focus out of shadow', () => {
+	log.length = 0;
+	outer.focus();
+	return log.join(' ') + ' | ' + document.activeElement.id + ' ' + ra.activeElement;
+});
+step('delegates focus', () => {
+	log.length = 0;
+	hostB.focus();
+	return log.join(' ') + ' | ' + document.activeElement.id + ' ' + rb.activeElement?.id + ' ' + hostB.matches(':focus') + ' ' + hostB.matches(':focus-within') + ' ' + document.querySelectorAll(':focus').length + ' ' + rb.querySelectorAll(':focus').length;
+});
+step('focus again', () => {
+	log.length = 0;
+	hostB.focus();
+	return log.join(' ') + ' | ' + rb.activeElement?.id;
+});
+step('blur shadow', () => {
+	log.length = 0;
+	rb.activeElement.blur();
+	return log.join(' ') + ' | ' + document.activeElement.nodeName;
+});
+const doc = document.documentElement;
+window.result = out.join('\n');
+</script>

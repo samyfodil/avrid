@@ -24,6 +24,9 @@ type Options struct {
 	// Meta, if set, is called with each HTML meta element the parser
 	// puts in the document, as it does.
 	Meta func(n dom.Ref)
+	// Template, if set, is called with each HTML template element the
+	// parser closes with its end tag.
+	Template func(n dom.Ref)
 
 	noFastPath bool // for tests: always take the full algorithm
 }
@@ -78,9 +81,10 @@ type parser struct {
 	fast                                          bool
 	// open is set while more input may come, as for a Stream: the end of
 	// the input is not the end of the file.
-	open   bool
-	script func(dom.Ref, *Input)
-	meta   func(dom.Ref)
+	open     bool
+	script   func(dom.Ref, *Input)
+	meta     func(dom.Ref)
+	template func(dom.Ref)
 	// docMode is the mode of the document parsed into.
 	docMode         *dom.Mode
 	selectedContent bool // a selectedcontent element was inserted
@@ -212,7 +216,7 @@ func ParseFragment(doc *dom.Document, context dom.Ref, src []byte, scratch *page
 
 // init sets up a parser value; a parser lives on its caller's stack.
 func (p *parser) init(doc *dom.Document, src []byte, scratch *pagemem.Arena, opt Options) {
-	*p = parser{doc: doc, scratch: scratch, scripting: opt.Scripting, framesetOK: true, htmlCur: true, fast: !opt.noFastPath && opt.Script == nil, script: opt.Script, meta: opt.Meta, docMode: &doc.Mode}
+	*p = parser{doc: doc, scratch: scratch, scripting: opt.Scripting, framesetOK: true, htmlCur: true, fast: !opt.noFastPath && opt.Script == nil, script: opt.Script, meta: opt.Meta, template: opt.Template, docMode: &doc.Mode}
 	p.t.init(src, scratch)
 	p.t.slow = opt.noFastPath
 	p.stack = pagemem.NewVec[open](scratch, 64)

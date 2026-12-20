@@ -282,6 +282,11 @@ func (n Node) Dispatch(e *Event) bool {
 						break
 					}
 				}
+				// The path ends where the related target, retargeted to
+				// it, is the node itself (DOM, dispatch).
+				if q := p.node(next); !e.RelatedTarget.IsZero() && p.retarget(e.RelatedTarget, q) == q {
+					break
+				}
 				path = append(path, p.node(next))
 				r = next
 			}
@@ -317,25 +322,38 @@ func (n Node) Dispatch(e *Event) bool {
 		}
 	}
 	e.Target, e.stop, e.stopNow, e.canceled, e.path = n, false, false, false, path
+	related := e.RelatedTarget
+	// at sets the targets e has at path[i], reporting whether the node is
+	// one of them, a shadow host its target is retargeted to.
+	at := func(i int) bool {
+		if !shadows {
+			return i == 0
+		}
+		e.Target = p.retarget(n, path[i])
+		if !related.IsZero() {
+			e.RelatedTarget = p.retarget(related, path[i])
+		}
+		return e.Target == path[i]
+	}
 	for i := len(path) - 1; i > 0 && !e.stop; i-- {
-		if shadows {
-			e.Target = p.retarget(n, path[i])
-		}
-		p.invoke(path[i], e, PhaseCapture)
+		p.invoke(path[i], e, PhaseCapture, at(i))
 	}
-	e.Target = n
-	if !e.stop {
-		p.invoke(n, e, PhaseTarget)
+	if at(0); !e.stop {
+		p.invoke(n, e, PhaseTarget, true)
 	}
-	for i := 1; i < len(path) && e.Bubbles && !e.stop; i++ {
-		if shadows {
-			e.Target = p.retarget(n, path[i])
+	// A shadow host the target is retargeted to has its listeners called
+	// though the event does not bubble.
+	for i := 1; i < len(path) && !e.stop; i++ {
+		if host := at(i); e.Bubbles || host {
+			p.invoke(path[i], e, PhaseBubble, host)
 		}
-		p.invoke(path[i], e, PhaseBubble)
 	}
 	e.Phase, e.CurrentTarget, e.path = PhaseNone, Node{}, nil
 	if shadows {
 		e.Target = p.retarget(n, p.Document())
+		if !related.IsZero() {
+			e.RelatedTarget = p.retarget(related, p.Document())
+		}
 	}
 	return !e.canceled
 }
@@ -496,13 +514,16 @@ func (p *Page) listened(n Node, typ string, passive bool) bool {
 	return at(windowRef)
 }
 
-func (p *Page) invoke(n Node, e *Event, phase Phase) {
+func (p *Page) invoke(n Node, e *Event, phase Phase, at bool) {
 	ls := p.events.byNode[n.ref()]
 	if len(ls) == 0 {
 		return
 	}
 	ls = append([]*listener(nil), ls...)
 	e.CurrentTarget, e.Phase = n, phase
+	if at {
+		e.Phase = PhaseTarget
+	}
 	for _, l := range ls {
 		if l.removed || l.typ != e.Type ||
 			phase == PhaseCapture && !l.opt.Capture || phase == PhaseBubble && l.opt.Capture {
@@ -556,11 +577,92 @@ func (n Node) Focus() {
 // FocusInPlace is Focus without the scrolling, as focus({preventScroll:
 // true}) focuses n. It reports whether n has focus.
 func (n Node) FocusInPlace() bool {
-	if n.Type() != ElementNode || !n.canFocus() {
+	if n.Type() != ElementNode {
+		return false
+	}
+	if n.p.doc.ShadowInitOf(n.ref())&dom.ShadowDelegatesFocus != 0 {
+		// HTML's focusing steps: a host that delegates focus keeps it
+		// where it is in its shadow tree, or gives it to its delegate.
+		if f := n.p.Focused(); !f.IsZero() && n.p.shadowIncludes(n.ref(), f.ref()) {
+			return true
+		}
+		if n = n.focusDelegate(); n.IsZero() {
+			return false
+		}
+	}
+	if !n.canFocus() {
 		return false
 	}
 	n.p.setFocus(n, !n.p.events.pointer)
 	return n.p.doc.Focus == n.ref()
+}
+
+// shadowIncludes is whether n is a shadow-including inclusive descendant
+// of a.
+func (p *Page) shadowIncludes(a, n dom.Ref) bool {
+	d := p.doc
+	for n != 0 {
+		if n == a {
+			return true
+		}
+		if h := d.ShadowHost(n); h != 0 {
+			n = h
+		} else {
+			n = d.Parent(n)
+		}
+	}
+	return false
+}
+
+// focusDelegate is what focusing shadow host n focuses (HTML's focus
+// delegate): the first element of its shadow tree with autofocus that can
+// take focus, else the first that can, or the delegate of a host in it
+// that delegates focus too; the zero Node for none.
+func (n Node) focusDelegate() Node {
+	d := n.p.doc
+	root, _ := d.ShadowRoot(n.ref())
+	if root == 0 {
+		return Node{}
+	}
+	find := func(ok func(Node) Node) Node {
+		for r := d.FirstChild(root); r != 0; {
+			if d.Kind(r) == dom.KindElement {
+				if f := ok(n.p.node(r)); !f.IsZero() {
+					return f
+				}
+			}
+			if c := d.FirstChild(r); c != 0 {
+				r = c
+				continue
+			}
+			for r != root && d.Next(r) == 0 {
+				r = d.Parent(r)
+			}
+			if r == root {
+				break
+			}
+			r = d.Next(r)
+		}
+		return Node{}
+	}
+	area := func(e Node) Node {
+		if e.canFocus() {
+			return e
+		}
+		if d.ShadowInitOf(e.ref())&dom.ShadowDelegatesFocus != 0 {
+			return e.focusDelegate()
+		}
+		return Node{}
+	}
+	if f := find(func(e Node) Node {
+		if !e.HasAttr("autofocus") {
+			return Node{}
+		}
+		return area(e)
+	}); !f.IsZero() {
+		return f
+	}
+	return find(area)
 }
 
 // Focusable reports whether element n can take focus.
@@ -1223,7 +1325,7 @@ func (n Node) Rects() [][4]float64 {
 	if !n.node() || !n.p.layoutNow() {
 		return nil
 	}
-	if r := n.p.styleOf(n.ref()); r != 0 && style.Get(n.p.mem, r).Display == style.DisplayContents {
+	if r := n.p.styleOf(n.ref()); r != 0 && n.p.doc.Kind(n.ref()) == dom.KindElement && style.Get(n.p.mem, r).Display == style.DisplayContents {
 		return nil
 	}
 	if out := n.rects(); out != nil {
@@ -1233,6 +1335,40 @@ func (n Node) Rects() [][4]float64 {
 		return [][4]float64{{x, y, w, h}}
 	}
 	return nil
+}
+
+// flatChildren are the children of element n in the flat tree: those of
+// its shadow root if it hosts one, the nodes assigned to it if it is a slot
+// with some, else its own.
+func (n Node) flatChildren() []Node {
+	d := n.p.doc
+	var out []Node
+	add := func(first dom.Ref, ok func(dom.Ref) bool) {
+		for c := first; c != 0; c = d.Next(c) {
+			if ok == nil || ok(c) {
+				out = append(out, n.p.node(c))
+			}
+		}
+	}
+	if d.Shadows() > 0 {
+		if root, _ := d.ShadowRoot(n.ref()); root != 0 {
+			add(d.FirstChild(root), nil)
+			return out
+		}
+		if d.IsHTML(n.ref(), dom.TagSlot) {
+			for t := d.Parent(n.ref()); t != 0; t = d.Parent(t) {
+				if host := d.ShadowHost(t); host != 0 {
+					add(d.FirstChild(host), func(c dom.Ref) bool { return d.AssignedSlot(c) == n.ref() })
+					break
+				}
+			}
+			if len(out) > 0 {
+				return out
+			}
+		}
+	}
+	add(d.FirstChild(n.ref()), nil)
+	return out
 }
 
 // rects is Rects but for an element with no box of its own, an inline box
@@ -1248,7 +1384,7 @@ func (n Node) rects() [][4]float64 {
 		if n.p.doc.Kind(n.ref()) != dom.KindElement {
 			return nil
 		}
-		for c := n.FirstChild(); !c.IsZero(); c = c.NextSibling() {
+		for _, c := range n.flatChildren() {
 			out = append(out, c.rects()...)
 		}
 		return out
@@ -1310,7 +1446,7 @@ func (n Node) eachBox(placed, ownOnly bool, f func(int, [4]float64)) bool {
 	}
 	p := n.p
 	p.ungenerate()
-	if r := p.styleOf(n.ref()); r != 0 && style.Get(p.mem, r).Display == style.DisplayContents {
+	if r := p.styleOf(n.ref()); r != 0 && p.doc.Kind(n.ref()) == dom.KindElement && style.Get(p.mem, r).Display == style.DisplayContents {
 		return false
 	}
 	cmds := p.list.Cmds.Slice()
@@ -1324,13 +1460,30 @@ func (n Node) eachBox(placed, ownOnly bool, f func(int, [4]float64)) bool {
 		}
 	}
 	if !own && !ownOnly {
-		for r := n.ref(); r != 0; r = nextNode(p.doc, r, n.ref()) {
+		boxes := func(r dom.Ref) {
 			for _, i := range p.boxesOf(r) {
 				if c := &cmds[i]; c.W > 0 && c.H > 0 {
 					add(int(i))
 				}
 			}
 		}
+		if p.doc.Shadows() == 0 {
+			for r := n.ref(); r != 0; r = nextNode(p.doc, r, n.ref()) {
+				boxes(r)
+			}
+			return own
+		}
+		// What is in it is what is in the flat tree below it.
+		var walk func(m Node)
+		walk = func(m Node) {
+			boxes(m.ref())
+			if p.doc.Kind(m.ref()) == dom.KindElement {
+				for _, c := range m.flatChildren() {
+					walk(c)
+				}
+			}
+		}
+		walk(n)
 	}
 	return own
 }

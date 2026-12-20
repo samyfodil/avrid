@@ -179,15 +179,8 @@ Form-associated custom elements and `ElementInternals` behave as Chrome's: form 
 formAssociated, formDisabled and formReset callbacks, submission values of strings, files and
 `FormData`, `setValidity` with its anchor, labels, custom states and `:state()`, the role, ARIA
 values and labelling elements in the accessibility tree, and form state restored on going back
-through formStateRestoreCallback. What they lack: `labels` is not live, an `is` value without a
-definition does not stop `attachInternals`, `shadowRoot` does not check that the shadow root is
-available to element internals, and a file a user picked loses its path in a kept form state.
-
-An unclosed functional pseudo-class at the end of a selector is rejected, where Chrome closes it,
-and selector errors lack Chrome's "Failed to execute" text. Focusing an element in a shadow tree
-fires no focus or blur at its host. An inline element whose content is all in its shadow tree has
-an empty client rect, and an input's `labels` leaves out the label it is in. Iterating the
-declaration `getComputedStyle` returns throws.
+through formStateRestoreCallback. What they lack: a file a user picked loses its path in a kept
+form state, and an element `createElement` gives an `is` value is serialized without it.
 
 WebGL 2 contexts take GLSL ES 3.00 shaders, multiple render targets, integer, float, 3D and array
 textures, immutable storage, sampler objects, instancing, vertex arrays, uniform blocks and arrays
@@ -266,8 +259,6 @@ I and U, undo and redo, copy, cut and paste, and drag and drop. A gap remains: a
   same alpha changed, which it draws again from the layout it kept. Chrome restyles only those
   elements and repaints whatever else changed. A change on a form control or in a frame's
   document restyles and lays out the whole page, and so does any focus change.
-- `getComputedStyle` of a shadow host's child that no slot takes gives empty values, where
-  Chrome gives its computed style.
 - A COLR glyph's text shadow takes its coverage from the glyph in opaque black and its first
   palette, where Chrome's takes the alpha of the text color and the palette `font-palette`
   picks. `font-palette` does not animate.

@@ -61,6 +61,7 @@ func ParseQuery(a *pagemem.Arena, src []byte) (*Query, bool) {
 	ref := a.Bytes(src)
 	toks := pagemem.NewVec[Token](a, len(src)/4+8)
 	Tokenize(a, ref, uint32(len(src)), &toks)
+	closeBlocks(&toks)
 	t := toks.Slice()
 	from, to := 0, len(t)-1
 	for from < to && t[from].Kind == Whitespace {
@@ -138,4 +139,28 @@ func SummaryDetails(d *dom.Document, n dom.Ref) dom.Ref {
 		}
 	}
 	return 0
+}
+
+// closeBlocks closes the blocks and functions left open at the end of
+// toks, as the end of the input closes them in CSS's syntax.
+func closeBlocks(toks *pagemem.Vec[Token]) {
+	t := toks.Slice()
+	var open []Kind
+	for _, tok := range t {
+		switch {
+		case len(open) > 0 && tok.Kind == open[len(open)-1]:
+			open = open[:len(open)-1]
+		case closer(tok.Kind) != EOF:
+			open = append(open, closer(tok.Kind))
+		}
+	}
+	if len(open) == 0 {
+		return
+	}
+	eof := t[len(t)-1]
+	toks.Resize(len(t) - 1)
+	for i := len(open) - 1; i >= 0; i-- {
+		toks.Push(Token{Kind: open[i]})
+	}
+	toks.Push(eof)
 }

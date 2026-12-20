@@ -1,0 +1,24 @@
+<!doctype html><style>body { margin: 0; font: 16px/20px monospace; }</style>
+<p id=p1>ab <span id=h1></span> cd</p>
+<p id=p2>ab <span id=h2>light</span> cd</p>
+<p id=p3 style="width: 120px">xx <span id=h3></span></p>
+<p id=p4><span id=h4></span><span id=h5></span></p>
+<script>
+const out = [];
+h1.attachShadow({ mode: 'open' }).innerHTML = 'shadow';
+h2.attachShadow({ mode: 'open' }).innerHTML = '[<slot></slot>]';
+h3.attachShadow({ mode: 'open' }).innerHTML = 'one two three four five six';
+h4.attachShadow({ mode: 'open' }).innerHTML = '<span id=in style="padding: 0 4px">inner</span>';
+h5.attachShadow({ mode: 'open' }).innerHTML = '';
+const r = el => {
+	const b = el.getBoundingClientRect();
+	const rs = [...el.getClientRects()].map(q => [q.x, q.y, q.width, q.height].join(',')).join(' ');
+	return [b.x, b.y, b.width, b.height].join(',') + ' | ' + rs + ' | ' + el.offsetLeft + ',' + el.offsetTop + ',' + el.offsetWidth + ',' + el.offsetHeight;
+};
+for (const id of ['h1', 'h2', 'h3', 'h4', 'h5']) out.push(id + ': ' + r(document.getElementById(id)));
+out.push('in: ' + r(h4.shadowRoot.getElementById('in')));
+const range = document.createRange();
+range.selectNodeContents(h1);
+out.push('range: ' + [...range.getClientRects()].length + ' ' + range.getBoundingClientRect().width);
+window.result = out.join('\n');
+</script>

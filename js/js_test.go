@@ -3368,6 +3368,12 @@ func TestWebGLStencil(t *testing.T)            { chromePage(t, "webglstencil") }
 func TestWebGLCubeFramebuffers(t *testing.T)   { chromePage(t, "webglcubefb") }
 func TestWebGLSamplerArrayLoops(t *testing.T)  { chromePage(t, "webglsamplerloop") }
 
+func TestDOMGaps1(t *testing.T)          { chromePage(t, "domgaps1") }
+func TestShadowInlineRects(t *testing.T) { chromePage(t, "shadowinlinerect") }
+func TestUnslottedStyle(t *testing.T)    { chromePage(t, "unslotted") }
+func TestLabelsLive(t *testing.T)        { chromePage(t, "labelslive") }
+func TestInternalsGaps(t *testing.T)     { chromePage(t, "internalsgaps") }
+
 func TestWebGLPixelBuffers(t *testing.T) { chromePage(t, "webgl2pbo") }
 
 func TestWebGLMultisample(t *testing.T) {

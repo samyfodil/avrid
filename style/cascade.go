@@ -598,12 +598,14 @@ func (c *computer) working() {
 }
 
 // Hidden styles element n of d, inside one with display: none whose
-// descendants the last Compute of d, given Env.Hidden, left unstyled, as
-// it styles those it draws, in its arena, using scratch for working
-// state. It returns n's style, 0 if n is inside no such element.
+// descendants the last Compute of d, given Env.Hidden, left unstyled, or
+// a shadow host's child no slot takes, as it styles those it draws, in its
+// arena, using scratch for working state. A child no slot takes inherits
+// from nothing, as the root does, as in Blink. It returns n's style, 0 if
+// n is inside no such element.
 func (k *Computer) Hidden(d *dom.Document, n dom.Ref, scratch *pagemem.Arena) pagemem.Ref {
 	c := &k.c
-	if d != c.doc || len(c.bounds) == 0 {
+	if d != c.doc || len(c.bounds) == 0 && d.Shadows() == 0 {
 		return 0
 	}
 	if c.last.n == n && c.last.version == d.Version() && c.last.hover == d.Hover && c.last.active == d.Active {
@@ -616,9 +618,16 @@ func (k *Computer) Hidden(d *dom.Document, n dom.Ref, scratch *pagemem.Arena) pa
 			return 0
 		}
 		path = append(path, e)
-		if e = d.Parent(e); e == 0 {
+		parent := d.Parent(e)
+		if parent == 0 {
+			// The flat tree leaves a host's child no slot takes out.
+			if _, _, _, slot, moved := d.Moved(e); moved && slot == 0 {
+				b = bound{ref: d.Aux(d.Root)}
+				break
+			}
 			return 0
 		}
+		e = parent
 		var ok bool
 		if b, ok = c.bounds[e]; ok {
 			break

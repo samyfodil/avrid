@@ -1,0 +1,39 @@
+<!doctype html><body>
+<x-pre id=pre></x-pre>
+<x-dsd id=dsd><template shadowrootmode=open><b>d</b></template></x-dsd>
+<script>
+const out = [];
+const step = (name, f) => {
+	try {
+		out.push(name + ': ' + f());
+	} catch (e) {
+		out.push(name + ': threw ' + e.name + ': ' + e.message);
+	}
+};
+pre.attachShadow({ mode: 'open' });
+class A extends HTMLElement { static formAssociated = true; }
+customElements.define('x-a', A);
+customElements.define('x-pre', class extends HTMLElement {});
+customElements.define('x-dsd', class extends HTMLElement {});
+customElements.define('x-ctor', class extends HTMLElement { constructor() { super(); this.attachShadow({ mode: 'closed' }); this.i = this.attachInternals(); } });
+step('is undefined', () => { const e = document.createElement('x-a', { is: 'x-nope' }); return e.attachInternals() ? 'ok' : 'null'; });
+step('is on html', () => { const e = document.createElement('div', { is: 'x-nope' }); return e.attachInternals() ? 'ok' : 'null'; });
+step('is attr', () => { const d = document.createElement('div'); d.innerHTML = '<x-a is=x-nope></x-a>'; return d.firstChild.attachInternals() ? 'ok' : 'null'; });
+step('is parsed', () => { document.body.insertAdjacentHTML('beforeend', '<x-a id=p1 is=x-zz></x-a>'); return document.getElementById('p1').attachInternals() ? 'ok' : 'null'; });
+step('is parsed div', () => { const d = document.createElement('div'); d.innerHTML = '<div is=x-nope></div>'; return d.firstChild.attachInternals() ? 'ok' : 'null'; });
+step('is set later', () => { const d = document.createElement('div'); d.setAttribute('is', 'x-nope'); return d.attachInternals() ? 'ok' : 'null'; });
+step('is p', () => { const d = document.createElement('p', { is: 'x-nope' }); return d.getAttribute('is') + ' ' + d.attributes.length + ' ' + document.createElement('x-a', { is: 'x-q' }).outerHTML; });
+step('plain', () => { const e = document.createElement('x-a'); return e.attachInternals() ? 'ok' : 'null'; });
+step('undefined el', () => { const e = document.createElement('x-undef'); return e.attachInternals() ? 'ok' : 'null'; });
+step('pre shadow', () => { const i = pre.attachInternals(); return [i.shadowRoot, pre.shadowRoot !== null].join(' '); });
+step('dsd shadow', () => { const i = dsd.attachInternals(); return [i.shadowRoot === dsd.shadowRoot, i.shadowRoot?.mode].join(' '); });
+step('ctor shadow', () => { const e = document.createElement('x-ctor'); return [e.i.shadowRoot?.mode, e.shadowRoot].join(' '); });
+step('later shadow', () => { const e = document.createElement('x-a'); const i = e.attachInternals(); e.attachShadow({ mode: 'open' }); return String(i.shadowRoot === e.shadowRoot); });
+step('upgrade shadow', () => {
+	const e = document.createElement('x-up'); e.attachShadow({ mode: 'open' });
+	customElements.define('x-up', class extends HTMLElement {});
+	customElements.upgrade(e);
+	return String(e.attachInternals().shadowRoot);
+});
+window.result = out.join('\n');
+</script>

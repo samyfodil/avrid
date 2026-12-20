@@ -56,6 +56,9 @@ const (
 	// name, either "*" for any, given as the namespace, a NUL and the local
 	// name: getElementsByTagNameNS.
 	ByTagNameNS
+	// Labels is the label elements of a labelable element's document or
+	// shadow tree whose control it is, a NodeList.
+	Labels
 )
 
 // A Collection is the nodes a live DOM collection or NodeList holds, as
@@ -126,6 +129,21 @@ func (c *Collection) update() {
 	case Cells:
 		children(root, func(r dom.Ref) bool { return d.IsHTML(r, dom.TagTd) || d.IsHTML(r, dom.TagTh) })
 	case None:
+	case Labels:
+		top := root
+		for p := d.Parent(top); p != 0; p = d.Parent(p) {
+			top = p
+		}
+		if top != d.Root && d.ShadowHost(top) == 0 {
+			// Blink looks in the element's tree scope, the document for
+			// one in no document, so finds none.
+			break
+		}
+		for k := top; k != 0; k = nextIn(d, top, k) {
+			if d.IsHTML(k, dom.TagLabel) && labelControl(d, top, k) == root {
+				add(k)
+			}
+		}
 	default:
 		match := c.matcher()
 		for k := d.FirstChild(root); k != 0; k = nextIn(d, root, k) {
@@ -206,6 +224,43 @@ func (c *Collection) matcher() func(dom.Ref) bool {
 		return func(r dom.Ref) bool { return d.IsHTML(r, dom.TagOption) }
 	}
 	return func(dom.Ref) bool { return false }
+}
+
+// labelControl is the element label l of the tree under top labels: the
+// labelable one its for attribute names in its tree scope, a document or
+// a shadow root, else the first labelable one inside it, as Blink's
+// HTMLLabelElement::control finds it.
+func labelControl(d *dom.Document, top, l dom.Ref) dom.Ref {
+	if id, ok := d.Attr(l, "for"); ok {
+		if top != d.Root && d.ShadowHost(top) == 0 {
+			return 0
+		}
+		for k := d.FirstChild(top); k != 0; k = nextIn(d, top, k) {
+			if v, ok := d.Attr(k, "id"); ok && d.IsElement(k) && string(v) == string(id) {
+				if labelable(d, k) {
+					return k
+				}
+				return 0
+			}
+		}
+		return 0
+	}
+	for k := d.FirstChild(l); k != 0; k = nextIn(d, l, k) {
+		if d.IsElement(k) && labelable(d, k) {
+			return k
+		}
+	}
+	return 0
+}
+
+// labelable reports whether element r is one a label can label.
+func labelable(d *dom.Document, r dom.Ref) bool {
+	if d.IsHTML(r, dom.TagInput) {
+		v, _ := d.Attr(r, "type")
+		return !strings.EqualFold(string(v), "hidden")
+	}
+	return d.IsHTML(r, dom.TagButton) || d.IsHTML(r, dom.TagMeter) || d.IsHTML(r, dom.TagOutput) || d.IsHTML(r, dom.TagProgress) ||
+		d.IsHTML(r, dom.TagSelect) || d.IsHTML(r, dom.TagTextarea) || d.FormAssociated(r)
 }
 
 // hasToken reports whether whitespace-separated list v holds token w,

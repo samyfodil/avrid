@@ -726,16 +726,49 @@ func (m *Matcher) pseudo(s *Sel, e dom.Ref) bool {
 			return false
 		}
 		m.Positional = true
-		if s.Op != PseudoFocusWithin {
+		if s.Op == PseudoFocusVisible {
 			return e == m.Focus
 		}
-		for f := m.Focus; f != 0; f = d.Parent(f) {
+		// A shadow host holding the focus in its shadow tree is focused
+		// too, as Blink marks it; focus is within the elements of the flat
+		// tree above.
+		for f := m.Focus; f != 0; f = focusParent(d, f, s.Op == PseudoFocus) {
 			if f == e {
 				return true
 			}
 		}
 	}
 	return false
+}
+
+// focusParent is the element above f that focus on f focuses too, its
+// host, or with all, within; 0 for none.
+func focusParent(d *dom.Document, f dom.Ref, hosts bool) dom.Ref {
+	if d.Shadows() == 0 {
+		if hosts {
+			return 0
+		}
+		return d.Parent(f)
+	}
+	if !hosts {
+		if s := d.AssignedSlot(f); s != 0 {
+			return s
+		}
+	}
+	for {
+		p := d.Parent(f)
+		if p == 0 {
+			return 0
+		}
+		if h := d.ShadowHost(p); h != 0 {
+			return h
+		}
+		if hosts {
+			f = p
+			continue
+		}
+		return p
+	}
 }
 
 func nth(a, b, k int64) bool {
