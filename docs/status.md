@@ -255,9 +255,9 @@ I and U, undo and redo, copy, cut and paste, and drag and drop. A gap remains: a
   on its way.
 - The loader is synchronous until the first paint. Inserted module scripts and `import()` do not
   yet load fully in the background.
-- The HTTP cache keeps no partial (206) response. A frame's entry keeps nothing a form posted, so
-  going back to it in the frame loads its URL again without the post, where Chrome loads what
-  was posted from its cache.
+- The HTTP cache keeps no partial (206) response.
+- The page shown when a document fails to load is at the URL that failed, where Chrome's is at
+  `chrome-error://chromewebdata/`, and reloading it loads that URL again.
 - A frame that navigated to about:blank from another document makes no entries of the session
   history with `history.pushState` or fragments, which Chrome's do; one on its initial
   about:blank document replaces its entry, as Chrome's does.

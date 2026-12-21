@@ -228,11 +228,12 @@ func TestBrowser(t *testing.T) {
 		t.Errorf("title %q", win.title)
 	}
 
-	// A page that does not load says so, at its address.
+	// A page that does not load says so, at its address, titled with its
+	// host.
 	b.visit(URL("nowhere.test"))
 	step(b)
 	checkAt(t, b, "https://nowhere.test", true, false)
-	if win.title != "https://nowhere.test" {
+	if win.title != "nowhere.test" {
 		t.Errorf("title %q", win.title)
 	}
 

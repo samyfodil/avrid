@@ -551,6 +551,12 @@ func (r *Runtime) frameAt(path string) (*Runtime, *frameDoc) {
 func (r *Runtime) reloadFrame(fd *frameDoc, f frameEntry) {
 	if h, ok := r.leftAs(f); ok {
 		fd.travel = &f
-		r.loadFrame(fd, h.Entry.URL, nil, r.framePolicy(fd.el))
+		var post *posted
+		if t := r.opt.Tab; t != nil && h.Entry.Post != 0 {
+			if typ, body, ok := t.Posted(h.Entry.Post); ok {
+				post = &posted{typ: typ, body: body, id: h.Entry.Post}
+			}
+		}
+		r.loadFrame(fd, h.Entry.URL, post, r.framePolicy(fd.el))
 	}
 }

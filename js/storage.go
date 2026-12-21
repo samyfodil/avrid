@@ -59,7 +59,39 @@ type Tab struct {
 	// shownWithout is whether a PaymentRequest showed without the user's
 	// activation since the user last navigated.
 	shownWithout bool
+	// posts are what forms posted to load documents of the tab's session
+	// history, by their identifiers.
+	posts    map[uint64]tabPost
+	lastPost uint64
 	tabWindow
+}
+
+type tabPost struct {
+	typ  string
+	body []byte
+}
+
+// Post keeps what a form posts, body of type typ, to load a document of
+// the tab's session history, under an identifier of its own, as Chrome's
+// upload identifier, which it is: going back to the document, or reloading
+// it, sends it again.
+func (t *Tab) Post(typ string, body []byte) uint64 {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.posts == nil {
+		t.posts = map[uint64]tabPost{}
+	}
+	t.lastPost++
+	t.posts[t.lastPost] = tabPost{typ, body}
+	return t.lastPost
+}
+
+// Posted is what Post kept under id.
+func (t *Tab) Posted(id uint64) (typ string, body []byte, ok bool) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	p, ok := t.posts[id]
+	return p.typ, p.body, ok
 }
 
 // NewTab makes a Tab that keeps nothing yet, in a browsing context group

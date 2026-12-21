@@ -583,12 +583,7 @@ func (b *Tab) start(to navigation, from string) {
 	// What a form posts is kept for its entry, under an identifier of its
 	// own, as Chrome's upload identifier.
 	if to.post != nil && to.entry.Post == 0 {
-		if b.posts == nil {
-			b.posts = map[uint64]*posted{}
-		}
-		b.lastPost++
-		to.entry.Post = b.lastPost
-		b.posts[b.lastPost] = to.post
+		to.entry.Post = b.tab.Post(to.post.typ, to.post.body)
 	}
 	opt.History = js.History{Before: slices.Clone(b.back), After: after, Entry: to.entry, From: to.came, How: to.how, Steps: to.steps, StepAt: to.stepAt}
 	asked, aerr := url.Parse(u)
@@ -957,7 +952,7 @@ func scriptRequest(req *js.Request, from string) *Request {
 		from = req.Referrer
 	}
 	return &Request{URL: req.URL, Kind: kind, Dest: req.Dest, Mode: req.Mode, Referrer: from, ReferrerPolicy: req.ReferrerPolicy, Header: h, Method: req.Method, Body: req.Body,
-		Credentials: req.Credentials, Isolation: req.Isolation, Cache: req.Cache, User: req.User, script: true, initiator: req.Initiator}
+		Credentials: req.Credentials, Isolation: req.Isolation, Cache: req.Cache, User: req.User, script: true, initiator: req.Initiator, upload: req.Upload}
 }
 
 // forbiddenHeader reports whether the Fetch standard keeps scripts from

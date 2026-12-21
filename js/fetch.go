@@ -48,6 +48,9 @@ type Request struct {
 	// User is set for a navigation the user started, not the page, as
 	// automation's: it has no referrer.
 	User bool
+	// Upload identifies what a frame's navigation posts (Tab.Post), whose
+	// response the HTTP cache keeps under it, 0 for none.
+	Upload uint64
 }
 
 // Referrer is the referrer a request to `to` from the page at from

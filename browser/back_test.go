@@ -688,3 +688,126 @@ reload status=200 title=r7`
 		t.Errorf("got\n%s\nwant\n%s", got, want)
 	}
 }
+
+// TestFrameBackPostChrome is TestBackPostChrome for a frame: a form in it
+// posts, the frame goes on to another page and back, which loads what was
+// posted from the HTTP cache, but for no-store, which loads it again, and
+// the frame reloads, posting again, as in Chrome 143
+// (zz_loc/frame-postback.mjs). Chrome's error page is at
+// chrome-error://chromewebdata/, and reloads as itself; avrid's is at the
+// URL that failed, so the test stops at it.
+func TestFrameBackPostChrome(t *testing.T) {
+	var mu sync.Mutex
+	var out []string
+	note := func(s string) {
+		mu.Lock()
+		out = append(out, s)
+		mu.Unlock()
+	}
+	n := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		note(fmt.Sprintf("server %s %s %s cc=%s", r.Method, r.URL.RequestURI(), body, cmp.Or(r.Header.Get("Cache-Control"), "-")))
+		w.Header().Set("Content-Type", "text/html")
+		q := ""
+		if r.URL.RawQuery != "" {
+			q = "?" + r.URL.RawQuery
+		}
+		switch r.URL.Path {
+		case "/top":
+			fmt.Fprintf(w, `<link rel=icon href="data:,"><iframe name=f src="/form%s"></iframe>`, q)
+		case "/form":
+			fmt.Fprintf(w, `<form method=post action="/result%s"><input name=a value=1><button>go</button></form>`, q)
+		case "/result":
+			if q == "?nostore" {
+				w.Header().Set("Cache-Control", "no-store")
+			}
+			mu.Lock()
+			n++
+			fmt.Fprintf(w, `<title>r%d</title>result %d`, n, n)
+			mu.Unlock()
+		default:
+			w.Write([]byte(`<title>other</title>other`))
+		}
+	}))
+	ctx := context.Background()
+	first := newAutomatedOn(t, ContextOptions{Width: 800, Height: 600}, srv)
+	for i, v := range []string{"", "?nostore"} {
+		p := first
+		if i > 0 {
+			var err error
+			if p, err = first.c.NewPage(); err != nil {
+				t.Fatal(err)
+			}
+		}
+		note("== " + cmp.Or(v, "plain"))
+		if _, err := p.Goto(ctx, srv.URL+"/top"+v, GotoOptions{}); err != nil {
+			t.Fatal(err)
+		}
+		f := func() *Frame { return p.Frame(FrameOptions{Name: "f"}) }
+		title := func() string {
+			s, err := f().Title(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return s
+		}
+		length := func() string {
+			v, err := p.Evaluate(ctx, "history.length", nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return string(v)
+		}
+		if err := f().Locator("button").Click(ctx); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(500 * time.Millisecond)
+		note("frame " + title())
+		if _, err := f().Evaluate(ctx, "() => { location.href = '/other' }", nil); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(500 * time.Millisecond)
+		note("frame " + title() + " length=" + length())
+		if _, err := p.Evaluate(ctx, "() => history.back()", nil); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(800 * time.Millisecond)
+		u, err := f().URL(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if v != "" {
+			note("back frame " + title() + " length=" + length())
+			continue
+		}
+		note("back frame " + title() + " " + strings.TrimPrefix(strings.SplitN(u, "?", 2)[0], srv.URL) + " length=" + length())
+		f().Evaluate(ctx, "() => location.reload()", nil)
+		time.Sleep(800 * time.Millisecond)
+		note("reload frame " + title())
+	}
+	mu.Lock()
+	got := strings.Join(out, "\n")
+	mu.Unlock()
+	want := `== plain
+server GET /top  cc=-
+server GET /form  cc=-
+server POST /result a=1 cc=max-age=0
+frame r1
+server GET /other  cc=-
+frame other length=4
+back frame r1 /result length=4
+server POST /result a=1 cc=max-age=0
+reload frame r2
+== ?nostore
+server GET /top?nostore  cc=-
+server GET /form?nostore  cc=-
+server POST /result?nostore a=1 cc=max-age=0
+frame r3
+server GET /other  cc=-
+frame other length=4
+back frame 127.0.0.1 length=4`
+	if got != want {
+		t.Errorf("got\n%s\nwant\n%s", got, want)
+	}
+}

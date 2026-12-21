@@ -44,6 +44,8 @@ type navigable struct {
 type posted struct {
 	typ  string
 	body []byte
+	// id identifies it in the tab, 0 until it is kept there (Tab.Post).
+	id uint64
 }
 
 // followFrom navigates the navigable target chooses from element from to
@@ -182,10 +184,10 @@ func (r *Runtime) postFrom(from page.Node, u, target, typ string, body []byte) {
 			n.rt.posts = map[int]posted{}
 		}
 		n.rt.postID++
-		n.rt.posts[n.rt.postID] = posted{typ, body}
+		n.rt.posts[n.rt.postID] = posted{typ: typ, body: body}
 		n.rt.call(n.rt.goPost, n.rt.val(u), n.rt.val(n.rt.postID), n.rt.val(formEntries(typ, body)), n.rt.source(r, from))
 	default:
-		n.parent.navigateFrame(n.el, u, &posted{typ, body}, r.page.ReferrerPolicy())
+		n.parent.navigateFrame(n.el, u, &posted{typ: typ, body: body}, r.page.ReferrerPolicy())
 	}
 }
 

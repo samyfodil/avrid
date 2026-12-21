@@ -246,16 +246,11 @@ const gpuRetry, gpuRetryMax = 5 * time.Second, 5 * time.Minute
 // A Tab is a page in a window, with the pages visited before and after it,
 // as a browser's tab has them. It is not safe for concurrent use.
 type Tab struct {
-	// posts are what forms posted to load the documents of the session
-	// history's entries, by their Post, which going back to one or
-	// reloading it sends again.
-	posts    map[uint64]*posted
-	lastPost uint64
-	win      Window
-	opt      Options
-	rt       *js.Runtime
-	res      *resources
-	loading  *loading
+	win     Window
+	opt     Options
+	rt      *js.Runtime
+	res     *resources
+	loading *loading
 	// parsed is set while the page shown has only been parsed, its async,
 	// deferred and module scripts and load events left to run once it has
 	// been painted.
@@ -914,7 +909,7 @@ func (b *Tab) traverse(delta int) {
 	}
 	to.entry = all[i]
 	to.url = to.entry.URL
-	to.post = b.posts[to.entry.Post]
+	to.post = b.posted(to.entry.Post)
 	if !b.allowed(to.url, "") {
 		return
 	}
@@ -934,6 +929,15 @@ func (b *Tab) traverse(delta int) {
 	b.open(to, "")
 }
 
+// posted is what a form posted for the entry of upload identifier id, nil
+// for none.
+func (b *Tab) posted(id uint64) *posted {
+	if typ, body, ok := b.tab.Posted(id); ok && id != 0 {
+		return &posted{typ: typ, body: body}
+	}
+	return nil
+}
+
 // reload loads the page shown again, as the entry it is at, taking back
 // its other entries of the session history, as in Chrome.
 func (b *Tab) reload() { b.reloadFrom(true, "") }
@@ -949,7 +953,7 @@ func (b *Tab) reloadFrom(user bool, from string) {
 	if at, here := b.entries(); len(here) > 0 {
 		to.entry, to.came = here[at], here[at]
 		to.steps, to.stepAt = here, at
-		to.post = b.posts[to.entry.Post]
+		to.post = b.posted(to.entry.Post)
 	}
 	if from != "" {
 		// A page that reloads itself made the entry it reloads.

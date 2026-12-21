@@ -98,9 +98,13 @@ func (n *FrameNav) fail(err error) {
 
 // ErrorPage is the document shown, in a page or a frame, in place of the
 // one at u that could not be fetched, for err, as Chrome shows its error
-// page.
+// page, titled with u's host.
 func ErrorPage(u string, err error) []byte {
-	return []byte(`<!doctype html><title>` + stdhtml.EscapeString(u) + `</title>
+	title := u
+	if v, perr := url.Parse(u); perr == nil && v.Hostname() != "" {
+		title = v.Hostname()
+	}
+	return []byte(`<!doctype html><title>` + stdhtml.EscapeString(title) + `</title>
 <body style="font: 15px sans-serif; color: #3c4043; margin: 48px">
 <h2 style="font-weight: 500">This page cannot be loaded</h2><p>` + stdhtml.EscapeString(err.Error()) + `</p>`)
 }
@@ -133,8 +137,9 @@ type frameLoad struct {
 	header     http.Header
 	user       bool
 	// travel is the entry of the session history a traversal loads the
-	// document as.
+	// document as, and upload what was posted for it, 0 for nothing.
 	travel *frameEntry
+	upload uint64
 	// policy is the referrer policy the document was asked for by, hop
 	// its request's referrer after redirects (Response.Referrer), and
 	// docPolicy the referrer policy its own header gives it.
@@ -466,8 +471,18 @@ func (r *Runtime) loadFrameFor(fd *frameDoc, u string, post *posted, nav *FrameN
 	if travel != nil {
 		req.Cache = "force-cache"
 	}
+	var upload uint64
 	if post != nil {
 		req.Method, req.Body, req.Header = http.MethodPost, post.body, http.Header{"Content-Type": {post.typ}}
+		// What it posts is kept for its entry, which going back to loads
+		// from the cache alone; a post asks the server again.
+		if upload = post.id; upload == 0 && r.opt.Tab != nil {
+			upload = r.opt.Tab.Post(post.typ, post.body)
+		}
+		req.Upload = upload
+		if travel == nil {
+			req.Cache = "no-cache"
+		}
 	}
 	// The page's goroutine is woken as the document arrives.
 	wake := r.opt.Wake
@@ -498,7 +513,8 @@ func (r *Runtime) loadFrameFor(fd *frameDoc, u string, post *posted, nav *FrameN
 		}
 		docPolicy := page.HeaderReferrerPolicy(resp.Header.Values("Referrer-Policy"))
 		send(frameLoad{src: resp.Body, url: at, pre: prefetch(resp.Body, at, docPolicy, iso.frame(at, opaque), fetch), asked: u, timing: resp.Timing, refresh: resp.Header.Get("Refresh"),
-			at: respURL, status: cmp.Or(resp.Status, 200), statusText: resp.StatusText, header: resp.Header, user: nav != nil, travel: travel, policy: policy, hop: resp.Referrer, docPolicy: docPolicy})
+			at: respURL, status: cmp.Or(resp.Status, 200), statusText: resp.StatusText, header: resp.Header, user: nav != nil, travel: travel, policy: policy, hop: resp.Referrer, docPolicy: docPolicy,
+			upload: upload})
 	}, func(err error) { send(frameLoad{err: err}) })
 }
 
@@ -699,7 +715,16 @@ func (r *Runtime) arrivedFrames() {
 		var child *Runtime
 		opt.Navigate = func(to string, how Handling, policy string) {
 			if fd.rt == child && (child == nil || child.BeforeUnload()) {
-				r.loadFrame(fd, to, nil, policy)
+				// A reload of a document a form posted posts it again.
+				var post *posted
+				if t := r.opt.Tab; how == Reload && child != nil && t != nil {
+					if at, own := child.ownHistory(); at < len(own) && own[at].Post != 0 {
+						if typ, body, ok := t.Posted(own[at].Post); ok {
+							post = &posted{typ: typ, body: body, id: own[at].Post}
+						}
+					}
+				}
+				r.loadFrame(fd, to, post, policy)
 				if how != Push {
 					fd.how = Replace
 				}
@@ -707,7 +732,7 @@ func (r *Runtime) arrivedFrames() {
 		}
 		opt.Post = func(to, typ string, body []byte) {
 			if fd.rt == child && (child == nil || child.BeforeUnload()) {
-				r.loadFrame(fd, to, &posted{typ, body}, fd.rt.page.ReferrerPolicy())
+				r.loadFrame(fd, to, &posted{typ: typ, body: body}, fd.rt.page.ReferrerPolicy())
 			}
 		}
 		opt.URLChanged, opt.Traverse, opt.History, opt.Loaded, opt.parent = nil, nil, History{}, nil, r
@@ -715,6 +740,8 @@ func (r *Runtime) arrivedFrames() {
 		if l.travel != nil {
 			opt.History, _ = r.leftAs(*l.travel)
 			how = Traverse
+		} else {
+			opt.History.Entry.Post = l.upload
 		}
 		// The document takes its place in the session history before its
 		// scripts run.
