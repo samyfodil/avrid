@@ -13,6 +13,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/samyfodil/avrid/internal/mono"
 	"github.com/samyfodil/avrid/js"
 	"github.com/samyfodil/avrid/page"
 	"github.com/samyfodil/avrid/panics"
@@ -86,9 +87,22 @@ func (g *gate) fetch(r *Request) (body []byte, err error) {
 		return nil, err
 	}
 	defer g.begin()()
+	// A request that fails before it has a response still has a resource
+	// timing entry, of status 0, as in Chrome.
+	began := mono.Now()
+	defer func() {
+		if err != nil && r.Timing != nil && r.Timing.Start.IsZero() {
+			*r.Timing = page.Timing{Start: began, FetchStart: began, End: mono.Now()}
+		}
+	}()
 	defer panics.Catch(&err)
 	if r.got == nil {
 		r.got = new(Reply)
+	}
+	// Playwright aborts what it hides while routes are set, as its
+	// FrameManager.requestStarted does.
+	if r.hidden() && g.opt.routed != nil && g.opt.routed() {
+		return nil, &NetError{Code: "ERR_ABORTED"}
 	}
 	// A preflight goes before the routes see the request.
 	if err := g.preflight(r); err != nil {
@@ -299,7 +313,7 @@ func (g *gate) watching() bool { return g.opt.observe != nil && g.opt.watched() 
 
 // tell has those watching the page's requests told of e.
 func (g *gate) tell(e netEvent) {
-	if g.watching() {
+	if g.watching() && (e.req == nil || !e.req.hidden()) {
 		g.opt.observe(e)
 	}
 }
@@ -307,7 +321,7 @@ func (g *gate) tell(e netEvent) {
 // responded tells of the response rep, with body, that r got, and if
 // done, of r finishing.
 func (g *gate) responded(r *Request, rep Reply, body []byte, done bool) {
-	if !g.watching() {
+	if !g.watching() || r.hidden() {
 		return
 	}
 	status := rep.Status

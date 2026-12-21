@@ -24,11 +24,17 @@ var update = flag.Bool("update", false, "rewrite the snapshot goldens")
 
 // newAutomated is a page of a new context of a new browser with options
 // opt, closed when the test ends, and a server of pages: each path of
-// pages answered with its HTML.
+// pages answered with its HTML, /favicon.ico with no content.
 func newAutomated(t *testing.T, opt ContextOptions, pages map[string]string) (*Page, *httptest.Server) {
 	t.Helper()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		s, ok := pages[r.URL.Path]
+		if !ok && r.URL.Path == "/favicon.ico" {
+			// The favicon Chrome asks for after load, which is none, that
+			// no test is about.
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
 		if !ok {
 			http.NotFound(w, r)
 			return

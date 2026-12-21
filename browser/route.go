@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/url"
@@ -48,6 +49,9 @@ func netError(err error) error {
 		return &NetError{"ERR_CONNECTION_REFUSED", err}
 	case errors.Is(err, errReset):
 		return &NetError{"ERR_CONNECTION_RESET", err}
+	case errors.Is(err, io.EOF):
+		// The server closed the connection without a response.
+		return &NetError{"ERR_EMPTY_RESPONSE", err}
 	case errors.As(err, &to) && to.Timeout():
 		return &NetError{"ERR_TIMED_OUT", err}
 	}
@@ -552,7 +556,7 @@ func redirectTo(from string, status int, h http.Header) string {
 // document, stylesheet, image, font, script, texttrack, fetch, xhr,
 // eventsource or other.
 func (r *Request) ResourceType() string {
-	if r.revalidating {
+	if r.revalidating || r.initiator == "favicon" {
 		return "other"
 	}
 	switch r.Kind.Base() {
@@ -583,6 +587,13 @@ func (r *Request) ResourceType() string {
 // IsNavigation reports whether r is for the document of a frame, or the
 // page.
 func (r *Request) IsNavigation() bool { return r.Kind == page.KindDocument && r.initiator == "" }
+
+// hidden reports whether r is one Playwright keeps from its request
+// events, as its Request's _isFavicon has it: one for a favicon.ico, or a
+// redirect of one.
+func (r *Request) hidden() bool {
+	return strings.HasSuffix(r.URL, "/favicon.ico") || r.from != nil && r.from.hidden()
+}
 
 // RedirectedFrom is the request r is a redirect of, nil if none.
 func (r *Request) RedirectedFrom() *Request { return r.from }

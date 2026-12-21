@@ -25,6 +25,10 @@ func TestServiceWorkerOffline(t *testing.T) {
 			http.Error(w, "down", http.StatusServiceUnavailable)
 			return
 		}
+		if r.URL.Path == "/favicon.ico" {
+			http.NotFound(w, r)
+			return
+		}
 		mu.Lock()
 		seen = append(seen, r.URL.Path)
 		mu.Unlock()

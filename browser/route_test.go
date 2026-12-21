@@ -57,6 +57,11 @@ func TestRoutingChrome(t *testing.T) {
 		*to = append(*to, fmt.Sprintf(format, args...))
 	}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// The favicon, which route.mjs leaves out too.
+		if r.RequestURI == "/favicon.ico" {
+			http.NotFound(w, r)
+			return
+		}
 		body, _ := io.ReadAll(r.Body)
 		var hs []string
 		for _, k := range []string{"x-custom", "x-added", "x-fb", "x-ctx", "x-page", "authorization"} {
@@ -264,6 +269,10 @@ func TestRoutingChrome(t *testing.T) {
 		t.Error("credentials for another origin were sent")
 	}
 	px := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.RequestURI, "/favicon.ico") {
+			http.NotFound(w, r)
+			return
+		}
 		logf(&seen, "proxy %s %s %s", r.Method, strings.Replace(r.RequestURI, base, "BASE", 1), r.Header.Get("Proxy-Authorization"))
 		w.Header().Set("Content-Type", "text/html")
 		io.WriteString(w, "<p>proxied answer</p>")
@@ -290,6 +299,10 @@ func TestRoutingChrome(t *testing.T) {
 	authed := "Basic " + base64.StdEncoding.EncodeToString([]byte("pu:pp"))
 	px2 := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		a := r.Header.Get("Proxy-Authorization")
+		if strings.HasSuffix(r.RequestURI, "/favicon.ico") {
+			http.NotFound(w, r)
+			return
+		}
 		logf(&seen, "proxy2 %s %s %s", r.Method, r.RequestURI, a)
 		if a != authed {
 			w.Header().Set("Proxy-Authenticate", `Basic realm="p"`)

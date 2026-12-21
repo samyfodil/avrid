@@ -439,6 +439,16 @@ func local(url string) bool {
 	return isBlobURL(url) || len(url) >= 5 && strings.EqualFold(url[:5], "data:")
 }
 
+// A FailedFetch is the error of a fetch that failed, with how far it got,
+// for its resource timing entry, of status 0, as Chrome gives one.
+type FailedFetch struct {
+	Err    error
+	Timing page.Timing
+}
+
+func (e *FailedFetch) Error() string { return e.Err.Error() }
+func (e *FailedFetch) Unwrap() error { return e.Err }
+
 // request is the request of a call of fetchHost or fetchAsync.
 func (r *Runtime) request(c wjs.FunctionCall) (*Request, error) {
 	req := &Request{Method: c.Argument(0).String(), URL: c.Argument(1).String(), Header: http.Header{}, Mode: "cors", Initiator: c.Argument(6).String()}
@@ -470,6 +480,9 @@ func (r *Runtime) request(c wjs.FunctionCall) (*Request, error) {
 // the page's.
 func (r *Runtime) response(req *Request, initiator string, resp *Response, err error) (wjs.Value, error) {
 	if err != nil {
+		if f := (*FailedFetch)(nil); errors.As(err, &f) {
+			r.timed(page.Timed{URL: req.URL, Initiator: page.Initiator{Type: initiator}, Timing: f.Timing})
+		}
 		LogBlocked(r.opt.Console, err)
 		return r.val(err.Error()), nil
 	}

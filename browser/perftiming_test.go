@@ -3,12 +3,21 @@ package browser
 import (
 	"bytes"
 	"compress/gzip"
+	"context"
+	"encoding/json"
+	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
+	"regexp"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 )
 
 // perfServer serves testdata/perftiming.html and the resources it
@@ -91,4 +100,79 @@ func TestPerformanceTiming(t *testing.T) {
 	defer srv.Close()
 	got := pageResult(t, srv.URL+"/", result)
 	compareLines(t, "perftiming", got)
+}
+
+// TestFailedTimingChrome checks that requests that fail, by a route's
+// abort or the network's failure, each have a resource timing entry of
+// status 0, as in Chrome 143 (zz_loc/failed-timing.mjs).
+func TestFailedTimingChrome(t *testing.T) {
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dp := l.Addr().(*net.TCPAddr).Port
+	l.Close()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasPrefix(r.URL.Path, "/reset"):
+			c, _, err := w.(http.Hijacker).Hijack()
+			if err == nil {
+				c.Close()
+			}
+		case r.URL.Path != "/page":
+			w.WriteHeader(http.StatusNotFound)
+		default:
+			w.Header().Set("Content-Type", "text/html")
+			fmt.Fprintf(w, `<link rel=stylesheet href="/c.css"><img src="/a.png"><img src="http://127.0.0.1:%d/refused.png"><img src="/reset.png">`+
+				`<script>for (const u of ['/b', 'http://127.0.0.1:%d/f', '/reset?f']) fetch(u).catch(e => 0)</script>`, dp, dp)
+		}
+	}))
+	p := newAutomatedOn(t, ContextOptions{}, srv)
+	ctx := context.Background()
+	if err := p.Route(ctx, URLRegexp(regexp.MustCompile(`/(a\.png|b|c\.css)$`)), func(r *Route) { r.Abort("") }); err != nil {
+		t.Fatal(err)
+	}
+	var mu sync.Mutex
+	var out []string
+	p.OnRequestFailed(func(q *Request, err error) {
+		u, _ := url.Parse(q.URL)
+		mu.Lock()
+		out = append(out, "failed "+u.RequestURI()+" "+err.Error())
+		mu.Unlock()
+	})
+	if _, err := p.Goto(ctx, srv.URL+"/page", GotoOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(800 * time.Millisecond)
+	v, err := p.Evaluate(ctx, `performance.getEntriesByType('resource').map(e => new URL(e.name).pathname + new URL(e.name).search + ':' + e.initiatorType + ':' + e.responseStatus + ':' + e.transferSize + ':' + (e.duration >= 0))`, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var entries []string
+	if err := json.Unmarshal(v, &entries); err != nil {
+		t.Fatal(err)
+	}
+	mu.Lock()
+	slices.Sort(out)
+	slices.Sort(entries)
+	got := strings.Join(append(out, entries...), "\n")
+	mu.Unlock()
+	want := `failed /a.png net::ERR_FAILED
+failed /b net::ERR_FAILED
+failed /c.css net::ERR_FAILED
+failed /f net::ERR_CONNECTION_REFUSED
+failed /refused.png net::ERR_CONNECTION_REFUSED
+failed /reset.png net::ERR_EMPTY_RESPONSE
+failed /reset?f net::ERR_EMPTY_RESPONSE
+/a.png:img:0:0:true
+/b:fetch:0:0:true
+/c.css:link:0:0:true
+/f:fetch:0:0:true
+/favicon.ico:other:0:0:true
+/refused.png:img:0:0:true
+/reset.png:img:0:0:true
+/reset?f:fetch:0:0:true`
+	if got != want {
+		t.Errorf("got\n%s\nwant\n%s", got, want)
+	}
 }

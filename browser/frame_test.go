@@ -303,6 +303,10 @@ func TestFrameReferrerChrome(t *testing.T) {
 				w.Write(bytes.ReplaceAll(top, []byte("http://u.test"), []byte(other)))
 				return
 			}
+			if r.URL.Path == "/favicon.ico" {
+				http.NotFound(w, r)
+				return
+			}
 			mu.Lock()
 			sent = append(sent, "Referer "+name+r.URL.Path+" "+r.Referer())
 			mu.Unlock()

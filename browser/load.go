@@ -838,6 +838,7 @@ func (b *Tab) commit(l *loading, d loaded) {
 		b.rt.Close()
 	}
 	b.rt, b.res, b.url, b.scroll, b.shown, b.title, b.parsed = d.rt, l.res, l.url, 0, false, "", true
+	b.errorPage = l.failed != nil
 	b.tab.Show(b.rt)
 	b.setFullscreen(false)
 	b.rt.Page().SetViewport(b.w, b.viewHeight())
@@ -890,6 +891,9 @@ func (b *Tab) scriptFetch(req *js.Request, from string) (*js.Response, error) {
 	r.Reply, r.Timing = &rep, new(page.Timing)
 	body, err := b.gate.fetch(r)
 	if err != nil {
+		if !r.Timing.Start.IsZero() && !req.Document {
+			err = &js.FailedFetch{Err: err, Timing: *r.Timing}
+		}
 		return nil, err
 	}
 	if req.Document && isDownload(rep.Header, body) {

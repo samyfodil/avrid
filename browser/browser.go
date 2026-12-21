@@ -179,6 +179,9 @@ type Options struct {
 	// preflights are the answers to CORS preflights the tab shares with
 	// the other pages of its context; nil gives it its own.
 	preflights *preflights
+	// missingIcons are the favicons the tab shares with the other pages of
+	// its browser that there are none of; nil gives it its own.
+	missingIcons *missingIcons
 	// blankEntry is set for a page whose about:blank is an entry of its
 	// session history, as Playwright has Chrome open a page; otherwise
 	// the first page takes the blank one's place.
@@ -304,6 +307,10 @@ type Tab struct {
 	aheadAt time.Time
 
 	url string
+	// icons is the state of the page's favicon, and errorPage set while
+	// the page shown says why one failed to load, which has none.
+	icons     favicons
+	errorPage bool
 	// back and forward are the entries of the session history of the
 	// pages before the one shown and after it, nearest last.
 	back, forward []js.Entry
@@ -628,6 +635,7 @@ func (b *Tab) loop() error {
 		b.rt.Pass(done.Sub(now))
 		last = done
 		b.checkWaits()
+		b.checkIcons()
 	}
 }
 

@@ -54,6 +54,13 @@ func (r *Runtime) takeTimed() {
 	}
 }
 
+// Timed adds the entry of resource t, which the browser fetched for the
+// document, to its performance timeline.
+func (r *Runtime) Timed(t page.Timed) {
+	defer r.guard()
+	r.timed(t)
+}
+
 // timed adds resource t's entry to the page's performance timeline.
 func (r *Runtime) timed(t page.Timed) {
 	if t.Start.IsZero() {

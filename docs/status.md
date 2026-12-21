@@ -268,8 +268,10 @@ I and U, undo and redo, copy, cut and paste, and drag and drop. A gap remains: a
   for its opener.
 - An iframe that moves loads its document again only once the page is next laid out, where
   Chrome starts as the iframe is inserted.
-- avrid fetches no favicon, so resource timing has no entry for it, and long animation frame
-  entries have no `resolve-promise` script entries.
+- Long animation frame entries have no `resolve-promise` script entries.
+- The favicons the server has none of are remembered by each process, so contexts that each run
+  in a process of their own ask for them again, where Chrome asks once for the whole browser. An
+  SVG favicon counts as drawn if its body has an `<svg` tag, without being parsed.
 - The resources a page asks for once it is shown are fetched each on a goroutine of its own, so
   the resource timing entries of those that end together come in no set order, where Chrome's
   follow the order the document asked for them in. Their `request` events follow that order,

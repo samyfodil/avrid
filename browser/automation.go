@@ -25,7 +25,7 @@ import (
 // pages that share cookies and storage, and no others. The browser's
 // methods, and its contexts' and pages', are safe for concurrent use.
 func Launch(opt LaunchOptions) (*Browser, error) {
-	return &Browser{opt: opt, contexts: map[*Context]bool{}}, nil
+	return &Browser{opt: opt, contexts: map[*Context]bool{}, icons: &missingIcons{}}, nil
 }
 
 // LaunchOptions configure a browser Launch starts.
@@ -47,6 +47,8 @@ type Browser struct {
 	mu       sync.Mutex
 	contexts map[*Context]bool
 	closed   bool
+	// icons are the favicons its pages found none of.
+	icons *missingIcons
 }
 
 // ErrClosed is the error of a call on a browser, context or page closed.
@@ -272,7 +274,7 @@ func (c *Context) tabOptions(p *Page) Options {
 		ScriptTimeout: o.ScriptTimeout, Files: o.Files, CJKFonts: o.CJKFonts, EmojiFont: o.EmojiFont, Navigation: o.Navigation,
 		Console: p.consoled, Error: p.failed, Dialog: p.asked, InitScripts: slices.Clone(c.inits),
 		HTTPCredentials: o.HTTPCredentials, Proxy: o.Proxy, intercept: p.intercept, routed: p.routed, socketsRouted: p.socketsRouted, socketRoute: p.socketRoute, observe: p.observe, watched: p.watched, chooser: p.fileChooser, download: p.downloaded, clock: c.startClock,
-		httpCache: c.cache, preflights: c.preflights, Clipboard: c.clip, Permissions: o.Permissions, blankEntry: true}
+		httpCache: c.cache, preflights: c.preflights, missingIcons: c.b.icons, Clipboard: c.clip, Permissions: o.Permissions, blankEntry: true}
 }
 
 // AddInitScript adds src to the scripts run first in each document each
