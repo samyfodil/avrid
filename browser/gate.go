@@ -97,6 +97,9 @@ func (g *gate) fetch(r *Request) (body []byte, err error) {
 	}
 	a := g.intercept(r)
 	g.tell(netEvent{kind: netRequest, req: r})
+	if r.turn != nil {
+		r.turn()
+	}
 	body, err = g.answer(r, a)
 	if err == nil || r.got.Status != 0 {
 		if cerr := g.corsResponse(r, *r.got); cerr != nil {

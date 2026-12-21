@@ -22,7 +22,7 @@ func TestPreload(t *testing.T) {
 		}
 		return nil, nil
 	}
-	r := newResources(func(u string, kind page.Kind, a asker) ([]byte, page.Timing, error) {
+	r := newResources(func(u string, kind page.Kind, a asker, _ func()) ([]byte, page.Timing, error) {
 		b, err := fetch(u, kind, a)
 		return b, page.Timing{}, err
 	}, nil)

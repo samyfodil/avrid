@@ -29,7 +29,9 @@ const maxFetches = 8
 // Each is fetched for the document that asks for it, the page's own or
 // a frame's.
 type resources struct {
-	fetch func(string, page.Kind, asker) ([]byte, page.Timing, error)
+	// fetch fetches what an asker asks for, calling turn, if not nil,
+	// once its request is told of.
+	fetch func(u string, kind page.Kind, a asker, turn func()) ([]byte, page.Timing, error)
 	// console takes what Chrome logs of the loads CORS blocks, as the
 	// documents take them.
 	console func(level, msg string)
@@ -51,6 +53,12 @@ type resources struct {
 	arrived chan struct{}
 	// came is signalled as each fetch in the background ends.
 	came sync.Cond
+	// asked counts the fetches in the background, and next is the one
+	// whose request is told of next, signalling turn as it changes:
+	// their requests are told of in the order they were asked for, as
+	// Chrome's are.
+	asked, next uint64
+	turn        sync.Cond
 	// timed is how each resource the documents were given was fetched,
 	// until their pages ask.
 	timed map[resKey]page.Timing
@@ -108,12 +116,12 @@ type fetched struct {
 	err error
 }
 
-func newResources(fetch func(string, page.Kind, asker) ([]byte, page.Timing, error), console func(level, msg string)) *resources {
+func newResources(fetch func(string, page.Kind, asker, func()) ([]byte, page.Timing, error), console func(level, msg string)) *resources {
 	r := &resources{console: console, slots: make(chan struct{}, maxFetches), pending: map[resKey]bool{},
 		done: map[resKey]fetched{}, given: map[resKey]bool{}, had: map[resKey]bool{}, arrived: make(chan struct{}, 1), timed: map[resKey]page.Timing{}}
-	r.came.L = &r.mu
-	r.fetch = func(u string, kind page.Kind, a asker) ([]byte, page.Timing, error) {
-		b, t, err := fetch(u, kind, a)
+	r.came.L, r.turn.L = &r.mu, &r.mu
+	r.fetch = func(u string, kind page.Kind, a asker, turn func()) ([]byte, page.Timing, error) {
+		b, t, err := fetch(u, kind, a, turn)
 		switch {
 		case err != nil:
 		case kind.Base() == page.KindStyle:
@@ -189,7 +197,7 @@ func (r *resources) load(a asker, u string, kind page.Kind) ([]byte, error) {
 			return r.give(k, f)
 		}
 		r.mu.Unlock()
-		b, t, err := r.fetch(u, kind, a)
+		b, t, err := r.fetch(u, kind, a, nil)
 		r.mu.Lock()
 		return r.give(k, fetched{b, t, err})
 	}
@@ -217,13 +225,29 @@ func keyOf(a asker, u string, kind page.Kind) resKey {
 	return resKey{a, u, kind.Mode()}
 }
 
-// background fetches k, of kind, for a.
-func (r *resources) background(k resKey, a asker, kind page.Kind) {
+// background fetches k, of kind, for a, the nth fetch in the
+// background, once the request of the one before is told of.
+func (r *resources) background(k resKey, a asker, kind page.Kind, n uint64) {
+	r.mu.Lock()
+	for r.next != n {
+		r.turn.Wait()
+	}
+	r.mu.Unlock()
+	var once sync.Once
+	turn := func() {
+		once.Do(func() {
+			r.mu.Lock()
+			r.next++
+			r.turn.Broadcast()
+			r.mu.Unlock()
+		})
+	}
+	defer turn()
 	r.slots <- struct{}{}
 	var b []byte
 	var t page.Timing
 	err := panics.Try(func() (err error) {
-		b, t, err = r.fetch(k.u, kind, a)
+		b, t, err = r.fetch(k.u, kind, a, turn)
 		return err
 	})
 	<-r.slots
@@ -253,9 +277,12 @@ func (r *resources) prefetch(a asker, u string, kind page.Kind) {
 	r.inBackground(k, a, kind)
 }
 
-// inBackground fetches k, of kind, for a, on a goroutine of its own.
+// inBackground fetches k, of kind, for a, on a goroutine of its own; r.mu
+// is held.
 func (r *resources) inBackground(k resKey, a asker, kind page.Kind) {
-	panics.Go(func() { r.background(k, a, kind) }, func(err error) {
+	n := r.asked
+	r.asked++
+	panics.Go(func() { r.background(k, a, kind, n) }, func(err error) {
 		r.mu.Lock()
 		delete(r.pending, k)
 		r.done[k] = fetched{err: err}
@@ -369,9 +396,13 @@ func (b *Tab) start(to navigation, from string) {
 	// res are the page's resources, which keep the response of what a
 	// preload fetches as fetch for the fetch that takes it.
 	var res *resources
-	sub := func(s string, kind page.Kind, a asker) ([]byte, page.Timing, error) {
-		r := &Request{URL: s, Kind: kind &^ page.KindPolicy, Referrer: u, ReferrerPolicy: kind.Policy(), Timing: new(page.Timing)}
+	sub := func(s string, kind page.Kind, a asker, turn func()) ([]byte, page.Timing, error) {
+		r := &Request{URL: s, Kind: kind &^ page.KindPolicy, Referrer: u, ReferrerPolicy: kind.Policy(), Timing: new(page.Timing), turn: turn}
 		if swc != nil && a.url == "" && r.Kind != page.KindDocument {
+			// A worker answers as long as it takes.
+			if turn != nil {
+				turn()
+			}
 			sw := &js.Request{Method: http.MethodGet, URL: s, Dest: dest(r), Mode: mode(r), Credentials: "include", Referrer: cmp.Or(a.ref, u), ReferrerPolicy: r.ReferrerPolicy}
 			if sw.Dest == "empty" {
 				sw.Dest = ""

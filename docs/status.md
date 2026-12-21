@@ -269,8 +269,9 @@ I and U, undo and redo, copy, cut and paste, and drag and drop. A gap remains: a
 - avrid fetches no favicon, so resource timing has no entry for it, and long animation frame
   entries have no `resolve-promise` script entries.
 - The resources a page asks for once it is shown are fetched each on a goroutine of its own, so
-  their `request` events, and the resource timing entries of those that end together, come in
-  no set order, where Chrome's follow the order the document asked for them in.
+  the resource timing entries of those that end together come in no set order, where Chrome's
+  follow the order the document asked for them in. Their `request` events follow that order,
+  but for those a route or a service worker takes, which go as they come.
 
 ### Rendering
 

@@ -96,6 +96,10 @@ type Request struct {
 	// download is set for a download, which the browser fetches, out of
 	// the console of the page.
 	download bool
+	// turn, if set, is called once the request is told of, or before a
+	// route's handler takes it, letting the next of its page's resources
+	// fetched in the background go.
+	turn func()
 }
 
 // siteFrom is what the Sec-Fetch-Site of r is reckoned from.

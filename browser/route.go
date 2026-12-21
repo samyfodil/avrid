@@ -434,6 +434,10 @@ func (p *Page) intercept(r *Request, g *gate) *routeAnswer {
 	if len(rts) == 0 {
 		return nil
 	}
+	// A handler takes as long as it takes.
+	if r.turn != nil {
+		r.turn()
+	}
 	var over ContinueOptions
 	req := r
 	for _, rt := range rts {

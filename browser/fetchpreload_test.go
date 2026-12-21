@@ -105,16 +105,10 @@ const xhrPreloadPage = `<!doctype html><link rel=icon href="data:,"><link rel=pr
 <script>const xhr = (u, sync, cred) => new Promise(res => { const x = new XMLHttpRequest(); x.open('GET', u, !sync); x.withCredentials = !!cred; x.onloadend = () => res(x); x.send(); if (sync) res(x); });
 onload = async () => { for (const [u, sync, cred] of [['/d1', false], ['/d2', false], ['/d3', true, true], ['/d3', false, true], ['/d1', false]]) { const x = await xhr(u, sync, cred); console.log(u, sync ? 'sync' : 'async', x.status, x.getResponseHeader('x-n'), x.responseText); } console.log('entries', performance.getEntriesByType('resource').map(e => e.name.replace(location.origin, '') + ':' + e.initiatorType).join(' ')); };</script>`
 
-// preloadOrder sorts the requests the preloads make, which avrid starts
-// in no set order, and their resource timing entries, where Chrome's
-// follow the document's.
+// preloadOrder sorts the resource timing entries of the preloads, which
+// end in no set order, where Chrome's follow the document's.
 func preloadOrder(s string) string {
 	lines := strings.Split(s, "\n")
-	i := 0
-	for i < len(lines) && strings.HasPrefix(lines[i], "request ") && strings.HasSuffix(lines[i], " other") {
-		i++
-	}
-	slices.Sort(lines[:i])
 	for j, l := range lines {
 		if e, ok := strings.CutPrefix(l, "console entries "); ok {
 			f := strings.Fields(e)

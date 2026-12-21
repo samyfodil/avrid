@@ -75,7 +75,7 @@ func TestTrackPreloadChrome(t *testing.T) {
 	time.Sleep(4500 * time.Millisecond)
 	mu.Lock()
 	defer mu.Unlock()
-	// The preloads start in no set order (docs/status.md).
+	// The preloads reach the server in no set order.
 	n := 0
 	for n < len(log) && strings.HasSuffix(log[n], " dest=track") {
 		n++
