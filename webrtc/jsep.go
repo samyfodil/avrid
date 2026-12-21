@@ -43,7 +43,40 @@ type Transceiver struct {
 	// addedByTrack is whether addTrack made it, so a remote offer may
 	// take it over.
 	addedByTrack bool
+	// EverSent is whether a description had it send, after which its
+	// m= section keeps its sender's msid, as has_ever_been_used_to_send
+	// has it.
+	EverSent bool
+	// sentStreams are the stream ids of the send stream its channel has,
+	// if it has one: a local description sets the sender's to them, as
+	// the channel never changes a stream it has.
+	sentStreams []string
+	hasSent     bool
 }
+
+// localStreams takes the send stream of t's m= section c of a local
+// description: a channel's first stays, its stream ids the sender's, as
+// SdpOfferAnswerHandler::ApplyLocalDescription has them from
+// BaseChannel::UpdateLocalStreams_w.
+func (t *Transceiver) localStreams(c *Content) {
+	if c.Rejected || len(c.Streams) == 0 {
+		t.sentStreams, t.hasSent = nil, false
+		return
+	}
+	if !t.hasSent {
+		t.sentStreams, t.hasSent = slices.Clone(c.Streams[0].StreamIDs), true
+	}
+	t.StreamIDs = slices.Clone(t.sentStreams)
+}
+
+// sends reports whether t's m= section carries its sender's msid: while
+// its direction sends, or once it has sent, until it is stopping.
+func (t *Transceiver) sends() bool {
+	return !t.Stopping && (t.Direction == SendRecv || t.Direction == SendOnly || t.EverSent)
+}
+
+// AddedByTrack marks t as addTrack's, which a remote offer may take over.
+func (t *Transceiver) AddedByTrack() { t.addedByTrack = true }
 
 // NewTransceiver is a transceiver of kind with a fresh sender.
 func NewTransceiver(kind, dir int) *Transceiver {
@@ -263,7 +296,7 @@ func (pc *PeerConnection) CreateOffer(iceRestart bool) *Session {
 			if sec.kind == Audio {
 				c.Extensions = slices.Clone(audioExt)
 			}
-			if sec.t != nil && !sec.stopped && (dir == SendRecv || dir == SendOnly) {
+			if sec.t != nil && !sec.stopped && sec.t.sends() {
 				c.Streams = []Stream{sec.t.stream(pc.Cname)}
 				if len(sec.t.Rids) > 0 {
 					c.Simulcast = "send " + strings.Join(ridIDs(sec.t.Rids), ";")
@@ -594,7 +627,7 @@ func (pc *PeerConnection) CreateAnswer() *Session {
 			c.Extensions = negotiateExtensions(oc.Extensions, extensionsFor(oc.Kind))
 			c.RtcpMux = oc.RtcpMux
 			c.RtcpRsize = oc.RtcpRsize
-			if t != nil && !t.Stopping && (t.Direction == SendRecv || t.Direction == SendOnly) {
+			if t != nil && t.sends() {
 				c.Streams = []Stream{t.stream(pc.Cname)}
 			}
 			usable := slices.ContainsFunc(c.Codecs, func(k Codec) bool {

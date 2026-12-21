@@ -188,8 +188,10 @@ func (pc *PeerConnection) SetLocal(typ string, s *Session) *Error {
 			}
 			t.Mid, t.HasMid, t.mline = c.Mid, true, i
 			pc.usedMids[c.Mid] = true
+			t.localStreams(c)
 			if typ != Offer {
 				t.Current = c.Direction
+				t.EverSent = t.EverSent || t.Current == SendRecv || t.Current == SendOnly
 				if c.Rejected {
 					t.Current = Inactive
 					t.Stopped = true
@@ -251,6 +253,9 @@ func (pc *PeerConnection) SetRemote(typ string, s *Session) ([]*Transceiver, *Er
 					continue
 				}
 				t = NewTransceiver(c.Kind, RecvOnly)
+				if len(c.Streams) > 0 && c.Streams[0].ID != "" {
+					t.RecvTrackID = c.Streams[0].ID
+				}
 				pc.Transceivers = append(pc.Transceivers, t)
 				made = append(made, t)
 				if pc.stable != nil && typ == Offer {
@@ -262,14 +267,23 @@ func (pc *PeerConnection) SetRemote(typ string, s *Session) ([]*Transceiver, *Er
 			}
 			t.Mid, t.HasMid, t.mline = c.Mid, true, i
 			pc.usedMids[c.Mid] = true
-			if len(c.Streams) > 0 {
+			sends := c.Direction == SendRecv || c.Direction == SendOnly
+			switch {
+			case !sends:
+				t.RemoteStreams = nil
+			case len(c.Streams) > 0 && s.Msid&(MsidMediaSection|MsidSsrc) != 0:
 				t.RemoteStreams = c.Streams[0].StreamIDs
-			} else {
+			case s.Msid&(MsidMediaSection|MsidSsrc) == 0:
+				// A description of no msid sends its tracks in one
+				// stream, kDefaultStreamId.
+				t.RemoteStreams = []string{"default"}
+			default:
 				t.RemoteStreams = nil
 			}
 			t.RemoteSends = !c.Rejected && (c.Direction == SendRecv || c.Direction == SendOnly)
 			if typ != Offer {
 				t.Current = reverseDirection(c.Direction)
+				t.EverSent = t.EverSent || t.Current == SendRecv || t.Current == SendOnly
 				if c.Rejected {
 					t.Current = Inactive
 					t.Stopped = true
@@ -374,8 +388,29 @@ func (pc *PeerConnection) NegotiationNeeded() bool {
 		if lc.Direction != want {
 			return true
 		}
+		if (t.Direction == SendRecv || t.Direction == SendOnly) && !sameStreams(lc, t.StreamIDs) {
+			return true
+		}
 	}
 	return false
+}
+
+// sameStreams reports whether m= section c has an msid of the streams of
+// ids.
+func sameStreams(c *Content, ids []string) bool {
+	if len(c.Streams) == 0 {
+		return false
+	}
+	have := c.Streams[0].StreamIDs
+	if len(have) != len(ids) {
+		return false
+	}
+	for _, id := range ids {
+		if !slices.Contains(have, id) {
+			return false
+		}
+	}
+	return true
 }
 
 // Close is close: the connection stops its transceivers and its agent.

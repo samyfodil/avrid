@@ -405,10 +405,13 @@ class RTCRtpSender {
 		const s = of(RTCRtpSender, this);
 		const pre = exec('replaceTrack', 'RTCRtpSender');
 		if (arguments.length < 1) return Promise.reject(new TypeError(`${pre}1 argument required, but only 0 present.`));
-		if (withTrack !== null) return Promise.reject(new TypeError(pre + "parameter 1 is not of type 'MediaStreamTrack'."));
+		if (withTrack !== null && !isTrack(withTrack)) return Promise.reject(new TypeError(pre + "parameter 1 is not of type 'MediaStreamTrack'."));
 		if (s.t.pc.closed) return Promise.reject(new DOMException(pre + closedMessage, 'InvalidStateError'));
-		s.track = null;
-		return Promise.resolve();
+		if (withTrack !== null && shared.trackKind(withTrack) !== s.t.kind) return Promise.reject(new TypeError(pre + 'Track kind does not match Sender kind'));
+		return new Promise(resolve => task(() => {
+			s.track = withTrack;
+			resolve();
+		}));
 	}
 	setParameters(parameters) {
 		const s = of(RTCRtpSender, this);
@@ -419,9 +422,13 @@ class RTCRtpSender {
 		s.transactionId = null;
 		return Promise.resolve();
 	}
-	setStreams() {
+	setStreams(...streams) {
 		const s = of(RTCRtpSender, this);
-		if (s.t.pc.closed) throw new DOMException(exec('setStreams', 'RTCRtpSender') + closedMessage, 'InvalidStateError');
+		const pre = exec('setStreams', 'RTCRtpSender');
+		const ids = streamIds(pre, streams, 1);
+		if (s.t.pc.closed) throw new DOMException(pre + closedMessage, 'InvalidStateError');
+		h.rtcSetStreams(s.t.pc.id, s.t.id, ids);
+		updateNegotiationNeeded(s.t.pc);
 	}
 }
 
@@ -516,10 +523,10 @@ function transceiver(s, x) {
 		g.MediaStreamTrack;
 		const t = { pc: s, id: x[0], kind: x.kind, rids: x.rids ?? [], extensions: [], fired: false };
 		const sender = Object.create(RTCRtpSender.prototype);
-		state(RTCRtpSender).set(sender, { t, track: null, dtmf: null, transform: null, transactionId: null });
+		state(RTCRtpSender).set(sender, { t, track: null, streams: [], dtmf: null, transform: null, transactionId: null });
 		const receiver = Object.create(RTCRtpReceiver.prototype);
 		const track = shared.remoteTrack(x.kind, x[7]);
-		state(RTCRtpReceiver).set(receiver, { t, track: track.track, trackState: track, playoutDelayHint: null, jitterBufferTarget: null, transform: null });
+		state(RTCRtpReceiver).set(receiver, { t, track: track.track, trackState: track, streams: [], playoutDelayHint: null, jitterBufferTarget: null, transform: null });
 		t.sender = sender;
 		t.receiver = receiver;
 		t.extensions = JSON.parse(h.rtcCaps(x.kind, false)).headerExtensions;
@@ -530,6 +537,8 @@ function transceiver(s, x) {
 	[, t.mid, t.direction, t.current, t.stopped, t.stopping] = x;
 	t.remoteStreams = x[8] ?? [];
 	t.remoteSends = x[10];
+	t.senderId = x[6];
+	t.everSent = x[11];
 	return o;
 }
 
@@ -862,7 +871,7 @@ class RTCPeerConnection extends g.EventTarget {
 		const id = h.rtcNew(cert ? of(RTCCertificate, cert).id : 0);
 		const s = {
 			id, self: this, config, closed: false, sig: 'stable', gathering: 'new', ice: 'new', conn: 'new', dtls: 'new',
-			lastOffer: '', lastAnswer: '', descs: {}, transceivers: new Map(), channels: [], ids: new Set(), handles: 0,
+			lastOffer: '', lastAnswer: '', descs: {}, transceivers: new Map(), observed: new Map(), channels: [], ids: new Set(), handles: 0,
 			chain: Promise.resolve(), busy: 0, nnId: 0, nnFlag: false, nnLater: false, transport: null, sctp: null, local: false,
 			remote: false, opened: 0, closedChannels: 0, localCandidates: [], pair: null,
 		};
@@ -912,36 +921,85 @@ class RTCPeerConnection extends g.EventTarget {
 			});
 		});
 	}
+	// addStream is the legacy addStream: addTrack of each of stream's
+	// tracks, in the stream, and of those it gains, as
+	// RTCPeerConnection::OnStreamAddTrack has them, while removeStream
+	// removes them.
 	addStream(stream) {
-		pcOf(this);
-		required(exec('addStream'), 1, arguments.length);
-		throw new TypeError(exec('addStream') + "parameter 1 is not of type 'MediaStream'.");
+		const s = pcOf(this);
+		const pre = exec('addStream');
+		required(pre, 1, arguments.length);
+		if (!shared.isStream(stream)) throw new TypeError(pre + "parameter 1 is not of type 'MediaStream'.");
+		if (s.closed) throw new DOMException(pre + closedMessage, 'InvalidStateError');
+		const { audio, video } = shared.streamTracks(stream);
+		for (const track of [...audio, ...video]) {
+			try {
+				this.addTrack(track, stream);
+			} catch {}
+		}
+		if (s.observed.has(stream)) return;
+		s.observed.set(stream, shared.watchStream(stream, {
+			added: track => this.addTrack(track, stream),
+			removed: track => {
+				const x = senderFor(s, track, stream);
+				if (x) this.removeTrack(x);
+			},
+		}));
 	}
 	addTrack(track, ...streams) {
 		const s = pcOf(this);
 		const pre = exec('addTrack');
 		required(pre, 1, arguments.length);
-		throw new TypeError(pre + "parameter 1 is not of type 'MediaStreamTrack'.");
+		if (!isTrack(track)) throw new TypeError(pre + "parameter 1 is not of type 'MediaStreamTrack'.");
+		const ids = streamIds(pre, streams, 2);
+		if (s.closed) throw new DOMException(pre + closedMessage, 'InvalidStateError');
+		const ts = refresh(s);
+		if (ts.some(t => of(RTCRtpSender, of(RTCRtpTransceiver, t).sender).track === track))
+			throw new DOMException(pre + 'A sender already exists for the track.', 'InvalidAccessError');
+		const kind = shared.trackKind(track);
+		// A transceiver of the kind that never sent and has no track takes
+		// it, as PeerConnection::FindFirstTransceiverForAddedTrack finds.
+		const reuse = ts.find(t => {
+			const x = of(RTCRtpTransceiver, t);
+			return x.kind === kind && !of(RTCRtpSender, x.sender).track && !x.everSent && !x.stopped && !x.stopping;
+		});
+		if (reuse) {
+			const x = of(RTCRtpTransceiver, reuse);
+			of(RTCRtpSender, x.sender).track = track;
+			of(RTCRtpSender, x.sender).streams = [...new Set(streams)];
+			h.rtcSetStreams(s.id, x.id, ids);
+			if (x.direction === 'recvonly' || x.direction === 'inactive') {
+				h.rtcSetDirection(s.id, x.id, x.direction === 'recvonly' ? 'sendrecv' : 'sendonly');
+				refresh(s);
+			}
+			updateNegotiationNeeded(s);
+			return x.sender;
+		}
+		const t = newTransceiver(s, kind, 'sendrecv', [], track, ids, true);
+		of(RTCRtpSender, of(RTCRtpTransceiver, t).sender).streams = [...new Set(streams)];
+		updateNegotiationNeeded(s);
+		return of(RTCRtpTransceiver, t).sender;
 	}
 	addTransceiver(trackOrKind, init = undefined) {
 		const s = pcOf(this);
 		const pre = exec('addTransceiver');
 		required(pre, 1, arguments.length);
-		if (typeof trackOrKind === 'object' && trackOrKind !== null) throw new TypeError(pre + "parameter 1 is not of type 'MediaStreamTrack'.");
-		const kind = str(trackOrKind);
+		const track = isTrack(trackOrKind) ? trackOrKind : null;
+		if (!track && typeof trackOrKind === 'object' && trackOrKind !== null) throw new TypeError(pre + "parameter 1 is not of type 'MediaStreamTrack'.");
+		const kind = track ? shared.trackKind(track) : str(trackOrKind);
 		const o = dict(pre, 'RTCRtpTransceiverInit', init, [
 			['direction', oneOf(transceiverDirections, 'RTCRtpTransceiverDirection'), 'sendrecv'],
 			['sendEncodings', sequence((v, at) => dict(at, 'RTCRtpEncodingParameters', v, [['rid', asStr]])), []],
-			['streams', sequence(x => x), []],
+			['streams', sequence((v, at) => {
+				if (!shared.isStream(v)) throw new TypeError(at + "Failed to convert value to 'MediaStream'.");
+				return v;
+			}), []],
 		]);
 		if (s.closed) throw new DOMException(pre + closedMessage, 'InvalidStateError');
 		if (!kinds.includes(kind)) throw new TypeError(pre + "The argument provided as parameter 1 is not a valid MediaStreamTrack kind ('audio' or 'video').");
 		if (o.direction === 'stopped') throw new TypeError(pre + "The provided value 'stopped' is not an allowed value for RTCRtpTransceiverDirection.");
 		const rids = o.sendEncodings.filter(e => e.rid !== undefined).map(e => e.rid);
-		const x = h.rtcAddTransceiver(s.id, kind, o.direction, rids);
-		x.kind = kind;
-		x.rids = rids;
-		const t = transceiver(s, x);
+		const t = newTransceiver(s, kind, o.direction, rids, track, [...new Set(o.streams.map(shared.streamId))], false);
 		updateNegotiationNeeded(s);
 		return t;
 	}
@@ -955,7 +1013,10 @@ class RTCPeerConnection extends g.EventTarget {
 		h.rtcClose(s.id);
 		active.delete(s);
 		refresh(s);
-		for (const t of s.transceivers.values()) of(RTCRtpReceiver, of(RTCRtpTransceiver, t).receiver).trackState.end();
+		for (const t of s.transceivers.values()) {
+			of(RTCRtpSender, of(RTCRtpTransceiver, t).sender).track = null;
+			of(RTCRtpReceiver, of(RTCRtpTransceiver, t).receiver).trackState.end();
+		}
 		// Chrome tells the transports at once, without the ICE one, and
 		// closes the channels after.
 		if (s.sctp) {
@@ -1069,9 +1130,21 @@ class RTCPeerConnection extends g.EventTarget {
 		});
 	}
 	getConfiguration() { return configurationCopy(pcOf(this).config); }
-	getLocalStreams() { return pcOf(this), []; }
+	getLocalStreams() {
+		const out = [];
+		for (const t of refresh(pcOf(this))) {
+			const x = of(RTCRtpTransceiver, t);
+			if (x.direction !== 'sendrecv' && x.direction !== 'sendonly') continue;
+			for (const o of of(RTCRtpSender, x.sender).streams) if (!out.includes(o)) out.push(o);
+		}
+		return out;
+	}
 	getReceivers() { return refresh(pcOf(this)).map(t => of(RTCRtpTransceiver, t).receiver); }
-	getRemoteStreams() { return pcOf(this), []; }
+	getRemoteStreams() {
+		const s = pcOf(this);
+		refresh(s);
+		return remoteStreams(s);
+	}
 	getSenders() { return refresh(pcOf(this)).map(t => of(RTCRtpTransceiver, t).sender); }
 	getStats(selector = undefined) {
 		const s = pcOf(this);
@@ -1079,9 +1152,22 @@ class RTCPeerConnection extends g.EventTarget {
 	}
 	getTransceivers() { return refresh(pcOf(this)); }
 	removeStream(stream) {
-		pcOf(this);
-		required(exec('removeStream'), 1, arguments.length);
-		throw new TypeError(exec('removeStream') + "parameter 1 is not of type 'MediaStream'.");
+		const s = pcOf(this);
+		const pre = exec('removeStream');
+		required(pre, 1, arguments.length);
+		if (!shared.isStream(stream)) throw new TypeError(pre + "parameter 1 is not of type 'MediaStream'.");
+		if (s.closed) throw new DOMException(pre + closedMessage, 'InvalidStateError');
+		const { audio, video } = shared.streamTracks(stream);
+		for (const track of [...audio, ...video]) {
+			const x = senderFor(s, track, stream);
+			if (x) {
+				try {
+					this.removeTrack(x);
+				} catch {}
+			}
+		}
+		s.observed.get(stream)?.();
+		s.observed.delete(stream);
 	}
 	removeTrack(sender) {
 		const s = pcOf(this);
@@ -1089,6 +1175,17 @@ class RTCPeerConnection extends g.EventTarget {
 		required(pre, 1, arguments.length);
 		if (!state(RTCRtpSender).has(sender)) throw new TypeError(pre + "parameter 1 is not of type 'RTCRtpSender'.");
 		if (s.closed) throw new DOMException(pre + closedMessage, 'InvalidStateError');
+		const x = of(RTCRtpSender, sender);
+		if (x.t.pc !== s) throw new DOMException(pre + 'The sender was not created by this peer connection.', 'InvalidAccessError');
+		if (!x.track) return;
+		x.track = null;
+		refresh(s);
+		const t = x.t;
+		if (t.direction === 'sendrecv' || t.direction === 'sendonly') {
+			h.rtcSetDirection(s.id, t.id, t.direction === 'sendrecv' ? 'recvonly' : 'inactive');
+			refresh(s);
+		}
+		updateNegotiationNeeded(s);
 	}
 	restartIce() {
 		const s = pcOf(this);
@@ -1338,7 +1435,11 @@ function afterSet(s, was, local, type) {
 	if (now !== was || was === 'have-local-offer' && now === 'have-remote-offer') signaling(s, now);
 	if (!local && type !== 'rollback') tracks(s, ts);
 	if (now === 'stable') assignIds(s);
+	// Negotiation needed before and after a description that ends in
+	// stable fires again, as SdpOfferAnswerHandler has it.
+	const wasNeeded = s.nnFlag;
 	if (now === 'stable') updateNegotiationNeeded(s);
+	if (now === 'stable' && wasNeeded && s.nnFlag) negotiationNeeded(s);
 	if (local && type !== 'rollback') gather(s);
 }
 
@@ -1574,18 +1675,89 @@ function signaling(s, st) {
 	fire(s.self, event('signalingstatechange'));
 }
 
-// tracks fires track for each transceiver the remote side now sends on
-// that it did not before.
+// tracks updates the remote streams of s's receivers and fires track for
+// each transceiver the remote side now sends on that it did not before,
+// or sends in a stream it did not, as RTCPeerConnection's
+// DidModifyTransceivers does: the streams lose and gain their tracks, the
+// legacy addstream and removestream fire, then track. A track is muted
+// as none of its media arrives, so none is muted here.
 function tracks(s, ts) {
+	const before = remoteStreams(s);
+	const remove = [], add = [], events = [];
 	for (const t of ts) {
 		const x = of(RTCRtpTransceiver, t);
+		const r = of(RTCRtpReceiver, x.receiver);
 		const recv = x.current === null ? x.remoteSends : x.current === 'sendrecv' || x.current === 'recvonly';
-		if (recv && !x.fired) {
-			x.fired = true;
-			const r = of(RTCRtpReceiver, x.receiver);
-			fire(s.self, new RTCTrackEvent('track', { receiver: x.receiver, track: r.track, streams: [], transceiver: t }));
-		} else if (!recv) x.fired = false;
+		// Set the associated remote streams.
+		const known = remoteStreams(s);
+		const streams = x.remoteStreams.map(id => known.find(o => shared.streamId(o) === id) ?? shared.remoteStream(id));
+		for (const o of r.streams) if (!streams.includes(o)) remove.push([o, r.track]);
+		const n = add.length;
+		for (const o of streams) if (!r.streams.includes(o)) add.push([o, r.track]);
+		r.streams = streams;
+		if ((recv && !x.fired || add.length !== n) && !x.stopped) events.push(t);
+		x.fired = recv;
 	}
+	for (const [o, track] of remove) shared.streamRemove(o, track);
+	for (const [o, track] of add) shared.streamAdd(o, track);
+	const after = remoteStreams(s);
+	for (const o of after) if (!before.includes(o)) fire(s.self, new g.MediaStreamEvent('addstream', { stream: o }));
+	for (const o of before) if (!after.includes(o)) fire(s.self, new g.MediaStreamEvent('removestream', { stream: o }));
+	for (const t of events) {
+		const r = of(RTCRtpReceiver, of(RTCRtpTransceiver, t).receiver);
+		fire(s.self, new RTCTrackEvent('track', { receiver: of(RTCRtpTransceiver, t).receiver, track: r.track, streams: r.streams, transceiver: t }));
+	}
+}
+
+// remoteStreams are the streams of the receivers of s's transceivers
+// whose direction receives, as getRemoteStreams has them.
+function remoteStreams(s) {
+	const out = [];
+	for (const t of s.transceivers.values()) {
+		const x = of(RTCRtpTransceiver, t);
+		if (x.direction !== 'sendrecv' && x.direction !== 'recvonly') continue;
+		for (const o of of(RTCRtpReceiver, x.receiver).streams) if (!out.includes(o)) out.push(o);
+	}
+	return out;
+}
+
+// senderFor is the sender of s sending track in stream, as
+// FindSenderForTrackAndStream finds it.
+function senderFor(s, track, stream) {
+	for (const t of refresh(s)) {
+		const sender = of(RTCRtpTransceiver, t).sender, x = of(RTCRtpSender, sender);
+		if (x.track === track && x.streams.includes(stream)) return sender;
+	}
+	return null;
+}
+
+const isTrack = v => (g.MediaStreamTrack, shared.trackKind(v) !== null);
+
+// streamIds are the ids of streams, given from argument at on, which
+// must be streams.
+function streamIds(pre, streams, at) {
+	g.MediaStream;
+	streams.forEach((o, i) => {
+		if (!shared.isStream(o)) throw new TypeError(`${pre}parameter ${at + i} is not of type 'MediaStream'.`);
+	});
+	return [...new Set(streams.map(shared.streamId))];
+}
+
+// newTransceiver adds a transceiver of kind to s, sending track in the
+// streams of ids: its sender's id is track's, unless a sender of s has
+// it, as RtpSenderBase does.
+function newTransceiver(s, kind, dir, rids, track, ids, byTrack) {
+	let id = '';
+	if (track) {
+		id = shared.trackId(track);
+		if (refresh(s).some(t => of(RTCRtpTransceiver, t).senderId === id)) id = '';
+	}
+	const x = h.rtcAddTransceiver(s.id, kind, dir, rids, id, ids, byTrack);
+	x.kind = kind;
+	x.rids = rids;
+	const t = transceiver(s, x);
+	of(RTCRtpSender, of(RTCRtpTransceiver, t).sender).track = track;
+	return t;
 }
 
 // updateNegotiationNeeded is UpdateNegotiationNeeded: it queues
@@ -1603,6 +1775,12 @@ function updateNegotiationNeeded(s) {
 	}
 	if (s.nnFlag) return;
 	s.nnFlag = true;
+	negotiationNeeded(s);
+}
+
+// negotiationNeeded queues negotiationneeded, which a newer one or a
+// change of state cancels, as GenerateNegotiationNeededEvent does.
+function negotiationNeeded(s) {
 	const id = ++s.nnId;
 	task(() => {
 		if (s.closed || s.nnId !== id || s.busy || s.sig !== 'stable' || !h.rtcNeeded(s.id)) return;

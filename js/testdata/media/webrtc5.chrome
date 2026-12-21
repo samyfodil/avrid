@@ -1,0 +1,59 @@
+added RTCRtpSender track=true trs=1 dir=sendrecv cur=null mid=null senders=1 recv=video live muted=true rid=id36 label=id:true
+again InvalidAccessError: Failed to execute 'addTrack' on 'RTCPeerConnection': A sender already exists for the track.
+again other stream InvalidAccessError: Failed to execute 'addTrack' on 'RTCPeerConnection': A sender already exists for the track.
+bad TypeError: Failed to execute 'addTrack' on 'RTCPeerConnection': parameter 1 is not of type 'MediaStreamTrack'.
+bad stream TypeError: Failed to execute 'addTrack' on 'RTCPeerConnection': parameter 2 is not of type 'MediaStream'.
+none TypeError: Failed to execute 'addTrack' on 'RTCPeerConnection': 1 argument required, but only 0 present.
+audio noStream trs=2 local=1
+pc1 negotiationneeded
+offer a=msid-semantic: WMS S | a=mid:0 | a=sendrecv | a=msid:S T | a=ssrc:N msid:S T | a=ssrc:N msid:S T | a=mid:1 | a=sendrecv | a=msid:- AT | a=ssrc:N msid:- AT
+pc2 signaling have-remote-offer
+pc2 addstream S n=1
+pc2 track video id=T label=id:true streams=S:1:true:true frozen=true state=live recvsame=true mid=0 settings={"deviceId":"ID","resizeMode":"none"} caps={"deviceId":"ID","facingMode":[],"resizeMode":["none","crop-and-scale"]}
+pc2 track audio id=AT label=id:true streams= frozen=true state=live recvsame=true mid=1 settings={"deviceId":"ID","sampleSize":16} caps={"autoGainControl":[false],"deviceId":"ID","echoCancellation":[false],"noiseSuppression":[false],"sampleSize":{"max":16,"min":16},"voiceIsolation":[false]}
+pc2 srd trs=recvonly/null/video,recvonly/null/audio remote=S
+answer a=msid-semantic: WMS | a=mid:0 | a=recvonly | a=mid:1 | a=recvonly
+pc2 signaling stable
+pc1 cur=sendonly,sendonly pc2 cur=recvonly,recvonly
+replace kind TypeError: Failed to execute 'replaceTrack' on 'RTCRtpSender': Track kind does not match Sender kind
+replace bad TypeError: Failed to execute 'replaceTrack' on 'RTCRtpSender': parameter 1 is not of type 'MediaStreamTrack'.
+replacing now=true
+replace ok true
+replace null ok null
+after replace
+setStreams bad TypeError: Failed to execute 'setStreams' on 'RTCRtpSender': parameter 2 is not of type 'MediaStream'.
+pc1 negotiationneeded
+setStreams offer a=msid-semantic: WMS S S2 | a=mid:0 | a=sendrecv | a=msid:S T | a=msid:S2 T | a=ssrc:N msid:S T | a=ssrc:N msid:S T | a=mid:1 | a=sendrecv | a=msid:- AT | a=ssrc:N msid:- AT
+pc2 signaling have-remote-offer
+pc2 addstream S2 n=1
+pc2 track video id=T label=id:true streams=S:1:true:true,S2:1:true:true frozen=true state=live recvsame=true mid=0 settings={"deviceId":"ID","resizeMode":"none"} caps={"deviceId":"ID","facingMode":[],"resizeMode":["none","crop-and-scale"]}
+pc2 signaling stable
+remote=S:1,S2:1
+pc1 negotiationneeded
+removed track=null dir=recvonly trs=2 senders=2
+remove again ok undefined
+remove other InvalidAccessError: Failed to execute 'removeTrack' on 'RTCPeerConnection': The sender was not created by this peer connection.
+removed offer a=msid-semantic: WMS S | a=mid:0 | a=recvonly | a=msid:S T | a=ssrc:N msid:S T | a=ssrc:N msid:S T | a=mid:1 | a=sendrecv | a=msid:- AT | a=ssrc:N msid:- AT
+pc2 signaling have-remote-offer
+pc2 stream S removetrack video n=0 active=false
+pc2 stream S2 removetrack video n=0 active=false
+pc2 removestream S
+pc2 removestream S2
+pc2 srd done
+pc2 signaling stable
+after remove pc2 trs=inactive/live,recvonly/live remote=
+later offer a=msid-semantic: WMS S | a=mid:0 | a=recvonly | a=msid:S T | a=ssrc:N msid:S T | a=ssrc:N msid:S T | a=mid:1 | a=sendrecv | a=msid:- AT | a=ssrc:N msid:- AT
+readd same=false trs=3 dir=recvonly
+reuse same=true dir=sendrecv trs=1
+addTransceiver track=true dir=sendrecv
+addTransceiver bad TypeError: Failed to execute 'addTransceiver' on 'RTCPeerConnection': Failed to read the 'streams' property from 'RTCRtpTransceiverInit': Failed to convert value to 'MediaStream'.
+addTransceiver again ok RTCRtpTransceiver
+addStream ok undefined trs=4 local=AS
+addStream again ok undefined trs=4
+removeStream ok undefined trs=sendrecv:true,sendrecv:true,sendrecv:true,recvonly:false local=0
+pc1 negotiationneeded
+pc3 offer a=msid-semantic: WMS | a=mid:0 | a=sendrecv | a=msid:- id36 | a=ssrc:N msid:- id36 | a=ssrc:N msid:- id36 | a=mid:1 | a=sendrecv | a=msid:S id36 | a=ssrc:N msid:S id36 | a=ssrc:N msid:S id36 | a=mid:2 | a=sendrecv | a=msid:- T | a=ssrc:N msid:- T | a=ssrc:N msid:- T | a=mid:3 | a=recvonly
+closed sender.track=null
+pc2 video ended
+pc2 audio ended
+pc2 closed recv states=ended,ended

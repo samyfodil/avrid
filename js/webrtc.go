@@ -90,7 +90,7 @@ func (r *Runtime) webRTCHost(set func(string, func(c wjs.FunctionCall) (wjs.Valu
 		if t.Kind == webrtc.Video {
 			kind = "video"
 		}
-		return []any{h.id(t), mid, dir, cur, t.Stopped, t.Stopping, t.TrackID, t.RecvTrackID, t.RemoteStreams, kind, t.RemoteSends}
+		return []any{h.id(t), mid, dir, cur, t.Stopped, t.Stopping, t.TrackID, t.RecvTrackID, t.RemoteStreams, kind, t.RemoteSends, t.EverSent}
 	}
 
 	// rtcCert(bits, lifetime ms) is a new certificate's id, its expiry and
@@ -260,8 +260,10 @@ func (r *Runtime) webRTCHost(set func(string, func(c wjs.FunctionCall) (wjs.Valu
 		delete(h.objs, integer(c, 0))
 		return none, nil
 	})
-	// rtcAddTransceiver(pc, kind, direction, rids, byTrack) is the new
-	// transceiver's state.
+	// rtcAddTransceiver(pc, kind, direction, rids, senderID, streamIDs,
+	// byTrack) is the new transceiver's state: its sender's id, if not
+	// "", and the ids of the streams it sends, and whether addTrack made
+	// it.
 	set("rtcAddTransceiver", func(c wjs.FunctionCall) (wjs.Value, error) {
 		pc := pcOf(c)
 		kind := webrtc.Audio
@@ -271,6 +273,13 @@ func (r *Runtime) webRTCHost(set func(string, func(c wjs.FunctionCall) (wjs.Valu
 		t := webrtc.NewTransceiver(kind, direction(str(c, 2)))
 		for _, rid := range r.strings(c.Argument(3)) {
 			t.Rids = append(t.Rids, rid+" send")
+		}
+		if id := c.Argument(4); !id.IsUndefined() && id.String() != "" {
+			t.TrackID = id.String()
+		}
+		t.StreamIDs = r.strings(c.Argument(5))
+		if c.Argument(6).ToBoolean() {
+			t.AddedByTrack()
 		}
 		pc.Transceivers = append(pc.Transceivers, t)
 		return r.val(transceiver(t)), nil
@@ -288,6 +297,14 @@ func (r *Runtime) webRTCHost(set func(string, func(c wjs.FunctionCall) (wjs.Valu
 		t, _ := h.objs[integer(c, 1)].(*webrtc.Transceiver)
 		return t
 	}
+	// rtcSetStreams(pc, transceiver, ids) has its sender send in the
+	// streams of ids.
+	set("rtcSetStreams", func(c wjs.FunctionCall) (wjs.Value, error) {
+		if t := tOf(c); t != nil {
+			t.StreamIDs = r.strings(c.Argument(2))
+		}
+		return none, nil
+	})
 	set("rtcSetDirection", func(c wjs.FunctionCall) (wjs.Value, error) {
 		if t := tOf(c); t != nil {
 			t.Direction = direction(str(c, 2))

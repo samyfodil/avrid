@@ -465,7 +465,7 @@ const hints = { audio: ['', 'speech', 'music'], video: ['', 'motion', 'detail', 
 		case 'webaudio':
 			return { channelCount: 2, deviceId: s.deviceId, latency: 0.01, sampleRate: s.sampleRate, sampleSize: 16 };
 		}
-		return t.kind === 'audio' ? { deviceId: t.comp.id, sampleSize: 16 } : { deviceId: t.comp.id };
+		return t.kind === 'audio' ? { deviceId: t.comp.id, sampleSize: 16 } : { deviceId: t.comp.id, resizeMode: 'none' };
 	});
 	op('getConstraints', t => structuredClone(t.constraints));
 	op('getCapabilities', t => {
@@ -479,6 +479,10 @@ const hints = { audio: ['', 'speech', 'music'], video: ['', 'motion', 'detail', 
 				height: { max: s.h, min: 1 }, resizeMode: ['none', 'crop-and-scale'], width: { max: s.w, min: 1 } };
 		case 'webaudio':
 			return { autoGainControl: [false], deviceId: s.deviceId, echoCancellation: [false], noiseSuppression: [false],
+				sampleSize: { max: 16, min: 16 }, voiceIsolation: [false] };
+		case 'remote':
+			if (t.kind === 'video') return { deviceId: t.comp.id, facingMode: [], resizeMode: ['none', 'crop-and-scale'] };
+			return { autoGainControl: [false], deviceId: t.comp.id, echoCancellation: [false], noiseSuppression: [false],
 				sampleSize: { max: 16, min: 16 }, voiceIsolation: [false] };
 		}
 		return {};
@@ -503,14 +507,50 @@ const hints = { audio: ['', 'speech', 'music'], video: ['', 'motion', 'detail', 
 	op('requestFrame', t => { canvasTrack(t).requested = true; }, C);
 }
 // remoteTrack is the track of a receiver of kind with id, whose end ends
-// it, firing nothing.
+// it as its source stops, firing ended.
 function remoteTrack(kind, id) {
 	const track = newTrack(kind, { type: 'remote' }, id);
 	const t = trackOf(track);
 	t.comp.id = id;
-	return { track, end() { ended(t); } };
+	return { track, end() { sourceEnded(t); } };
 }
 shared.remoteTrack = (kind, id) => remoteTrack(kind, id);
+// The tracks and streams of a peer connection: what kind a track is, its
+// id, whether a value is a stream, its id and tracks, and a remote one.
+shared.trackKind = v => tracks.get(v)?.kind ?? null;
+shared.trackId = v => trackOf(v).comp.id;
+shared.isStream = v => streamStates.has(v);
+shared.streamId = o => streamOf(o).id;
+shared.remoteStream = id => {
+	const o = newStream([]);
+	streamOf(o).id = id;
+	return o;
+};
+// streamAdd and streamRemove add track to stream o and take it away,
+// firing addtrack and removetrack at once, as
+// MediaStream::AddTrackAndFireEvents and RemoveTrackAndFireEvents do with
+// kImmediately.
+shared.streamAdd = (o, track) => {
+	const s = streamOf(o), t = trackOf(track);
+	if (s.audio.includes(track) || s.video.includes(track)) return;
+	(t.kind === 'audio' ? s.audio : s.video).push(track);
+	t.streams.add(o);
+	const active = !s.active && t.state !== 'ended';
+	if (active) s.active = true;
+	api.fireNative(o, new g.MediaStreamTrackEvent('addtrack', { track }));
+	if (active) api.fireNative(o, new Event('active'));
+};
+shared.streamRemove = (o, track) => {
+	const s = streamOf(o), t = trackOf(track), from = t.kind === 'audio' ? s.audio : s.video;
+	const i = from.indexOf(track);
+	if (i < 0) return;
+	from.splice(i, 1);
+	t.streams.delete(o);
+	const inactive = s.active && allEnded(s);
+	if (inactive) s.active = false;
+	api.fireNative(o, new g.MediaStreamTrackEvent('removetrack', { track }));
+	if (inactive) api.fireNative(o, new Event('inactive'));
+};
 // webAudioTrack is the audio track of a MediaStreamAudioDestinationNode
 // of a context of sampleRate.
 const webAudioTrack = sampleRate => newTrack('audio', { type: 'webaudio', deviceId: 'WebAudio-' + g.crypto.randomUUID(), sampleRate },

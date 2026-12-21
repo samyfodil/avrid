@@ -173,7 +173,9 @@ their order; and Chrome's exceptions. What it lacks:
 WebRTC negotiates as Chrome's does: `RTCPeerConnection` makes Chrome's offers and answers, SDP
 line for line, with its codecs, header extension ids, BUNDLE, msid, simulcast rids and data
 channel sections; the signaling state machine, implicit and explicit rollback,
-`negotiationneeded`, transceivers and their directions, codec negotiation, configuration and ICE
+`negotiationneeded`, transceivers and their directions, the tracks `addTrack`, `addTransceiver`,
+`replaceTrack`, `setStreams` and the legacy `addStream` send, signaled by msid as Chrome signals
+them, the remote streams `track` events carry, codec negotiation, configuration and ICE
 server checks, certificates (ECDSA P-256 and RSA), `getCapabilities` and Chrome's exceptions. It
 gathers one host candidate on each default route, named by an mDNS `.local` host, as Chrome does
 without media permission. Connections connect over UDP: ICE checks with Chrome's pacing,
@@ -186,8 +188,8 @@ channels. It connects to Chrome both ways. What it lacks:
 - No mDNS responder or resolver: a peer's `.local` candidates resolve only within the process,
   so other peers are reached through peer-reflexive candidates.
 - No server-reflexive, relay or TCP candidates, and no ICE restart once connected.
-- No media: `addTrack`, `addStream` and `addTransceiver` take no tracks, and remote tracks stay
-  muted; no SRTP. Sending a `Blob` throws `NotSupportedError`.
+- No media: no SRTP, so remote tracks stay muted, as no packet reaches them. Sending a `Blob`
+  throws `NotSupportedError`.
 
 The Payment Request API checks what it is given as Chrome does: `PaymentRequest`'s dictionaries,
 amounts, currencies, method identifiers, shipping options and modifiers, with Chrome's messages,

@@ -1,0 +1,117 @@
+<!doctype html><body><script>
+const out = [];
+const wait = ms => new Promise(r => setTimeout(r, ms));
+const err = f => { try { const r = f(); return 'ok ' + (r?.constructor?.name ?? r); } catch (e) { return `${e.name}: ${e.message}`; } };
+(async () => {
+  const canvas = () => { const c = document.createElement('canvas'); c.getContext('2d').fillRect(0, 0, 5, 5); return c; };
+  const s = canvas().captureStream(), t = s.getVideoTracks()[0];
+  const ac = new AudioContext(), as = ac.createMediaStreamDestination().stream, at = as.getAudioTracks()[0];
+  const ids = new Map([[t.id, 'T'], [s.id, 'S'], [at.id, 'AT'], [as.id, 'AS']]);
+  const name = x => ids.get(x) ?? (x === '-' ? '-' : x.length > 30 ? 'id' + x.length : x);
+  const sdp = d => d.sdp.split('\r\n').filter(l => /^a=(msid|ssrc:\d+ msid|msid-semantic|sendrecv|sendonly|recvonly|inactive|mid)/.test(l)).map(l => l.replace(/[0-9a-f-]{36}|\{[0-9a-f-]{36}\}/g, m => name(m)).replace(/ssrc:\d+/, 'ssrc:N').replace(/WMS (\S+) (\S+)$/, (m, a, b) => 'WMS ' + [a, b].sort().join(' '))).join(' | ');
+  const pc1 = new RTCPeerConnection(), pc2 = new RTCPeerConnection();
+  pc1.onnegotiationneeded = () => out.push('pc1 negotiationneeded');
+  pc2.onaddstream = e => out.push(`pc2 addstream ${name(e.stream.id)} n=${e.stream.getTracks().length}`);
+  pc2.onremovestream = e => out.push(`pc2 removestream ${name(e.stream.id)}`);
+  pc2.onsignalingstatechange = () => out.push(`pc2 signaling ${pc2.signalingState}`);
+  pc2.ontrack = e => {
+    out.push(`pc2 track ${e.track.kind} id=${name(e.track.id)} label=id:${e.track.label === e.track.id} streams=${e.streams.map(x => name(x.id) + ':' + x.getTracks().length + ':' + (x.getTracks()[0] === e.track) + ':' + x.active)} frozen=${Object.isFrozen(e.streams)} state=${e.track.readyState} recvsame=${e.receiver.track === e.track} mid=${e.transceiver.mid} settings=${JSON.stringify(e.track.getSettings()).replace(e.track.id, 'ID')} caps=${JSON.stringify(e.track.getCapabilities()).replace(e.track.id, 'ID')}`);
+    for (const x of e.streams) {
+      x.onaddtrack = ev => out.push(`pc2 stream ${name(x.id)} addtrack ${ev.track.kind}`);
+      x.onremovetrack = ev => out.push(`pc2 stream ${name(x.id)} removetrack ${ev.track.kind} n=${x.getTracks().length} active=${x.active}`);
+    }
+    e.track.onended = () => out.push(`pc2 ${e.track.kind} ended`);
+  };
+  const sender = pc1.addTrack(t, s);
+  const tr = pc1.getTransceivers()[0];
+  out.push(`added ${sender.constructor.name} track=${sender.track === t} trs=${pc1.getTransceivers().length} dir=${tr.direction} cur=${tr.currentDirection} mid=${tr.mid} senders=${pc1.getSenders().length} recv=${tr.receiver.track.kind} ${tr.receiver.track.readyState} muted=${tr.receiver.track.muted} rid=${name(tr.receiver.track.id)} label=id:${tr.receiver.track.label === tr.receiver.track.id}`);
+  out.push('again ' + err(() => pc1.addTrack(t, s)));
+  out.push('again other stream ' + err(() => pc1.addTrack(t)));
+  out.push('bad ' + err(() => pc1.addTrack({})));
+  out.push('bad stream ' + err(() => pc1.addTrack(at, {})));
+  out.push('none ' + err(() => pc1.addTrack()));
+  pc1.addTrack(at);
+  out.push(`audio noStream trs=${pc1.getTransceivers().length} local=${pc1.getLocalStreams().length}`);
+  await wait(0);
+  let offer = await pc1.createOffer();
+  out.push('offer ' + sdp(offer));
+  await pc1.setLocalDescription(offer);
+  await pc2.setRemoteDescription(offer);
+  out.push(`pc2 srd trs=${pc2.getTransceivers().map(x => x.direction + '/' + x.currentDirection + '/' + x.receiver.track.kind)} remote=${pc2.getRemoteStreams().map(x => name(x.id))}`);
+  const answer = await pc2.createAnswer();
+  out.push('answer ' + sdp(answer));
+  await pc2.setLocalDescription(answer);
+  await pc1.setRemoteDescription(answer);
+  out.push(`pc1 cur=${pc1.getTransceivers().map(x => x.currentDirection)} pc2 cur=${pc2.getTransceivers().map(x => x.currentDirection)}`);
+  await wait(50);
+
+  // replaceTrack and setStreams.
+  out.push('replace kind ' + await sender.replaceTrack(at).then(() => 'ok', e => `${e.name}: ${e.message}`));
+  out.push('replace bad ' + await sender.replaceTrack({}).then(() => 'ok', e => `${e.name}: ${e.message}`));
+  const t2 = canvas().captureStream().getVideoTracks()[0];
+  const p = sender.replaceTrack(t2);
+  out.push(`replacing now=${sender.track === t}`);
+  out.push('replace ' + await p.then(() => 'ok ' + (sender.track === t2), e => `${e.name}: ${e.message}`));
+  out.push('replace null ' + await sender.replaceTrack(null).then(() => 'ok ' + sender.track, e => `${e.name}: ${e.message}`));
+  await sender.replaceTrack(t);
+  await wait(0);
+  out.push('after replace');
+  const s2 = new MediaStream();
+  ids.set(s2.id, 'S2');
+  out.push('setStreams bad ' + err(() => sender.setStreams(s, 1)));
+  sender.setStreams(s, s2);
+  await wait(0);
+  offer = await pc1.createOffer();
+  out.push('setStreams offer ' + sdp(offer));
+  await pc1.setLocalDescription(offer);
+  await pc2.setRemoteDescription(offer);
+  await pc2.setLocalDescription();
+  await pc1.setRemoteDescription(pc2.localDescription);
+  out.push(`remote=${pc2.getRemoteStreams().map(x => name(x.id) + ':' + x.getTracks().length)}`);
+  await wait(50);
+
+  // removeTrack.
+  pc1.removeTrack(sender);
+  out.push(`removed track=${sender.track} dir=${tr.direction} trs=${pc1.getTransceivers().length} senders=${pc1.getSenders().length}`);
+  out.push('remove again ' + err(() => pc1.removeTrack(sender)));
+  out.push('remove other ' + err(() => new RTCPeerConnection().removeTrack(sender)));
+  await wait(0);
+  offer = await pc1.createOffer();
+  out.push('removed offer ' + sdp(offer));
+  await pc1.setLocalDescription(offer);
+  await pc2.setRemoteDescription(offer);
+  out.push('pc2 srd done');
+  await pc2.setLocalDescription();
+  await pc1.setRemoteDescription(pc2.localDescription);
+  await wait(50);
+  out.push(`after remove pc2 trs=${pc2.getTransceivers().map(x => x.currentDirection + '/' + x.receiver.track.readyState)} remote=${pc2.getRemoteStreams().map(x => name(x.id))}`);
+  offer = await pc1.createOffer();
+  out.push('later offer ' + sdp(offer));
+
+  // Re-adding takes a new transceiver.
+  const again = pc1.addTrack(t, s);
+  out.push(`readd same=${again === sender} trs=${pc1.getTransceivers().length} dir=${tr.direction}`);
+
+  // addTransceiver with a track, reuse, addStream.
+  const pc3 = new RTCPeerConnection();
+  const r3 = pc3.addTransceiver('video', { direction: 'recvonly' });
+  const s3 = pc3.addTrack(t);
+  out.push(`reuse same=${s3 === r3.sender} dir=${r3.direction} trs=${pc3.getTransceivers().length}`);
+  const x = pc3.addTransceiver(t2, { streams: [s] });
+  out.push(`addTransceiver track=${x.sender.track === t2} dir=${x.direction}`);
+  out.push('addTransceiver bad ' + err(() => pc3.addTransceiver(t, { streams: [1] })));
+  out.push('addTransceiver again ' + err(() => pc3.addTransceiver(t)));
+  out.push(`addStream ${err(() => pc3.addStream(as))} trs=${pc3.getTransceivers().length} local=${pc3.getLocalStreams().map(x => name(x.id))}`);
+  out.push(`addStream again ${err(() => pc3.addStream(as))} trs=${pc3.getTransceivers().length}`);
+  out.push(`removeStream ${err(() => pc3.removeStream(as))} trs=${pc3.getTransceivers().map(x => x.direction + ':' + !!x.sender.track)} local=${pc3.getLocalStreams().length}`);
+  const o3 = await pc3.createOffer();
+  out.push('pc3 offer ' + sdp(o3));
+  pc1.close();
+  out.push(`closed sender.track=${sender.track}`);
+  pc2.close();
+  await wait(0);
+  out.push(`pc2 closed recv states=${pc2.getReceivers().map(r => r.track.readyState)}`);
+  pc3.close();
+  console.log(out.join('\n'));
+})();
+</script>
