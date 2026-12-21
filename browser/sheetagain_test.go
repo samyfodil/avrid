@@ -172,3 +172,62 @@ func TestSheetImportAgainChrome(t *testing.T) {
 		t.Errorf("got\n%s\nwant\n%s", g, w)
 	}
 }
+
+// TestSheetKeptOverCollection has a page link a style sheet, then make
+// and drop nodes after load until the document is collected, which
+// moves the link's node: the sheet stays the link's first load, and is
+// not fetched again.
+func TestSheetKeptOverCollection(t *testing.T) {
+	var mu sync.Mutex
+	hits := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/" {
+			w.Header().Set("Content-Type", "text/html")
+			w.Write([]byte(`<!doctype html><link rel=icon href="data:,"><link rel=stylesheet href=/a.css><div id=d>x</div>
+<script>onload = () => { let n = 0; const step = () => { const b = document.createElement('div'); for (let i = 0; i < 5000; i++) b.append(document.createElement('span')); document.body.append(b); b.remove(); if (++n < 40) requestAnimationFrame(step); else console.log('done', getComputedStyle(d).getPropertyValue('--n')); }; requestAnimationFrame(step); };</script>`))
+			return
+		}
+		mu.Lock()
+		hits++
+		n := hits
+		mu.Unlock()
+		w.Header().Set("Content-Type", "text/css")
+		w.Write([]byte("#d { --n: " + strconv.Itoa(n) + "; }"))
+	}))
+	defer srv.Close()
+	br, err := Launch(LaunchOptions{Process: os.Getenv(inChildEnv) != ""})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer br.Close()
+	c, err := br.NewContext(ContextOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := c.NewPage()
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan string, 1)
+	p.OnConsole(func(m ConsoleMessage) {
+		if strings.HasPrefix(m.Text, "done") {
+			done <- m.Text
+		}
+	})
+	if _, err := p.Goto(context.Background(), srv.URL+"/", GotoOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case msg := <-done:
+		if msg != "done 1" {
+			t.Errorf("got %q, want the first load's sheet", msg)
+		}
+	case <-time.After(30 * time.Second):
+		t.Fatal("the page never finished")
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if hits != 1 {
+		t.Errorf("the sheet was fetched %d times, want once", hits)
+	}
+}

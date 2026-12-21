@@ -145,6 +145,15 @@ func (p *Page) Collect() {
 		}
 		p.opt.bases = bases
 	}
+	if len(p.opt.sheetLoads) > 0 {
+		loads := make(map[sheetKey]sheetLoad, len(p.opt.sheetLoads))
+		for k, l := range p.opt.sheetLoads {
+			if k.n = fwd(k.n); k.n != 0 {
+				loads[k] = l
+			}
+		}
+		p.opt.sheetLoads = loads
+	}
 	if len(p.files) > 0 {
 		files := make(map[dom.Ref]pickedFiles, len(p.files))
 		for r, f := range p.files {
