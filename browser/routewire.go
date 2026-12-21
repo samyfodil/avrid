@@ -155,7 +155,7 @@ func (n *netIDs) id(r *Request) uint64 {
 
 func requestWire(r *Request, from uint64) *browserv1.FetchRequest {
 	w := toFetch(r)
-	w.Initiator, w.RedirectedFrom = r.initiator, from
+	w.Initiator, w.RedirectedFrom, w.Revalidating = r.initiator, from, r.revalidating
 	return w
 }
 
@@ -164,7 +164,7 @@ func requestFromWire(w *browserv1.FetchRequest, from *Request) *Request {
 		return &Request{}
 	}
 	r := fromFetch(w)
-	r.Reply, r.initiator, r.from = nil, w.Initiator, from
+	r.Reply, r.initiator, r.from, r.revalidating = nil, w.Initiator, from, w.Revalidating
 	if r.Header == nil {
 		r.Header = http.Header{}
 	}

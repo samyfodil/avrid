@@ -3,6 +3,7 @@ package browser
 import (
 	"context"
 	"encoding/base64"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -105,6 +106,59 @@ func TestStaleWhileRevalidateChrome(t *testing.T) {
 		out = append(out, r...)
 	}
 	if got := strings.Join(out, "\n"); got != strings.TrimSpace(string(want)) {
+		t.Errorf("got\n%s\nwant\n%s", got, want)
+	}
+}
+
+// TestStaleRevalidationEvents checks that the background revalidation of a
+// script stale-while-revalidate lets a page use is a request of the page's
+// own, of resource type other, told of after the request it serves, as
+// Chrome 143 told Playwright (zz_loc/cache/swr-events.mjs): request,
+// response and finished, each URL's events compared in their order.
+func TestStaleRevalidationEvents(t *testing.T) {
+	var mu sync.Mutex
+	ver := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/page") {
+			w.Header().Set("Content-Type", "text/html")
+			w.Header().Set("Cache-Control", "no-store")
+			w.Write([]byte(`<link rel=icon href="data:,"><script src="/a.js"></script><script>console.log("V " + V)</script>`))
+			return
+		}
+		mu.Lock()
+		ver++
+		n := strconv.Itoa(ver)
+		mu.Unlock()
+		w.Header().Set("Cache-Control", "max-age=1, stale-while-revalidate=60")
+		w.Header().Set("ETag", `"a`+n+`"`)
+		w.Header().Set("Content-Type", "text/javascript")
+		w.Write([]byte("var V = " + n + ";"))
+	}))
+	defer srv.Close()
+	p := newAutomatedOn(t, ContextOptions{Width: 800, Height: 600}, srv)
+	byURL := map[string][]string{}
+	note := func(u, s string) {
+		mu.Lock()
+		u = strings.TrimPrefix(u, srv.URL)
+		byURL[u] = append(byURL[u], s)
+		mu.Unlock()
+	}
+	p.OnRequest(func(q *Request) { note(q.URL, "request "+q.ResourceType()) })
+	p.OnResponse(func(r *Response) { note(r.URL, "response "+strconv.Itoa(r.Status)) })
+	p.OnRequestFinished(func(q *Request) { note(q.URL, "finished") })
+	p.OnRequestFailed(func(q *Request, err error) { note(q.URL, "failed "+err.Error()) })
+	p.OnConsole(func(m ConsoleMessage) { note("console", m.Text) })
+	for i := range 2 {
+		if _, err := p.Goto(context.Background(), srv.URL+"/page"+strconv.Itoa(i), GotoOptions{WaitUntil: WaitLoad}); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(1500 * time.Millisecond)
+	}
+	mu.Lock()
+	got := fmt.Sprintf("a.js: %s\nconsole: %s", strings.Join(byURL["/a.js"], ", "), strings.Join(byURL["console"], ", "))
+	mu.Unlock()
+	want := "a.js: request script, response 200, finished, request script, response 200, finished, request other, response 200, finished\nconsole: V 1, V 1"
+	if got != want {
 		t.Errorf("got\n%s\nwant\n%s", got, want)
 	}
 }

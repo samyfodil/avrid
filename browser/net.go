@@ -107,6 +107,12 @@ type Request struct {
 	// fetch with net::ERR_ABORTED, as a navigation that becomes a download
 	// does.
 	handOff func(rep Reply, head []byte) func(io.ReadCloser)
+	// stale, if set, is called as the HTTP cache answers the request with
+	// a response stale-while-revalidate lets it use, for its gate to
+	// revalidate it once the request is done; revalidating is set on that
+	// revalidation, which checks with the server whatever the cache holds.
+	stale        func()
+	revalidating bool
 }
 
 // siteFrom is what the Sec-Fetch-Site of r is reckoned from.
@@ -262,6 +268,9 @@ func (n *network) do(r *Request, p *url.URL) (*http.Response, []byte, error) {
 	}
 	f := newFlight(r, p)
 	f.cacheMode = cacheMode(r)
+	if r.revalidating {
+		f.cacheMode = "no-cache"
+	}
 	if r.Timing != nil {
 		f.clock = newClock(r.Timing.Start)
 	}

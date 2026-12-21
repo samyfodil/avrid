@@ -552,6 +552,9 @@ func redirectTo(from string, status int, h http.Header) string {
 // document, stylesheet, image, font, script, texttrack, fetch, xhr,
 // eventsource or other.
 func (r *Request) ResourceType() string {
+	if r.revalidating {
+		return "other"
+	}
 	switch r.Kind.Base() {
 	case page.KindDocument:
 		return "document"

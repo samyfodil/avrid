@@ -271,6 +271,9 @@ message FetchRequest {
   // in a NetEvent.
   uint64 redirected_from = 13;
   string referrer_policy = 14;
+  // revalidating is set on the background revalidation of a response
+  // stale-while-revalidate let the HTTP cache use.
+  bool revalidating = 15;
 }
 
 message Reply {

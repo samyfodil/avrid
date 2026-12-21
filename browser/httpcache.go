@@ -341,7 +341,11 @@ func (t *cacheTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 			// revalidated in the background, as Blink's
 			// ResourceFetcher::RevalidateStaleResource has it.
 			f.fromCache = true
-			go t.revalidate(req, f)
+			if f.r.stale != nil {
+				f.r.stale()
+			} else {
+				go t.revalidate(req, f)
+			}
 			return e.response(req), nil
 		}
 	}

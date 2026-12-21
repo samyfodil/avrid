@@ -255,9 +255,7 @@ I and U, undo and redo, copy, cut and paste, and drag and drop. A gap remains: a
   on its way.
 - The loader is synchronous until the first paint. Inserted module scripts and `import()` do not
   yet load fully in the background.
-- The HTTP cache revalidates a subresource that `stale-while-revalidate` lets it use in the
-  background, as Chrome does, but that request is not a page's `request` event, and routes do not
-  see it, where Chrome's is and they do. It keeps no partial (206)
+- The HTTP cache keeps no partial (206)
   response and no response to a POST, so going back to a page a form posted posts it again,
   where Chrome loads it from its cache.
 - A frame that navigated to about:blank from another document makes no entries of the session

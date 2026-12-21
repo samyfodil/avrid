@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/samyfodil/avrid/js"
@@ -101,6 +102,13 @@ func (g *gate) fetch(r *Request) (body []byte, err error) {
 	if r.turn != nil {
 		r.turn()
 	}
+	var stale atomic.Bool
+	r.stale = func() { stale.Store(true) }
+	defer func() {
+		if stale.Load() {
+			g.revalidate(r)
+		}
+	}()
 	a := g.intercept(r)
 	body, err = g.answer(r, a)
 	if err == nil || r.got.Status != 0 {
@@ -226,6 +234,17 @@ func (g *gate) answer(r *Request, a *routeAnswer) ([]byte, error) {
 		}
 	}
 	return body, err
+}
+
+// revalidate revalidates in the background the response the HTTP cache
+// answered r with, stale while it may be, as Blink's
+// ResourceFetcher::RevalidateStaleResource does: a request of the page's of
+// its own, told of after r is done.
+func (g *gate) revalidate(r *Request) {
+	c := *r
+	c.Reply, c.got, c.Timing, c.from, c.hop, c.orig, c.cors = nil, nil, nil, nil, nil, nil, nil
+	c.turn, c.handOff, c.stale, c.revalidating = nil, nil, nil, true
+	panics.Go(func() { g.fetch(&c) }, func(error) {})
 }
 
 // redirect follows the redirect to `to` that rep, a route's, answers r
