@@ -847,7 +847,7 @@ func (p *Page) URL(ctx context.Context) (string, error) {
 	defer cancel()
 	var s string
 	err := p.do(ctx, func(t *Tab) (func() (bool, error), error) {
-		s = t.url
+		s = t.shownURL()
 		return nil, nil
 	})
 	return s, err

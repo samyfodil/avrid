@@ -313,6 +313,21 @@ func (r *Runtime) sandboxed(allow ...string) bool {
 	return false
 }
 
+// opaque is why the document is of an opaque origin: "sandbox" for one
+// sandboxed without allow-same-origin, "data" for one at a data: URL,
+// "denied" for Chrome's error page; "" for one of an origin.
+func (r *Runtime) opaque() string {
+	switch u := r.page.URL(); {
+	case r.sandboxed("allow-same-origin"):
+		return "sandbox"
+	case len(u) >= 5 && strings.EqualFold(u[:5], "data:"):
+		return "data"
+	case u == ErrorPageURL:
+		return "denied"
+	}
+	return ""
+}
+
 // sandboxedFrame reports whether the frame element el is sandboxed
 // without any of the keywords allow.
 func sandboxedFrame(el page.Node, allow ...string) bool {

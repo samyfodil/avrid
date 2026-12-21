@@ -323,7 +323,7 @@ func scriptedOrTop(top *js.Runtime, n page.Node) *js.Runtime {
 // frame's.
 func docURL(t *Tab, doc page.Node) string {
 	if doc == t.rt.Page().Document() {
-		return t.url
+		return t.shownURL()
 	}
 	el, parent, ok := t.rt.FrameElement(doc)
 	if !ok {
@@ -376,7 +376,7 @@ func (p *Page) frames(ctx context.Context) ([]FrameInfo, error) {
 	defer cancel()
 	var fs []FrameInfo
 	err := p.do(ctx, func(t *Tab) (func() (bool, error), error) {
-		fs = []FrameInfo{{URL: t.url, Parent: -1}}
+		fs = []FrameInfo{{URL: t.shownURL(), Parent: -1}}
 		var visit func(doc page.Node, rt *js.Runtime, parent int)
 		visit = func(doc page.Node, rt *js.Runtime, parent int) {
 			for i, el := range iframes(doc) {

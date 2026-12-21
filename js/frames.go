@@ -96,6 +96,11 @@ func (n *FrameNav) fail(err error) {
 	}
 }
 
+// ErrorPageURL is the URL of the document ErrorPage gives, as Chrome's
+// error page has it, where the URL that failed is that of its entry of the
+// session history.
+const ErrorPageURL = "chrome-error://chromewebdata/"
+
 // ErrorPage is the document shown, in a page or a frame, in place of the
 // one at u that could not be fetched, for err, as Chrome shows its error
 // page, titled with u's host.
@@ -180,7 +185,7 @@ func (r *Runtime) frameURL(n page.Node) string {
 		return ""
 	}
 	switch s := u.String(); {
-	case strings.HasPrefix(s, "http:"), strings.HasPrefix(s, "https:"):
+	case strings.HasPrefix(s, "http:"), strings.HasPrefix(s, "https:"), strings.HasPrefix(s, "data:"):
 		return s
 	}
 	return ""
@@ -461,8 +466,20 @@ func (r *Runtime) loadFrameFor(fd *frameDoc, u string, post *posted, nav *FrameN
 		return
 	}
 	fetch := r.opt.Fetch
+	data := len(u) >= 5 && strings.EqualFold(u[:5], "data:")
+	if data {
+		// A data: URL's document is decoded, as Chrome's DataURLLoader
+		// does, with no request.
+		fetch = func(req *Request) (*Response, error) {
+			b, err := page.DataURL(req.URL)
+			if err != nil {
+				return nil, err
+			}
+			return &Response{Header: http.Header{"Content-Type": {dataMIME(req.URL)}}, Body: b}, nil
+		}
+	}
 	iso := r.isolation()
-	opaque := sandboxedFrame(fd.el, "allow-same-origin")
+	opaque := data || sandboxedFrame(fd.el, "allow-same-origin")
 	req := &Request{Method: http.MethodGet, URL: u, Document: true, Referrer: r.page.URL(), ReferrerPolicy: policy, Dest: "iframe", Mode: "navigate",
 		Credentials: "include", Isolation: iso, NoDownload: sandboxedFrame(fd.el, "allow-downloads")}
 	if nav != nil {
@@ -652,10 +669,14 @@ func (r *Runtime) arrivedFrames() {
 		if l.url != "" {
 			fd.url = l.url
 		}
-		// A srcdoc document has its parent's base URL and origin.
+		// A srcdoc document has its parent's base URL and origin; the
+		// page saying why one failed to load is at Chrome's error page.
 		at := fd.url
-		if l.srcdoc {
+		switch {
+		case l.srcdoc:
 			at = r.page.BaseURL()
+		case l.err != nil:
+			at = ErrorPageURL
 		}
 		popt := r.page.FrameOptions(fd.el, at)
 		// A document has the referrer policy its Referrer-Policy header

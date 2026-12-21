@@ -1104,10 +1104,12 @@ function storage(session) {
 }
 define('Storage', Storage);
 const localArea = storage(false), sessionArea = storage(true);
-// A document sandboxed without allow-same-origin, of an opaque origin, has
-// no storage or cookies.
+// A document of an opaque origin, sandboxed without allow-same-origin, at a
+// data: URL or Chrome's error page, has no storage or cookies, as
+// LocalDOMWindow::localStorage and Document::cookie say why.
 const sandboxed = h.sandboxed();
-const sandboxError = what => new DOMException(`Failed to ${what}: The document is sandboxed and lacks the 'allow-same-origin' flag.`, 'SecurityError');
+const sandboxError = (what, cookie) => new DOMException(`Failed to ${what}: ${sandboxed === 'sandbox' ? "The document is sandboxed and lacks the 'allow-same-origin' flag."
+	: sandboxed === 'data' ? `${cookie ? 'Cookies are' : 'Storage is'} disabled inside 'data:' URLs.` : 'Access is denied for this document.'}`, 'SecurityError');
 Object.defineProperty(g, 'localStorage', accessors({ get localStorage() {
 	if (sandboxed) throw sandboxError("read the 'localStorage' property from 'Window'");
 	return localArea;
@@ -1128,11 +1130,11 @@ if (h.workerScope() === null) {
 // too, less those only HTTP may see.
 Object.defineProperty(api.Document.prototype, 'cookie', accessors({
 	get cookie() {
-		if (sandboxed) throw sandboxError("read the 'cookie' property from 'Document'");
+		if (sandboxed) throw sandboxError("read the 'cookie' property from 'Document'", true);
 		return h.cookie();
 	},
 	set cookie(v) {
-		if (sandboxed) throw sandboxError("set the 'cookie' property on 'Document'");
+		if (sandboxed) throw sandboxError("set the 'cookie' property on 'Document'", true);
 		h.setCookie(String(v));
 	},
 }));

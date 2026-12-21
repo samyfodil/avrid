@@ -256,8 +256,6 @@ I and U, undo and redo, copy, cut and paste, and drag and drop. A gap remains: a
 - The loader is synchronous until the first paint. Inserted module scripts and `import()` do not
   yet load fully in the background.
 - The HTTP cache keeps no partial (206) response.
-- The page shown when a document fails to load is at the URL that failed, where Chrome's is at
-  `chrome-error://chromewebdata/`, and reloading it loads that URL again.
 - A frame that navigated to about:blank from another document makes no entries of the session
   history with `history.pushState` or fragments, which Chrome's do; one on its initial
   about:blank document replaces its entry, as Chrome's does.
@@ -266,6 +264,9 @@ I and U, undo and redo, copy, cut and paste, and drag and drop. A gap remains: a
   blank. The windows of a popup's frames, and the `length` of a popup's window, are not reached
   from another page. A popup that a window of an about:blank frame opens has the frame's parent
   for its opener.
+- A window of another origin, a frame's or a popup's, gives `undefined` for what its scripts'
+  window has and others may not read, as its `document` or its location's `href`, where Chrome
+  throws a `SecurityError`.
 - An iframe that moves loads its document again only once the page is next laid out, where
   Chrome starts as the iframe is inserted.
 - Long animation frame entries have no `resolve-promise` script entries.

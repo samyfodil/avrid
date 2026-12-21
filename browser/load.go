@@ -616,6 +616,11 @@ func (b *Tab) start(to navigation, from string) {
 					l.url = at
 					l.mu.Unlock()
 				}
+				// The page saying why it failed is at Chrome's error page,
+				// its entry at the URL that failed.
+				if l.failed != nil {
+					popt.BaseURL = js.ErrorPageURL
+				}
 				if v, err := url.Parse(at); err == nil && aerr == nil {
 					opt.Referrer = js.DocumentReferrer(from, asked, v, to.policy, l.reply.Referrer)
 				}
@@ -859,6 +864,15 @@ func (b *Tab) commit(l *loading, d loaded) {
 		b.rt.Frame()
 		b.toFragment(l.url[i+1:])
 	}
+}
+
+// shownURL is the URL of the document the tab shows: its entry's, but for
+// the page saying why that failed to load, at Chrome's error page.
+func (b *Tab) shownURL() string {
+	if b.errorPage {
+		return js.ErrorPageURL
+	}
+	return b.url
 }
 
 // runLoad runs the scripts of the page shown that wait for its parser, and

@@ -658,9 +658,10 @@ func (r *Runtime) webHost() wjs.Value {
 		}
 		return r.val(""), nil
 	})
-	// sandboxed is whether the window's document is sandboxed without
-	// allow-same-origin, which keeps it from storage and cookies.
-	set("sandboxed", func(wjs.FunctionCall) (wjs.Value, error) { return r.val(r.sandboxed("allow-same-origin")), nil })
+	// sandboxed is why the window's document is of an opaque origin, which
+	// keeps it from storage and cookies, "" if it is not: see
+	// Runtime.opaque.
+	set("sandboxed", func(wjs.FunctionCall) (wjs.Value, error) { return r.val(r.opaque()), nil })
 	// frameElement is the iframe whose window this is, of the page's
 	// origin, 0 for none.
 	set("frameElement", func(wjs.FunctionCall) (wjs.Value, error) { return r.val(0), nil })

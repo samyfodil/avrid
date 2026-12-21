@@ -220,13 +220,19 @@ func eventually[T any](t *testing.T, what string, get func() (T, bool), ok func(
 // they say, and the page to be there.
 func at(t *testing.T, v *Viewer, url string, back, forward bool) {
 	t.Helper()
+	atPage(t, v, url, url, back, forward)
+}
+
+// atPage is at for a page whose document is at page.
+func atPage(t *testing.T, v *Viewer, url, page string, back, forward bool) {
+	t.Helper()
 	eventually(t, "at "+url, v.shown, func(s bar) bool {
 		return s.url == url && s.back == back && s.forward == forward && !s.focused
 	})
-	eventually(t, "the page at "+url, func() (string, bool) {
+	eventually(t, "the page at "+page, func() (string, bool) {
 		u, err := v.Page().URL(context.Background())
 		return u, err == nil
-	}, func(u string) bool { return u == url })
+	}, func(u string) bool { return u == page })
 }
 
 // bounds is the middle of the toolbar's element n.
@@ -309,13 +315,14 @@ func TestViewer(t *testing.T) {
 	win.send(key("Escape", window.Mods{})...)
 	at(t, v, "http://test/c", true, false)
 
-	// A page that does not load says so, at its address.
+	// A page that does not load says so, its address in the bar, the page
+	// at Chrome's error page.
 	win.send(key("l", window.Mods{Ctrl: true})...)
 	eventually(t, "the address focused", v.shown, func(s bar) bool { return s.focused })
 	typeText(win, "nowhere.test")
 	win.send(key("Enter", window.Mods{})...)
-	at(t, v, "https://nowhere.test", true, false)
-	titled(t, win, "https://nowhere.test")
+	atPage(t, v, "https://nowhere.test", "chrome-error://chromewebdata/", true, false)
+	titled(t, win, "nowhere.test")
 
 	// Alt+Left and the mouse's back button go back, its forward button
 	// forward, and a reload keeps the history.

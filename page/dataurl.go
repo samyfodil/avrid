@@ -1,6 +1,7 @@
 package page
 
 import (
+	"bytes"
 	"encoding/base64"
 	"strings"
 
@@ -55,6 +56,18 @@ func fetchURL(opt *Options, a *pagemem.Arena, url string, kind Kind, ref string)
 type dataError struct{}
 
 func (dataError) Error() string { return "malformed data: URL" }
+
+// DataURL is the body of data: URL u, decoded on the Go heap, for a
+// goroutine other than the page's.
+func DataURL(u string) ([]byte, error) {
+	m, err := pagemem.New(max(64<<10, 2*len(u)))
+	if err != nil {
+		return nil, err
+	}
+	defer m.Close()
+	b, err := dataURL(pagemem.NewArena(m), u[5:])
+	return bytes.Clone(b), err
+}
 
 // dataURL decodes the part of a data: URL after the scheme: an optional
 // media type and ";base64", a comma, then the percent-encoded data, its

@@ -42,7 +42,11 @@ function clone(v, op) {
 // list is the entries of the session history the navigation API gives:
 // the document's own, and those of other documents of its origin next to
 // them.
+// A document of an opaque origin has no entries, as Chrome's
+// NavigationApi::HasEntriesAndEventsDisabled has it.
+const opaque = !!h.sandboxed();
 function list() {
+	if (opaque) return [];
 	const { before, after, entries } = H;
 	let b = before.length;
 	while (b > 0 && sameOrigin(before[b - 1].url)) b--;
@@ -378,7 +382,7 @@ class Navigation extends EventTarget {
 		if (t !== made) illegal('Navigation');
 		super();
 	}
-	get currentEntry() { isNavigation(this); return entryOf(here()); }
+	get currentEntry() { isNavigation(this); return opaque ? null : entryOf(here()); }
 	get transition() { isNavigation(this); return transition?.object ?? null; }
 	get activation() { isNavigation(this); return activation; }
 	get canGoBack() { isNavigation(this); return list().indexOf(here()) > 0; }
