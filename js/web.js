@@ -5517,9 +5517,12 @@ class WindowProxy {
 	get length() { return h.related(this.#win, 3); }
 	// The window's location, of which another origin's window may only
 	// set href or replace it.
+	#location;
 	get location() {
+		if (this.#location) return this.#location;
 		const id = this.#win, go = u => h.navigateWindow(id, new g.URL(String(u), h.base()).href);
-		return { replace(u) { go(u); }, set href(u) { go(u); }, toString() { return ''; } };
+		const l = { replace(u) { go(u); }, set href(u) { go(u); }, toString() { return ''; } };
+		return this.#location = new Proxy(l, crossOrigin(id, 'Location', l, ['href', 'replace'], k => k === 'replace', (k, own) => own === false ? undefined : l[k], k => k === 'href'));
 	}
 	set location(u) { h.navigateWindow(this.#win, new g.URL(String(u), h.base()).href); }
 	focus() {}
@@ -5535,6 +5538,65 @@ function childOf(id, key) {
 	return windowOf(h.childWindow(id, key)) ?? undefined;
 }
 
+// crossWindow are the members of a window that a window of another origin
+// may read, as the HTML Standard's CrossOriginProperties and Chrome's
+// V8Window have them, in the order Chrome lists them.
+const crossWindow = ['window', 'self', 'location', 'closed', 'frames', 'length', 'top', 'opener', 'parent', 'blur', 'close', 'focus', 'postMessage'];
+const crossUndefined = new Set(['then', Symbol.toStringTag, Symbol.hasInstance, Symbol.isConcatSpreadable]);
+
+// crossOrigin is the proxy handler that keeps a window of another origin
+// than this one's, window id, from what the window may not read of t, of
+// interface iface: names are the members it has for such a window, those
+// read says it may read, by get, which also gives child windows by name,
+// those set says it may set, as Chrome's BindingSecurity has it, and it
+// throws Chrome's SecurityError for the others. While window id is of
+// this origin, or has no document yet, t answers.
+function crossOrigin(id, iface, t, names, read, get, set) {
+	const cross = () => {
+		const o = h.related(id, 5);
+		return o !== '' && (o === 'null' || o !== g.origin);
+	};
+	const blocked = () => `Blocked a frame with origin "${g.origin}" from accessing a cross-origin frame.`;
+	const fail = (verb, k) => new DOMException(`Failed to ${verb} a named property ${typeof k === 'symbol' ? '' : `'${k}' `}${verb === 'read' ? 'from' : 'on'} '${iface}': ${blocked()}`, 'SecurityError');
+	const plain = () => new DOMException(blocked(), 'SecurityError');
+	const keys = () => [...(iface === 'Window' ? Array.from({ length: h.related(id, 3) }, (_, i) => String(i)) : []), ...names, 'then'];
+	return {
+		get(o, k) {
+			if (!cross()) return get(k, true);
+			if (names.includes(k) && read(k)) return get(k);
+			if (crossUndefined.has(k)) return undefined;
+			const v = typeof k === 'string' ? get(k, false) : undefined;
+			if (v !== undefined) return v;
+			throw fail('read', k);
+		},
+		set(o, k, v) {
+			if (cross() && !set(k)) throw fail('set', k);
+			if (k in t) Reflect.set(t, k, v, t);
+			return true;
+		},
+		has(o, k) {
+			if (!cross()) return k in t || get(k, true) !== undefined;
+			throw plain();
+		},
+		getPrototypeOf() { return cross() ? null : Reflect.getPrototypeOf(t); },
+		ownKeys() { return cross() ? keys() : Reflect.ownKeys(t); },
+		getOwnPropertyDescriptor(o, k) {
+			if (!cross()) return Reflect.getOwnPropertyDescriptor(t, k);
+			if (!keys().includes(k)) throw plain();
+			if (!read(k)) return { configurable: true, enumerable: false, get: undefined, set: v => { t[k] = v; } };
+			return { configurable: true, enumerable: /^\d+$/.test(k), writable: false, value: k === 'then' ? undefined : this.get(o, k) };
+		},
+		defineProperty(o, k, d) {
+			if (!cross()) return Reflect.defineProperty(t, k, d);
+			throw plain();
+		},
+		deleteProperty(o, k) {
+			if (!cross()) return Reflect.deleteProperty(t, k);
+			throw plain();
+		},
+	};
+}
+
 // windowOf is the window whose id is id: this one, another's proxy, which
 // finds its frames by name and number as a window does, or null for
 // none.
@@ -5545,21 +5607,19 @@ function windowOf(id) {
 	if (w) return w;
 	let p = proxies.get(id);
 	if (!p) {
-		const w = new WindowProxy(internal, id);
-		p = new Proxy(w, {
-			get(t, k) {
-				if (k in t) {
-					const v = Reflect.get(t, k, t);
-					return typeof v === 'function' ? v.bind(t) : v;
-				}
-				return childOf(id, k);
-			},
-			set(t, k, v) {
-				if (k in t) Reflect.set(t, k, v, t);
-				return true;
-			},
-			has(t, k) { return k in t || childOf(id, k) !== undefined; },
-		});
+		const w = new WindowProxy(internal, id), bound = new Map();
+		// get is member k of the window, its child window k if it has
+		// none or own is not set, or undefined.
+		const get = (k, own) => {
+			if (own !== false && (own === undefined || k in w)) {
+				const v = Reflect.get(w, k, w);
+				if (typeof v !== 'function') return v;
+				if (!bound.has(k)) bound.set(k, v.bind(w));
+				return bound.get(k);
+			}
+			return childOf(id, k);
+		};
+		p = new Proxy(w, crossOrigin(id, 'Window', w, crossWindow, () => true, get, k => k === 'location'));
 		proxies.set(id, p);
 	}
 	return p;

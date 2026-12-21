@@ -841,6 +841,7 @@ func (r *Runtime) boot() (err error) {
 		grp.wins[r.win] = r
 		grp.mu.Lock()
 		grp.vms[vm] = true
+		grp.origins[r.win] = r.origin()
 		grp.mu.Unlock()
 	}
 	if t := opt.Navigation; opt.Clock && t != nil && !t.Start.IsZero() {
@@ -1112,7 +1113,7 @@ func (r *Runtime) close() error {
 	}
 	r.frames = nil
 	if r.grp.wins[r.win] == r {
-		delete(r.grp.wins, r.win)
+		r.grp.gone(r.win)
 	}
 	for id, ph := range r.grp.placeholders {
 		if ph.rt == r {

@@ -153,6 +153,13 @@ func (r *Runtime) openBlank(el page.Node) (_ *blankWin, err error) {
 	r.blanks = append(r.blanks, b)
 	r.grp.blanks[b.win] = b
 	r.grp.parents[b.win] = b.parent
+	o := r.origin()
+	if sandboxedFrame(el, "allow-same-origin") {
+		o = "null"
+	}
+	r.grp.mu.Lock()
+	r.grp.origins[b.win] = o
+	r.grp.mu.Unlock()
 	defer func() {
 		if err == nil {
 			err = recovered(recover())
@@ -251,6 +258,9 @@ func (r *Runtime) closeBlank(b *blankWin) {
 	}
 	delete(r.grp.blanks, b.win)
 	delete(r.grp.parents, b.win)
+	r.grp.mu.Lock()
+	delete(r.grp.origins, b.win)
+	r.grp.mu.Unlock()
 	r.storageWins = slices.DeleteFunc(r.storageWins, func(w storageWin) bool { return w.win == b.win })
 	r.cookieWins = slices.DeleteFunc(r.cookieWins, func(w cookieWin) bool { return w.win == b.win })
 	if b.stream != nil {

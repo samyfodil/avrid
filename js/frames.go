@@ -602,7 +602,7 @@ func (fd *frameDoc) stop(r *Runtime) {
 	if fd.rt != nil {
 		r.frameFullscreenGone(fd)
 		r.page.SetFrame(fd.el, nil)
-		delete(r.grp.wins, fd.win)
+		r.grp.gone(fd.win)
 		fd.rt.Close()
 		fd.rt = nil
 	}
@@ -900,11 +900,20 @@ func (r *Runtime) frameHost(set func(string, func(c wjs.FunctionCall) (wjs.Value
 		return r.val(0), nil
 	})
 	// related is, of window id, its parent's id (0), its top's (1),
-	// whether it is open (2), or how many frames it has (3).
+	// whether it is open (2), how many frames it has (3), its opener's id
+	// (4), or its origin (5), "" if it has no document of its own.
 	set("related", func(c wjs.FunctionCall) (wjs.Value, error) {
 		id := num(c, 0)
 		if w, ok := r.grp.remotes[id]; ok {
 			switch num(c, 1) {
+			case 5:
+				if w.grp != nil {
+					return r.val(w.grp.originOf(w.win)), nil
+				}
+				if shown, _, _ := w.tab.state(); shown != nil {
+					return r.val(shown.grp.originOf(shown.win)), nil
+				}
+				return r.val(""), nil
 			case 1:
 				return r.val(r.remoteID(winRef{tab: w.tab})), nil
 			case 2:
@@ -922,7 +931,7 @@ func (r *Runtime) frameHost(set func(string, func(c wjs.FunctionCall) (wjs.Value
 			r.closeBlank(b)
 			b = nil
 		}
-		w, open := r.grp.wins[id]
+		_, open := r.grp.wins[id]
 		switch num(c, 1) {
 		case 0:
 			return r.val(r.grp.parents[id]), nil
@@ -939,9 +948,8 @@ func (r *Runtime) frameHost(set func(string, func(c wjs.FunctionCall) (wjs.Value
 				return r.val(0), nil
 			}
 			return r.val(r.openerID(r.opt.Tab)), nil
-		}
-		if w != nil && w != r {
-			return r.val(len(w.frames)), nil
+		case 5:
+			return r.val(r.grp.originOf(id)), nil
 		}
 		return r.val(len(r.framesOf(id))), nil
 	})
@@ -950,34 +958,23 @@ func (r *Runtime) frameHost(set func(string, func(c wjs.FunctionCall) (wjs.Value
 	set("childWindow", func(c wjs.FunctionCall) (wjs.Value, error) {
 		id := num(c, 0)
 		key := c.Argument(1).String()
-		if w := r.grp.wins[id]; w == r || r.grp.blanks[id] != nil {
-			els := r.framesOf(id)
-			if i, err := strconv.Atoi(key); err == nil && strconv.Itoa(i) == key {
-				if i >= 0 && i < len(els) {
-					return r.val(r.frameWindowOf(els[i])), nil
-				}
+		// Any window of the group finds its frames as the window does.
+		w := r
+		if b := r.grp.blanks[id]; b == nil {
+			if w = r.grp.wins[id]; w == nil {
 				return r.val(0), nil
 			}
-			for _, el := range els {
-				if name, _ := el.Attr("name"); name == key {
-					return r.val(r.frameWindowOf(el)), nil
-				}
-			}
-			return r.val(0), nil
 		}
-		w := r.grp.wins[id]
-		if w == nil {
-			return r.val(0), nil
-		}
+		els := w.framesOf(id)
 		if i, err := strconv.Atoi(key); err == nil && strconv.Itoa(i) == key {
-			if i >= 0 && i < len(w.frames) {
-				return r.val(w.frames[i].win), nil
+			if i >= 0 && i < len(els) {
+				return r.val(w.frameWindowOf(els[i])), nil
 			}
 			return r.val(0), nil
 		}
-		for _, fd := range w.frames {
-			if name, _ := fd.el.Attr("name"); name == key {
-				return r.val(fd.win), nil
+		for _, el := range els {
+			if name, _ := el.Attr("name"); name == key {
+				return r.val(w.frameWindowOf(el)), nil
 			}
 		}
 		return r.val(0), nil

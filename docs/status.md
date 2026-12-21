@@ -264,9 +264,11 @@ I and U, undo and redo, copy, cut and paste, and drag and drop. A gap remains: a
   blank. The windows of a popup's frames, and the `length` of a popup's window, are not reached
   from another page. A popup that a window of an about:blank frame opens has the frame's parent
   for its opener.
-- A window of another origin, a frame's or a popup's, gives `undefined` for what its scripts'
-  window has and others may not read, as its `document` or its location's `href`, where Chrome
-  throws a `SecurityError`.
+- A frame that loads a URL or `srcdoc`, even of the page's origin, has a window of a VM of its
+  own: the page reaches of it only what a window of another origin may, its `contentDocument` is
+  null, and what else the page reads of it, as its `document` or its location's `href`, is
+  `undefined`, where Chrome gives it. Of a window of another origin avrid throws Chrome's
+  `SecurityError` for those, as Chrome does.
 - An iframe that moves loads its document again only once the page is next laid out, where
   Chrome starts as the iframe is inserted.
 - Long animation frame entries have no `resolve-promise` script entries.

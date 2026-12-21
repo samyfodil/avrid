@@ -43,13 +43,32 @@ type group struct {
 	forward map[int]bridge
 
 	// vms are the VMs of the windows, which Interrupt reaches from any
-	// goroutine, under mu.
-	mu  sync.Mutex
-	vms map[*wjs.Runtime]bool
+	// goroutine, and origins the windows' origins by id, which the
+	// windows of other tabs read, under mu.
+	mu      sync.Mutex
+	vms     map[*wjs.Runtime]bool
+	origins map[int]string
 }
 
 func newGroup() *group {
-	return &group{owner: map[int]*Runtime{}, peer: map[int]int{}, wins: map[int]*Runtime{}, parents: map[int]int{}, blanks: map[int]*blankWin{}, vms: map[*wjs.Runtime]bool{}}
+	return &group{owner: map[int]*Runtime{}, peer: map[int]int{}, wins: map[int]*Runtime{}, parents: map[int]int{}, blanks: map[int]*blankWin{}, vms: map[*wjs.Runtime]bool{},
+		origins: map[int]string{}}
+}
+
+// originOf is the serialized origin of the group's window win, "" if it
+// has no document of its own.
+func (g *group) originOf(win int) string {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.origins[win]
+}
+
+// gone forgets window win's document.
+func (g *group) gone(win int) {
+	delete(g.wins, win)
+	g.mu.Lock()
+	delete(g.origins, win)
+	g.mu.Unlock()
 }
 
 // settle withdraws the interrupt Interrupt left on the group's VMs
