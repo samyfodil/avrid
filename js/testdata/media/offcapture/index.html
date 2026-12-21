@@ -1,0 +1,41 @@
+<!doctype html><body><script>
+const out = [];
+const wait = ms => new Promise(r => setTimeout(r, ms));
+(async () => {
+  const c = document.createElement('canvas');
+  c.width = 40; c.height = 20;
+  document.body.append(c);
+  const off = c.transferControlToOffscreen();
+  const s = c.captureStream();
+  const [t] = s.getVideoTracks();
+  out.push(`track ${t.readyState} ${JSON.stringify({...t.getSettings(), deviceId: typeof t.getSettings().deviceId})}`);
+  const v = document.createElement('video');
+  v.muted = true;
+  for (const e of ['loadedmetadata', 'resize']) v.addEventListener(e, () => out.push(`${e} rs=${v.readyState} vw=${v.videoWidth}x${v.videoHeight}`));
+  v.srcObject = s;
+  await wait(200);
+  out.push(`undrawn rs=${v.readyState}`);
+  const x = off.getContext('2d');
+  x.fillStyle = 'red'; x.fillRect(0, 0, 10, 10);
+  await wait(500);
+  out.push(`drawn rs=${v.readyState} vw=${v.videoWidth}x${v.videoHeight}`);
+  off.width = 60;
+  x.fillRect(0, 0, 10, 10);
+  await wait(500);
+  out.push(`resized rs=${v.readyState} vw=${v.videoWidth}x${v.videoHeight}`);
+  const w = new Worker(URL.createObjectURL(new Blob([`onmessage = e => { const o = e.data; const g = o.getContext('2d'); g.fillRect(0, 0, 5, 5); postMessage('drew'); }`])));
+  const c2 = document.createElement('canvas');
+  c2.width = 30; c2.height = 30;
+  document.body.append(c2);
+  const o2 = c2.transferControlToOffscreen();
+  const v2 = document.createElement('video');
+  v2.muted = true;
+  v2.addEventListener('resize', () => out.push(`w resize vw=${v2.videoWidth}x${v2.videoHeight}`));
+  v2.srcObject = c2.captureStream();
+  w.postMessage(o2, [o2]);
+  await new Promise(r => w.onmessage = r);
+  await wait(500);
+  out.push(`worker rs=${v2.readyState}`);
+  console.log(out.join('\n'));
+})();
+</script>

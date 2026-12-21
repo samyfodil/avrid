@@ -2108,8 +2108,8 @@ func (r *Runtime) Advance(d time.Duration) {
 	}
 	r.now = end
 	r.rejected()
-	r.captureCanvases()
 	r.feed()
+	r.captureCanvases()
 	r.runKids(d)
 	r.runFrames(d)
 	r.reduceMemory()

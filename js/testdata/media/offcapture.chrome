@@ -1,0 +1,11 @@
+track live {"aspectRatio":2,"deviceId":"string","frameRate":60,"height":20,"resizeMode":"none","width":40}
+undrawn rs=0
+resize rs=4 vw=40x20
+loadedmetadata rs=4 vw=40x20
+resize rs=4 vw=40x20
+drawn rs=4 vw=40x20
+resize rs=4 vw=60x20
+resized rs=4 vw=60x20
+w resize vw=30x30
+w resize vw=30x30
+worker rs=4

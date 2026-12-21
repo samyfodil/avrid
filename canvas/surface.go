@@ -130,7 +130,8 @@ func (s *Surface) CopyFrom(src *Surface) {
 	if s.W != src.W || s.H != src.H {
 		return
 	}
-	s.Changed, s.Unclamped = true, src.Unclamped
+	s.Drew()
+	s.Unclamped = src.Unclamped
 	copy(s.Pix(), src.Pix())
 }
 
