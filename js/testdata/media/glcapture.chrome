@@ -1,0 +1,6 @@
+gl true
+undrawn rs=0
+resize rs=4 vw=40x20
+loadedmetadata rs=4 vw=40x20
+resize rs=4 vw=40x20
+drawn rs=4 vw=40x20

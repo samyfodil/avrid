@@ -114,8 +114,13 @@ func (r *Runtime) canvasHost(set func(string, func(c wjs.FunctionCall) (wjs.Valu
 		return nothing()
 	})
 	// cvDraws is [draws, changed] for a canvas: how many times its bitmap
-	// was drawn on, and whether since the page last rendered.
+	// was drawn on, and whether since the page last rendered. A WebGL
+	// canvas's bitmap is brought up to what was drawn first, as its frame
+	// is taken when the task that drew ends.
 	set("cvDraws", func(c wjs.FunctionCall) (wjs.Value, error) {
+		if g := r.gl[u32(c, 0)]; g != nil && g.Stale {
+			r.copyGL(u32(c, 0), g, g.Snapshot)
+		}
 		d, changed := r.page.NodeOf(u32(c, 0)).CanvasDraws()
 		return r.val([]any{float64(d), changed}), nil
 	})

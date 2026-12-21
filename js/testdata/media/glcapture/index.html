@@ -1,0 +1,21 @@
+<!doctype html><body><script>
+const out = [];
+const wait = ms => new Promise(r => setTimeout(r, ms));
+(async () => {
+  const c = document.createElement('canvas');
+  c.width = 40; c.height = 20;
+  const gl = c.getContext('webgl');
+  out.push('gl ' + !!gl);
+  const v = document.createElement('video');
+  v.muted = true;
+  for (const e of ['loadedmetadata', 'resize']) v.addEventListener(e, () => out.push(`${e} rs=${v.readyState} vw=${v.videoWidth}x${v.videoHeight}`));
+  v.srcObject = c.captureStream();
+  await wait(100);
+  out.push(`undrawn rs=${v.readyState}`);
+  gl.clearColor(1, 0, 0, 1);
+  gl.clear(gl.COLOR_BUFFER_BIT);
+  await wait(500);
+  out.push(`drawn rs=${v.readyState} vw=${v.videoWidth}x${v.videoHeight}`);
+  console.log(out.join('\n'));
+})();
+</script>

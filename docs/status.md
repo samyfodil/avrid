@@ -136,8 +136,7 @@ their settings, capabilities, clones, stats and `stop()`. What they lack:
 - `getUserMedia` finds no camera or microphone, so no track captures one.
 - `applyConstraints` keeps the constraints it is given without applying them to the track's
   settings.
-- A WebGL canvas gives its frames as the page renders, where Chrome takes them as the task that
-  drew ends; a canvas whose control went to an `OffscreenCanvas` gives none.
+- A canvas whose control went to an `OffscreenCanvas` gives no frames.
 
 Media Source Extensions behave as Chrome's: `MediaSource`, `SourceBuffer` and
 `SourceBufferList` with Chrome's `isTypeSupported`, events and exceptions; WebM, fragmented MP4,

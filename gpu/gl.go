@@ -543,9 +543,10 @@ type GL struct {
 	depthView               *wgpu.TextureView
 	staging                 *wgpu.Buffer
 	stride                  uint32
-	// Dirty is set when the drawing buffer has changed since Present.
-	Dirty bool
-	fresh bool
+	// Dirty is set when the drawing buffer has changed since Present, and
+	// Stale when it has changed since Present or Snapshot last copied it.
+	Dirty, Stale bool
+	fresh        bool
 
 	// Unclamped is set when the last Snapshot had a color above its alpha
 	// in a premultiplied drawing buffer (see layout.Image).
@@ -1988,6 +1989,7 @@ func (g *GL) clearTarget(t target, mask uint32) {
 	}
 	g.submit(enc)
 	g.Dirty = g.Dirty || !t.fbo
+	g.Stale = g.Stale || !t.fbo
 }
 
 func (g *GL) submit(enc *wgpu.CommandEncoder) {
@@ -2518,6 +2520,7 @@ func (g *GL) draw(l *linked, t target, mode uint32, first, count int, indexed bo
 	}
 	g.submit(enc)
 	g.Dirty = g.Dirty || !t.fbo
+	g.Stale = g.Stale || !t.fbo
 	return nil
 }
 
@@ -2596,10 +2599,13 @@ func readTextureAt(dev *wgpu.Device, enc *wgpu.CommandEncoder, t *wgpu.Texture, 
 }
 
 // Present copies the drawing buffer into dst, premultiplied RGBA rows of
-// stride bytes, and, unless the context preserves it, clears it.
+// stride bytes, if it is Stale, and, unless the context preserves it,
+// clears it.
 func (g *GL) Present(dst []byte, stride int) error {
-	if err := g.Snapshot(dst, stride); err != nil {
-		return err
+	if g.Stale {
+		if err := g.Snapshot(dst, stride); err != nil {
+			return err
+		}
 	}
 	g.Dirty = false
 	if !g.attrs.PreserveDrawingBuffer {
@@ -2615,7 +2621,7 @@ func (g *GL) Snapshot(dst []byte, stride int) error {
 	if err != nil {
 		return err
 	}
-	g.Unclamped = false
+	g.Unclamped, g.Stale = false, false
 	for y := range g.H {
 		row := dst[y*stride : y*stride+g.W*4]
 		copy(row, px[y*int(g.stride):])

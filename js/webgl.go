@@ -17,8 +17,14 @@ func (r *Runtime) glOf(ref uint32) *gpu.GL { return r.gl[ref] }
 // canvas after the task that drew on it.
 func (r *Runtime) presentGL() {
 	for ref, g := range r.gl {
-		if g.Dirty {
+		switch {
+		case g.Stale:
 			r.copyGL(ref, g, g.Present)
+		case g.Dirty:
+			// Its bitmap has what a snapshot copied of it.
+			if err := g.Present(nil, 0); err != nil {
+				r.report(err)
+			}
 		}
 	}
 }
@@ -43,7 +49,7 @@ func (r *Runtime) copyGL(ref uint32, g *gpu.GL, copy func([]byte, int) error) {
 // snapshot brings the bitmap of the WebGL or WebGPU canvas with handle
 // ref up to what was drawn on it, for a script drawing from the canvas.
 func (r *Runtime) snapshot(ref uint32) {
-	if g := r.gl[ref]; g != nil && g.Dirty {
+	if g := r.gl[ref]; g != nil && g.Stale {
 		r.copyGL(ref, g, g.Snapshot)
 	}
 	if c := r.gpuCanvas[ref]; c != nil && c.Dirty {

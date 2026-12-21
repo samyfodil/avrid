@@ -569,9 +569,10 @@ function captureStream(canvas, args) {
 	if (shared.taintedCanvas?.(canvas)) throw new DOMException(pre + 'Canvas is not origin-clean.', 'SecurityError');
 	const bytes = g.crypto.getRandomValues(new Uint8Array(64));
 	const deviceId = g.btoa(String.fromCharCode(...bytes));
-	const [draws, changed] = h.cvDraws(api.ref(canvas));
+	// A canvas drawn on before gives its frame first.
+	const [draws] = h.cvDraws(api.ref(canvas));
 	const source = { type: 'canvas', canvas, w: canvas.width, h: canvas.height, rate, given, deviceId, requested: true, live: 0,
-		draws: changed ? draws - 1 : draws, first: null, last: null, timer: 0 };
+		draws: draws > 0 ? draws - 1 : 0, first: null, last: null, timer: 0 };
 	const stream = newStream([newTrack('video', source, deviceId)]);
 	capturing.add(source);
 	h.capturing(true);

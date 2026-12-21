@@ -214,7 +214,7 @@ func (g *GL) writeColor(c *colorTarget, fbo bool, x, y, w, h int, px []texel) {
 		g.fail(OutOfMemory)
 	}
 	if !fbo {
-		g.Dirty = true
+		g.Dirty, g.Stale = true, true
 	}
 }
 
