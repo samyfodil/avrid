@@ -1,6 +1,7 @@
 package js
 
 import (
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -12,7 +13,7 @@ import (
 
 // TestMediaChrome runs the pages of testdata/media.
 func TestMediaChrome(t *testing.T) {
-	servedPages(t, "media", "events", "play", "wav", "mp4", "audio", "mse", "webaudio", "webaudio2", "webrtc", "webrtc2", "webrtc3", "webrtc4", "decode", "ts", "tracks", "cues", "streams")
+	servedPages(t, "media", "events", "play", "wav", "mp4", "audio", "mse", "webaudio", "webaudio2", "webrtc", "webrtc2", "webrtc3", "webrtc4", "decode", "ts", "tracks", "cues", "streams", "srcobject", "capture")
 }
 
 // TestPaymentChrome runs the pages of testdata/payment, as
@@ -24,6 +25,18 @@ func TestPaymentChrome(t *testing.T) {
 // TestFrameUnloadChrome runs the pages of testdata/frames.
 func TestFrameUnloadChrome(t *testing.T) {
 	servedPages(t, "frames", "unload")
+}
+
+// crossOrigin makes the responses fetch gives to no-cors requests for a
+// host other than host opaque, as the browser's CORS checks do.
+func crossOrigin(fetch func(*Request) (*Response, error), host string) func(*Request) (*Response, error) {
+	return func(req *Request) (*Response, error) {
+		resp, err := fetch(req)
+		if u, perr := url.Parse(req.URL); err == nil && perr == nil && u.Host != host && req.Mode == "no-cors" {
+			resp.Type = "opaque"
+		}
+		return resp, err
+	}
 }
 
 // servedPages runs the pages of testdata/<group>, each with the files of
@@ -42,7 +55,7 @@ func servedPages(t *testing.T, group string, names ...string) {
 			}
 			l := &logger{t: t}
 			opt := l.opt()
-			opt.Fetch = swServe(dir)
+			opt.Fetch = crossOrigin(swServe(dir), "127.0.0.1:8792")
 			r, err := Open(src, page.Options{Width: 320, Height: 200, BaseURL: "http://127.0.0.1:8792/index.html"}, opt)
 			if err != nil {
 				t.Fatal(err)

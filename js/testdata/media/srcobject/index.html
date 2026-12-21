@@ -1,0 +1,122 @@
+<!doctype html><body><script>
+const out = [];
+const wait = ms => new Promise(r => setTimeout(r, ms));
+const evs = 'loadstart suspend abort error emptied stalled loadedmetadata loadeddata canplay canplaythrough playing waiting seeking seeked ended durationchange play pause ratechange resize volumechange'.split(' ');
+function media(tag, name) {
+  const v = document.createElement(tag);
+  v.muted = true;
+  // Chrome's compositor has a frame's size on a thread of its own, so
+  // the size is not told as the load starts.
+  const st = early => `rs=${v.readyState} ns=${v.networkState} d=${v.duration} p=${v.paused}${early ? '' : ` vw=${v.videoWidth}x${v.videoHeight}`} buf=${v.buffered.length} sk=${v.seekable.length} src=${JSON.stringify(v.currentSrc)}`;
+  for (const e of evs) v.addEventListener(e, () => out.push(`${name} ${e} ${st(['loadstart', 'play', 'waiting'].includes(e))}`));
+  v.st = st;
+  return v;
+}
+function canvas(w = 40, h = 30, draw = true) {
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = h;
+  if (draw) c.getContext('2d').fillRect(0, 0, 10, 10);
+  return c;
+}
+(async () => {
+  // A canvas's frames.
+  let c = canvas();
+  let v = media('video', 'a');
+  const s = c.captureStream();
+  v.srcObject = s;
+  out.push(`a set ${v.st()} same=${v.srcObject === s}`);
+  v.play().then(() => out.push('a play resolved'), e => out.push('a play rejected ' + e.name));
+  await wait(200);
+  out.push(`a t=${v.currentTime}`);
+  c.getContext('2d').fillRect(0, 0, 5, 5);
+  await wait(200);
+  out.push(`a drew t=${v.currentTime.toFixed(1)} ${v.st()}`);
+  c.width = 20;
+  c.getContext('2d').fillRect(0, 0, 5, 5);
+  await wait(200);
+  out.push(`a resized t=${v.currentTime.toFixed(1)} ${v.st()}`);
+  v.currentTime = 0;
+  out.push(`a seek seeking=${v.seeking} t=${v.currentTime.toFixed(1)}`);
+  v.pause();
+  await wait(100);
+  c.getContext('2d').fillRect(0, 0, 5, 5);
+  await wait(200);
+  out.push(`a paused t=${v.currentTime.toFixed(1)}`);
+  s.getTracks()[0].stop();
+  await wait(200);
+  out.push(`a stopped t=${v.currentTime.toFixed(1)} ${v.st()} active=${s.active}`);
+  v.srcObject = null;
+  out.push(`a null ${v.st()} obj=${v.srcObject}`);
+  await wait(100);
+
+  // An empty stream, given a track.
+  v = media('video', 'b');
+  const e = new MediaStream();
+  v.srcObject = e;
+  v.play().then(() => out.push('b play resolved'), e => out.push('b play rejected ' + e.name));
+  await wait(400);
+  out.push(`b empty ${v.st()}`);
+  c = canvas();
+  e.addTrack(c.captureStream().getTracks()[0]);
+  await wait(200);
+  c.getContext('2d').fillRect(0, 0, 5, 5);
+  await wait(200);
+  out.push(`b added ${v.st()}`);
+  v.srcObject = null;
+  await wait(100);
+
+  // Audio only, on a video element.
+  const ac = new AudioContext();
+  v = media('video', 'c');
+  v.srcObject = ac.createMediaStreamDestination().stream;
+  v.play().then(() => out.push('c play resolved'), e => out.push('c play rejected ' + e.name));
+  await wait(200);
+  out.push(`c ${v.st()} t=${v.currentTime}`);
+  v.srcObject = null;
+  await wait(100);
+
+  // An audio element given audio and video.
+  v = media('audio', 'd');
+  const both = ac.createMediaStreamDestination().stream;
+  c = canvas();
+  both.addTrack(c.captureStream().getTracks()[0]);
+  v.srcObject = both;
+  v.play().then(() => out.push('d play resolved'), e => out.push('d play rejected ' + e.name));
+  await wait(300);
+  out.push(`d ${v.st()}`);
+  v.srcObject = null;
+  await wait(100);
+
+  // A track stopped, or a canvas drawn on before, and one not drawn on.
+  v = media('video', 'e');
+  const stopped = canvas().captureStream();
+  stopped.getTracks()[0].stop();
+  v.srcObject = stopped;
+  await wait(200);
+  out.push(`e ${v.st()}`);
+  v.srcObject = canvas(40, 30, false).captureStream();
+  await wait(200);
+  out.push(`e undrawn ${v.st()}`);
+  c = canvas();
+  const early = c.captureStream();
+  await wait(100);
+  v.srcObject = early;
+  await wait(200);
+  out.push(`e late ${v.st()}`);
+  v.setAttribute('src', 'nothing.webm');
+  await wait(100);
+  out.push(`e src ${v.st()}`);
+  v.srcObject = null;
+  await wait(200);
+  out.push(`e src after ${v.st()} err=${v.error?.code}`);
+
+  // A paused element.
+  v = media('video', 'f');
+  v.srcObject = canvas().captureStream();
+  await wait(200);
+  out.push(`f ${v.st()}`);
+  try { v.srcObject = {}; } catch (err) { out.push(err.name + ': ' + err.message); }
+  console.log(out.join('\n'));
+})();
+</script>

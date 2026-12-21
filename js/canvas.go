@@ -113,6 +113,12 @@ func (r *Runtime) canvasHost(set func(string, func(c wjs.FunctionCall) (wjs.Valu
 		}
 		return nothing()
 	})
+	// cvDraws is [draws, changed] for a canvas: how many times its bitmap
+	// was drawn on, and whether since the page last rendered.
+	set("cvDraws", func(c wjs.FunctionCall) (wjs.Value, error) {
+		d, changed := r.page.NodeOf(u32(c, 0)).CanvasDraws()
+		return r.val([]any{float64(d), changed}), nil
+	})
 	set("cvResize", func(c wjs.FunctionCall) (wjs.Value, error) {
 		r.page.NodeOf(u32(c, 0)).ResetCanvas()
 		return nothing()

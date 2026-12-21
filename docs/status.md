@@ -118,12 +118,17 @@ Text tracks behave as Chrome's too: `<track>` elements load WebVTT files, parsed
 parses them (no regions, which Chrome does not enable), and `addTextTrack` makes tracks;
 default tracks are selected automatically, `getCueAsHTML` builds Chrome's tree, and the
 cue timeline fires `enter`, `exit` and `cuechange` as playback and seeks pass the cues.
-Cues are not drawn. What they lack:
+Cues are not drawn. A `MediaStream` set as `srcObject` plays as Chrome's WebMediaPlayerMS plays it:
+its first video track's frames, the first of which has the element's metadata, their sizes and
+times, and its audio at once. `captureStream()` gives Chrome's tracks of what an element loads, its
+video's frames 30 times a second once it has played, and of a stream it plays, which share its
+tracks' state. What they lack:
 - WebM, MP4 (fragmented too), Ogg, WAV, MP3, FLAC and ADTS are demuxed, with Chrome's
   durations; an Ogg stream that does not start at 0 is taken to.
 - A file is fetched whole before it plays.
 - No frame of a video is drawn, and no sound is made.
-- `srcObject` and their `captureStream` are missing.
+- A `MediaSourceHandle` is no `srcObject`.
+- A captured audio track's settings never learn the format of the audio, as none is rendered.
 
 Media streams hold tracks as Chrome's do: `MediaStream` with its track lists, `active` and its
 events, and the tracks of `canvas.captureStream()` and of a `MediaStreamAudioDestinationNode`, with
@@ -131,7 +136,8 @@ their settings, capabilities, clones, stats and `stop()`. What they lack:
 - `getUserMedia` finds no camera or microphone, so no track captures one.
 - `applyConstraints` keeps the constraints it is given without applying them to the track's
   settings.
-- No frame of a canvas track reaches anything that plays or sends it.
+- A WebGL canvas gives its frames as the page renders, where Chrome takes them as the task that
+  drew ends; a canvas whose control went to an `OffscreenCanvas` gives none.
 
 Media Source Extensions behave as Chrome's: `MediaSource`, `SourceBuffer` and
 `SourceBufferList` with Chrome's `isTypeSupported`, events and exceptions; WebM, fragmented MP4,

@@ -1,0 +1,75 @@
+s0 MediaStream active=false n=0 uuid=true
+s1 n=0 same=false
+v loadedmetadata
+v loadedmetadata after s0 n=2
+meta s0 n=2 active=true
+s0 addtrack video live active=true n=2
+s0 active  active=true n=2
+s0 addtrack audio live active=true n=2
+s1 addtrack video live active=true n=2
+s1 active  active=true n=2
+s1 addtrack audio live active=true n=2
+  audio MediaStreamTrack uuid=true label=dev:true devuuid=true id=dev:false state=live muted=false settings={"sampleSize":16} caps={"autoGainControl":[false],"echoCancellation":[false],"noiseSuppression":[false],"sampleSize":{"max":16,"min":16},"voiceIsolation":[false]}
+  video MediaStreamTrack uuid=true label=dev:true devuuid=true id=dev:false state=live muted=false settings={"aspectRatio":1.333,"frameRate":30,"height":24,"resizeMode":"none","width":32} caps={"aspectRatio":{"max":32,"min":0.042},"facingMode":[],"frameRate":{"max":30,"min":0},"height":{"max":24,"min":1},"resizeMode":["none","crop-and-scale"],"width":{"max":32,"min":1}}
+ids differ true
+s2 n=2 active=true
+s2 addtrack video live active=true n=2
+s2 active  active=true n=2
+s2 addtrack audio live active=true n=2
+p rs=0 vw=0x0 moving=false v rs=4
+p resize rs=4 vw=32x24
+p loadedmetadata rs=4 vw=32x24
+p playing rs=4 vw=32x24
+p resize rs=4 vw=32x24
+v ended
+s0 inactive  active=false n=0
+s0 removetrack audio ended active=false n=0
+s0 removetrack video ended active=false n=0
+s1 inactive  active=false n=0
+s1 removetrack audio ended active=false n=0
+s1 removetrack video ended active=false n=0
+s2 inactive  active=false n=0
+s2 removetrack audio ended active=false n=0
+s2 removetrack video ended active=false n=0
+ended s0 n=0 active=false s2 n=0 p rs=4 vw=32x24
+  ended video MediaStreamTrack uuid=true label=dev:true devuuid=true id=dev:false state=ended muted=false settings={} caps={"aspectRatio":{"max":32,"min":0.042},"facingMode":[],"frameRate":{"max":30,"min":0},"height":{"max":24,"min":1},"resizeMode":["none","crop-and-scale"],"width":{"max":32,"min":1}}
+v emptied
+v loadedmetadata
+v loadedmetadata after s0 n=1
+s0 addtrack video live active=true n=1
+s0 active  active=true n=1
+s1 addtrack video live active=true n=1
+s1 active  active=true n=1
+s2 addtrack video live active=true n=1
+s2 active  active=true n=1
+reload s2 n=1 active=true
+  video MediaStreamTrack uuid=true label=dev:true devuuid=true id=dev:false state=live muted=false settings={"aspectRatio":1.333,"frameRate":30,"height":24,"resizeMode":"none","width":32} caps={"aspectRatio":{"max":32,"min":0.042},"facingMode":[],"frameRate":{"max":30,"min":0},"height":{"max":24,"min":1},"resizeMode":["none","crop-and-scale"],"width":{"max":32,"min":1}}
+sk n=2
+sk addtrack video live active=true n=2
+sk active  active=true n=2
+sk addtrack audio live active=true n=2
+sk addtrack video live active=true n=3
+sk reload n=3 audio live,video live,video live
+audio n=1
+  audio MediaStreamTrack uuid=true label=dev:true devuuid=true id=dev:false state=live muted=false settings={"sampleSize":16} caps={"autoGainControl":[false],"echoCancellation":[false],"noiseSuppression":[false],"sampleSize":{"max":16,"min":16},"voiceIsolation":[false]}
+ms now n=1 same=false sid=true
+ms meta sm n=1 sm2 n=1 same=false track same=false idsame=true sid=true MediaStreamTrack label=true
+shared enabled=false hint=text
+sm2 video ended ended muted=false
+stopped sm2 ended sm ended active=false
+su addtrack video live active=true n=1
+su active  active=true n=1
+su inactive  active=true n=1
+su removetrack video ended active=true n=1
+su addtrack video live active=true n=1
+su active  active=true n=1
+su n=1 old=ended new=true obj=false
+sx n=2 ended true,ended true
+sx addtrack video ended active=false n=2
+sx active  active=false n=2
+sx addtrack audio ended active=false n=2
+sx inactive  active=false n=2
+sx later ended true,ended true active=false
+cross SecurityError: Failed to execute 'captureStream' on 'HTMLMediaElement': Cannot capture from element with cross-origin data
+proto len=0 undefined canPlayType,captureStream,load,pause,play,sinkId,setSinkId
+TypeError: Illegal invocation

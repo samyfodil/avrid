@@ -29,7 +29,7 @@ func (r *Runtime) copyGPU(ref uint32, c *gpu.Canvas, copy func([]byte, int) erro
 		r.report(err)
 		return
 	}
-	s.Changed = true
+	s.Drew()
 }
 
 func (r *Runtime) closeGPU() {

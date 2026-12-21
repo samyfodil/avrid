@@ -36,7 +36,8 @@ func (r *Runtime) copyGL(ref uint32, g *gpu.GL, copy func([]byte, int) error) {
 		r.report(err)
 		return
 	}
-	s.Changed, s.Unclamped = true, g.Unclamped
+	s.Drew()
+	s.Unclamped = g.Unclamped
 }
 
 // snapshot brings the bitmap of the WebGL or WebGPU canvas with handle

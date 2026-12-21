@@ -11,6 +11,7 @@
 const { DOMException, EventTarget, needs, illegal, document, accessors, setTimer } = api;
 const made = Symbol();
 const failed = (iface, op) => `Failed to execute '${op}' on '${iface}': `;
+const task = fn => setTimer(fn, 0, [], false);
 
 // dict converts v, a dictionary of type name, as WebIDL does: the members
 // of each of levels, [dictionary, members], base first, each [name,
@@ -357,26 +358,57 @@ const CanvasCaptureMediaStreamTrack = shell('CanvasCaptureMediaStreamTrack', Med
 const tracks = new WeakMap();
 const trackOf = t => tracks.get(t) ?? (() => { throw new TypeError('Illegal invocation'); })();
 const isTrack = v => tracks.has(v);
+// A track is an object of a component, which the tracks of a stream a
+// media element plays and captures share: its id, enabled state and
+// content hint are the component's, its other state each track's own.
 function newTrack(kind, source, label, from = null) {
-	const track = Reflect.construct(EventTarget, [], source.type === 'canvas' ? CanvasCaptureMediaStreamTrack : MediaStreamTrack);
 	// A canvas track's clone is live while its source is, which stops as
 	// its last track ends.
 	let state = from?.state ?? 'live';
-	if (source.type === 'canvas') state = source.live > 0 ? 'live' : 'ended';
-	tracks.set(track, {
-		kind, id: g.crypto.randomUUID(), label, source, streams: new Set(), stats: null, constraints: {},
-		enabled: from?.enabled ?? true, muted: from?.muted ?? source.type === 'remote', state, hint: from?.hint ?? '',
-	});
-	if (state === 'live') source.live = (source.live ?? 0) + 1;
+	if (source.type === 'canvas' && from) state = source.live > 0 ? 'live' : 'ended';
+	const comp = { id: g.crypto.randomUUID(), enabled: from?.comp.enabled ?? true, hint: from?.comp.hint ?? '', live: state === 'live', tracks: new Set() };
+	if (comp.live) source.live = (source.live ?? 0) + 1;
+	const C = source.type === 'canvas' ? CanvasCaptureMediaStreamTrack : MediaStreamTrack;
+	return trackObject(C, kind, source, label, comp, state, from?.muted ?? source.type === 'remote');
+}
+function trackObject(C, kind, source, label, comp, state, muted) {
+	const track = Reflect.construct(EventTarget, [], C);
+	const t = { obj: track, kind, comp, label, source, streams: new Set(), stats: null, constraints: {}, muted, state };
+	tracks.set(track, t);
+	comp.tracks.add(t);
+	(source.tracks ??= new Set()).add(t);
 	return track;
 }
-// ended ends track t, as MediaStreamTrackImpl::PropagateTrackEnded tells
-// its streams.
+// shareTrack is another track of track's component, as
+// MediaStream::Create makes of a descriptor's.
+function shareTrack(track) {
+	const t = trackOf(track);
+	return trackObject(MediaStreamTrack, t.kind, t.source, t.label, t.comp, t.state, t.muted);
+}
+// ended ends track t, as MediaStreamTrackImpl::stopTrack does: its
+// component stops, ending the other tracks of it, which fire ended, and
+// the source with it as its last.
 function ended(t) {
 	if (t.state === 'ended') return;
 	t.state = 'ended';
-	t.source.live--;
+	propagate(t);
+	if (!t.comp.live) return;
+	t.comp.live = false;
+	for (const x of t.comp.tracks) sourceEnded(x);
+	if (--t.source.live === 0) uncapture(t.source);
+}
+// propagate tells track t's sinks and streams that it ended, as
+// MediaStreamTrackImpl::PropagateTrackEnded does.
+function propagate(t) {
+	for (const k of [...t.sinks ?? []]) k.ended();
 	for (const s of [...t.streams]) trackEnded(s);
+}
+// sourceEnded ends track t as its source stops, which fires ended.
+function sourceEnded(t) {
+	if (t.state === 'ended') return;
+	t.state = 'ended';
+	api.fireNative(t.obj, new Event('ended'));
+	propagate(t);
 }
 // An audio track's stats count no frames, as none are delivered.
 const statNames = ['deliveredFrames', 'deliveredFramesDuration', 'totalFrames', 'totalFramesDuration', 'latency', 'averageLatency',
@@ -407,14 +439,14 @@ const hints = { audio: ['', 'speech', 'music'], video: ['', 'motion', 'detail', 
 		Object.defineProperty(P, k, { ...Object.getOwnPropertyDescriptor(P, k), value: f });
 	};
 	get('kind', t => t.kind);
-	get('id', t => t.id);
+	get('id', t => t.comp.id);
 	get('label', t => t.label);
-	attr('enabled', t => t.enabled, (t, v) => { t.enabled = !!v; });
+	attr('enabled', t => t.comp.enabled, (t, v) => { t.comp.enabled = !!v; });
 	get('muted', t => t.muted);
 	get('readyState', t => t.state);
-	attr('contentHint', t => t.hint, (t, v) => {
+	attr('contentHint', t => t.comp.hint, (t, v) => {
 		const h = String(v);
-		if (hints[t.kind].includes(h)) t.hint = h;
+		if (hints[t.kind].includes(h)) t.comp.hint = h;
 	});
 	get('stats', t => {
 		if (t.kind !== 'audio') return null;
@@ -426,18 +458,23 @@ const hints = { audio: ['', 'speech', 'music'], video: ['', 'motion', 'detail', 
 		const s = t.source;
 		switch (s.type) {
 		case 'canvas':
+		case 'element':
+			if (t.kind === 'audio') return { deviceId: s.deviceId, sampleSize: 16 };
 			if (t.state === 'ended') return { deviceId: s.deviceId };
 			return { aspectRatio: s.w / s.h, deviceId: s.deviceId, frameRate: s.rate, height: s.h, resizeMode: 'none', width: s.w };
 		case 'webaudio':
 			return { channelCount: 2, deviceId: s.deviceId, latency: 0.01, sampleRate: s.sampleRate, sampleSize: 16 };
 		}
-		return t.kind === 'audio' ? { deviceId: t.id, sampleSize: 16 } : { deviceId: t.id };
+		return t.kind === 'audio' ? { deviceId: t.comp.id, sampleSize: 16 } : { deviceId: t.comp.id };
 	});
 	op('getConstraints', t => structuredClone(t.constraints));
 	op('getCapabilities', t => {
 		const s = t.source;
+		if (t.kind === 'audio' && s.type === 'element') return { autoGainControl: [false], deviceId: s.deviceId, echoCancellation: [false],
+			noiseSuppression: [false], sampleSize: { max: 16, min: 16 }, voiceIsolation: [false] };
 		switch (s.type) {
 		case 'canvas':
+		case 'element':
 			return { aspectRatio: { max: s.w, min: 1 / s.h }, deviceId: s.deviceId, facingMode: [], frameRate: { max: s.rate, min: 0 },
 				height: { max: s.h, min: 1 }, resizeMode: ['none', 'crop-and-scale'], width: { max: s.w, min: 1 } };
 		case 'webaudio':
@@ -470,7 +507,7 @@ const hints = { audio: ['', 'speech', 'music'], video: ['', 'motion', 'detail', 
 function remoteTrack(kind, id) {
 	const track = newTrack(kind, { type: 'remote' }, id);
 	const t = trackOf(track);
-	t.id = id;
+	t.comp.id = id;
 	return { track, end() { ended(t); } };
 }
 shared.remoteTrack = (kind, id) => remoteTrack(kind, id);
@@ -492,10 +529,212 @@ function captureStream(canvas, args) {
 	if (shared.taintedCanvas?.(canvas)) throw new DOMException(pre + 'Canvas is not origin-clean.', 'SecurityError');
 	const bytes = g.crypto.getRandomValues(new Uint8Array(64));
 	const deviceId = g.btoa(String.fromCharCode(...bytes));
-	const source = { type: 'canvas', canvas, w: canvas.width, h: canvas.height, rate, given, deviceId, requested: true, live: 1 };
-	return newStream([newTrack('video', source, deviceId)]);
+	const [draws, changed] = h.cvDraws(api.ref(canvas));
+	const source = { type: 'canvas', canvas, w: canvas.width, h: canvas.height, rate, given, deviceId, requested: true, live: 0,
+		draws: changed ? draws - 1 : draws, first: null, last: null, timer: 0 };
+	const stream = newStream([newTrack('video', source, deviceId)]);
+	capturing.add(source);
+	h.capturing(true);
+	// A frame rate asks for a frame that often, as TimedCanvasDrawListener
+	// does.
+	if (given && rate > 0) source.timer = setTimer(() => { source.requested = true; }, 1000 / rate, [], true);
+	return stream;
 }
+
+// ── Frames ────────────────────────────────────────────────────────────
+
+// capturing are the canvas sources with tracks live, whose canvases give
+// a frame as a task that drew on them ends: each draw for a source of no
+// frame rate, those asked for else. A frame is [time, width, height],
+// its time in seconds from the source's first.
+const capturing = new Set();
+function uncapture(source) {
+	if (!capturing.delete(source)) return;
+	if (source.timer) api.clearTimer(source.timer);
+	if (!capturing.size) h.capturing(false);
+}
+shared.captureFrames = () => {
+	for (const s of capturing) {
+		const [draws] = h.cvDraws(api.ref(s.canvas));
+		if (draws === s.draws) continue;
+		s.draws = draws;
+		if (s.given && !s.requested) continue;
+		s.requested = false;
+		const t = api.host.now() / 1000;
+		s.first ??= t;
+		s.last = [t - s.first, s.canvas.width, s.canvas.height];
+		for (const x of s.tracks) if (x.state === 'live') for (const k of x.sinks ?? []) k.frame(s.last);
+	}
+};
+// videoSink is a MediaStreamVideoRendererSink of track: it tells frame of
+// the frames its track gives, from the last one its source captured, and
+// gives a black one, of no time, as the track ends, or at once if it has
+// ended or is disabled. Paused, it drops them.
+shared.videoSink = (track, frame) => {
+	const t = trackOf(track);
+	let size = null, on = true, paused = false;
+	const k = {
+		frame(f) {
+			if (!on || paused) return;
+			size = [f[1], f[2]];
+			frame(f);
+		},
+		ended() {
+			task(() => k.frame([0, ...size ?? [2, 2]]));
+		},
+		stop() {
+			on = false;
+			t.sinks.delete(k);
+		},
+		pause() { paused = true; },
+		resume() { paused = false; },
+	};
+	(t.sinks ??= new Set()).add(k);
+	if (t.source.type === 'element') elementFrames(t.source);
+	if (t.state === 'ended' || !t.comp.enabled) k.ended();
+	else if (t.source.last) {
+		const last = t.source.last;
+		task(() => k.frame(last));
+	}
+	return k;
+};
+// watchStream tells w of stream's tracks added and removed and of it
+// going inactive, as WebMediaStreamObserver is.
+shared.watchStream = (stream, w) => {
+	const s = streamOf(stream);
+	s.watchers.add(w);
+	return () => s.watchers.delete(w);
+};
+shared.streamTracks = stream => {
+	const s = streamOf(stream);
+	return { audio: [...s.audio], video: [...s.video], active: s.active };
+};
 shared.webAudioStream = sampleRate => newStream([webAudioTrack(sampleRate)]);
+
+// ── Capture from media elements ──────────────────────────────────────
+
+// addTrackEvents adds track to stream o, firing addtrack, and active if it
+// was not, as MediaStream::AddTrackByComponentAndFireEvents does.
+function addTrackEvents(o, track) {
+	const s = streamOf(o), t = trackOf(track);
+	(t.kind === 'audio' ? s.audio : s.video).push(track);
+	t.streams.add(o);
+	schedule(o, new g.MediaStreamTrackEvent('addtrack', { track }));
+	if (!s.active && t.state !== 'ended') {
+		s.active = true;
+		schedule(o, new Event('active'));
+	}
+	for (const w of s.watchers) w.added?.(track);
+}
+// removeTrackEvents is MediaStream::RemoveTrackByComponentAndFireEvents.
+function removeTrackEvents(o, track) {
+	const s = streamOf(o), t = trackOf(track), from = t.kind === 'audio' ? s.audio : s.video;
+	const i = from.indexOf(track);
+	if (i < 0) return;
+	from.splice(i, 1);
+	t.streams.delete(o);
+	schedule(o, new g.MediaStreamTrackEvent('removetrack', { track }));
+	if (s.active && allEnded(s)) {
+		s.active = false;
+		schedule(o, new Event('inactive'));
+	}
+	for (const w of s.watchers) w.removed?.(track);
+}
+// sharedStream is a stream of the id of stream and new tracks of its
+// tracks' components, as MediaStream::Create makes of its descriptor.
+function sharedStream(stream) {
+	const s = streamOf(stream);
+	const o = newStream([...s.audio, ...s.video].map(shareTrack));
+	streamOf(o).id = s.id;
+	return o;
+}
+// elementTracks adds to stream o the tracks of the media of element el,
+// which m tells of: its video's, then its audio's, as the
+// HtmlVideoElementCapturerSource and HtmlAudioElementCapturerSource of a
+// WebMediaPlayer are, the video at 30 frames a second.
+function elementTracks(o, el, info, m) {
+	const add = (kind, w, h) => {
+		const deviceId = g.crypto.randomUUID();
+		const start = api.host.now() / 1000;
+		addTrackEvents(o, newTrack(kind, { type: 'element', el, deviceId, w, h, rate: 30, m, timer: 0, start }, deviceId));
+	};
+	if (info.hasVideo) add('video', info.width, info.height);
+	if (info.hasAudio) add('audio');
+}
+// stopSources stops the sources of stream o's tracks, muting and ending
+// them, as a cross-origin element's capture does.
+function stopSources(sources) {
+	for (const src of sources)
+		for (const t of src.tracks ?? []) {
+			if (!t.muted) {
+				t.muted = true;
+				api.fireNative(t.obj, new Event('mute'));
+			}
+			if (t.comp.live) {
+				t.comp.live = false;
+				if (--src.live === 0) uncapture(src);
+			}
+			sourceEnded(t);
+		}
+}
+// captureElement is HTMLMediaElementCapture::captureStream of el, whose
+// media m tells of: a stream of new tracks of the components of the
+// stream it plays, or of its media's, which a listener of its
+// loadedmetadata and ended events keeps up with what it loads.
+shared.captureElement = (el, m) => {
+	const o = newStream([]);
+	const sources = new Set();
+	const updateSources = () => {
+		for (const t of streamOf(o).audio.concat(streamOf(o).video)) sources.add(trackOf(t).source);
+		if (m().src && m().opaque) stopSources(sources);
+	};
+	const listener = e => {
+		const info = m();
+		const s = streamOf(o);
+		if (e.type === 'ended') {
+			const list = [...s.audio, ...s.video];
+			for (const t of list) ended(trackOf(t));
+			for (const t of list) removeTrackEvents(o, t);
+			return;
+		}
+		if (info.stream) {
+			for (const t of [...s.audio, ...s.video]) {
+				ended(trackOf(t));
+				removeTrackEvents(o, t);
+			}
+			const from = streamOf(info.stream);
+			for (const t of [...from.audio, ...from.video]) addTrackEvents(o, shareTrack(t));
+		} else elementTracks(o, el, info, m);
+		updateSources();
+	};
+	EventTarget.prototype.addEventListener.call(el, 'loadedmetadata', listener);
+	EventTarget.prototype.addEventListener.call(el, 'ended', listener);
+	const info = m();
+	if (info.stream) return sharedStream(info.stream);
+	elementTracks(o, el, info, m);
+	updateSources();
+	return o;
+};
+// elementFrames sends the frames of an element's video source to its
+// tracks' sinks, the element's current frame 30 times a second while it
+// has one, as HtmlVideoElementCapturerSource::sendNewFrame does, as long
+// as one is.
+function elementFrames(src) {
+	if (src.timer) return;
+	const sinks = () => [...src.tracks].filter(t => t.state === 'live' && t.sinks?.size);
+	src.timer = setTimer(() => {
+		const live = sinks();
+		if (!live.length) {
+			api.clearTimer(src.timer);
+			src.timer = 0;
+			return;
+		}
+		const f = src.m().frame;
+		if (!f) return;
+		const now = api.host.now() / 1000;
+		for (const t of live) for (const k of t.sinks) k.frame([now - src.start, f[0], f[1]]);
+	}, 1000 / src.rate, [], true);
+}
 
 const MediaDeviceInfo = shell('MediaDeviceInfo', null, [['deviceId', 'get'], ['kind', 'get'], ['label', 'get'], ['groupId', 'get'],
 	['toJSON', 'op']]);
@@ -563,7 +802,7 @@ class MediaStream extends EventTarget {
 		needs("'addTrack' on 'MediaStream'", 1, arguments.length, true);
 		if (!isTrack(track)) throw notTrack('addTrack');
 		const t = trackOf(track);
-		if ([...s.audio, ...s.video].some(x => trackOf(x).id === t.id)) return;
+		if ([...s.audio, ...s.video].some(x => trackOf(x).comp === t.comp)) return;
 		(t.kind === 'audio' ? s.audio : s.video).push(track);
 		t.streams.add(this);
 		if (!s.active && t.state !== 'ended') {
@@ -581,7 +820,7 @@ class MediaStream extends EventTarget {
 		const s = streamOf(this);
 		needs("'getTrackById' on 'MediaStream'", 1, arguments.length, true);
 		const id = String(trackId);
-		return [...s.audio, ...s.video].find(t => trackOf(t).id === id) ?? null;
+		return [...s.audio, ...s.video].find(t => trackOf(t).comp.id === id) ?? null;
 	}
 	getTracks() {
 		const s = streamOf(this);

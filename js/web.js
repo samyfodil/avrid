@@ -1902,10 +1902,12 @@ function mediaElementMembers() {
 				if (v != null && !load('media').isStream(v))
 					throw new TypeError("Failed to set the 'srcObject' property on 'HTMLMediaElement': The provided value is not of type '(MediaSourceHandle or MediaStream)'.");
 				objects.set(this, v ?? null);
+				load('playback').members.srcObjectChanged(this, v ?? null);
 			},
 		}),
 		textTracks: accessors({ get textTracks() { return tracks().textTracks(own(this)); } }),
 		addTextTrack: method({ addTextTrack(kind) { return tracks().addTextTrack(own(this), arguments); } }.addTextTrack),
+		captureStream: method({ captureStream() { return media().captureStream(own(this)); } }.captureStream),
 		sinkId: accessors({ get sinkId() { return ''; } }),
 		setSinkId: method({ async setSinkId(sinkId) {
 			needs("'setSinkId' on 'HTMLMediaElement'", 1, arguments.length, true);
@@ -6197,6 +6199,7 @@ function plan(form, go, drop = () => {}) {
 	});
 }
 
-return { closeWatcherEvent, clockDate, tick, resized, visibility, resourced, painted, contentful, elementPainted, shifted, fontsChanged, fontsLaidOut, resourcesArrived, eventTimed, eventsPainted, longTask, longFrame, scriptTimed, receive, workerFailed, goKind, goEntries, goUnbox, goBytes, goMap, arrive: arrived, serialize, revive, cloneError, objectPrototype: Object.prototype, renamed, timing, relocate, trustedText, classCall, formdata, animations, navigate: follow, post,
+const captureFrames = () => shared.captureFrames?.();
+return { closeWatcherEvent, clockDate, tick, captureFrames, resized, visibility, resourced, painted, contentful, elementPainted, shifted, fontsChanged, fontsLaidOut, resourcesArrived, eventTimed, eventsPainted, longTask, longFrame, scriptTimed, receive, workerFailed, goKind, goEntries, goUnbox, goBytes, goMap, arrive: arrived, serialize, revive, cloneError, objectPrototype: Object.prototype, renamed, timing, relocate, trustedText, classCall, formdata, animations, navigate: follow, post,
 	historyAt, go, prune, indicate, refresh, loaded };
 })

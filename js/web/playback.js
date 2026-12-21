@@ -59,6 +59,12 @@ function state(el, byParser = false) {
 			// not disabled as resource selection began, and the pipeline's
 			// ready state the tracks' readiness holds readyState below.
 			textTracks: null, pendingTracks: false, pendingMedia: false, poster: true, selecting: [], playerReady: NOTHING, tracksReady: true,
+			// srcObject is the media provider object assigned, and stream
+			// the player of a MediaStream loaded.
+			srcObject: null, stream: null,
+			// framed is whether the pipeline has played since the load,
+			// which gives the compositor the frames a capture takes.
+			framed: false,
 		};
 		states.set(el, st);
 	}
@@ -148,6 +154,7 @@ const now = () => H.now();
 // mediaTime is where the pipeline is: the playback position.
 function mediaTime(st) {
 	if (st.readyState === NOTHING) return 0;
+	if (st.stream) return st.stream.time;
 	let t = st.pos;
 	if (st.anchor !== null) t += (now() - st.anchor) / 1000 * st.rate;
 	if (st.ended && st.duration !== Infinity) return st.duration;
@@ -218,8 +225,10 @@ function updatePlayState(el) {
 	if (st.paused) active.delete(el);
 	else active.add(el);
 	if (should) {
+		st.stream?.sink?.resume();
 		if (st.anchor === null) {
 			st.anchor = now();
+			st.framed = true;
 			armEnd(el);
 			st.poster = false;
 			marchesOn(el);
@@ -230,6 +239,7 @@ function updatePlayState(el) {
 		if (st.anchor !== null) {
 			rebase(st);
 			st.anchor = null;
+			st.stream?.sink?.pause();
 		}
 		clearTimer(st.endTimer);
 		st.endTimer = 0;
@@ -564,7 +574,7 @@ function resetPlayer(el) {
 	st.width = st.height = 0;
 	st.hasAudio = st.hasVideo = false;
 	st.opaque = false;
-	st.playing = false;
+	st.playing = st.framed = false;
 	st.playerReady = NOTHING;
 }
 
@@ -572,6 +582,12 @@ function closeSource(st) {
 	const ms = st.mse;
 	st.mse = null;
 	if (ms) shared.mseDetach(ms);
+	const p = st.stream;
+	st.stream = null;
+	if (p) {
+		p.sink?.stop();
+		p.unwatch();
+	}
 }
 
 // selectResource is the resource selection algorithm,
@@ -619,7 +635,8 @@ const nextSibling = n => api.wrap(H.next(ref(n))) ?? null;
 function selectMedia(el) {
 	const st = state(el);
 	let mode;
-	if (attr(el, 'src') !== null) mode = 'attribute';
+	if (st.srcObject) mode = 'object';
+	else if (attr(el, 'src') !== null) mode = 'attribute';
 	else {
 		const first = sources(el)[0];
 		if (first) {
@@ -635,8 +652,91 @@ function selectMedia(el) {
 	}
 	st.networkState = LOADING;
 	schedule(el, 'loadstart');
-	if (mode === 'attribute') loadFromAttribute(el);
+	if (mode === 'object') loadStream(el, st.srcObject);
+	else if (mode === 'attribute') loadFromAttribute(el);
 	else loadNextSource(el);
+}
+
+// loadStream plays MediaStream stream, as WebMediaPlayerMS::Load does:
+// the first video track's frames, the first of which has the player's
+// metadata and enough data, and its audio, which has them at once for an
+// audio element or a stream of no video. A stream of neither fails,
+// which leaves the element loading. Its position is its frame's time.
+function loadStream(el, stream) {
+	const st = state(el);
+	st.loadState = 'object';
+	st.src = '';
+	startProgress(el);
+	const p = st.stream = { time: 0, sink: null, video: null, audio: null, first: false, unwatch: null };
+	p.unwatch = shared.watchStream(stream, {
+		added: () => reloadStream(el, p, stream),
+		removed: () => reloadStream(el, p, stream),
+		inactive: () => {
+			if (st.stream === p && st.networkState === LOADING) loadingToIdle(el, true);
+		},
+	});
+	const { audio, video } = shared.streamTracks(stream);
+	if (video.length) startVideo(el, p, video[0]);
+	p.audio = audio[0] ?? null;
+	if (!p.video && !p.audio) {
+		stopTimers(st);
+		return;
+	}
+	if (p.audio && (!isVideo(el) || !p.video)) {
+		st.duration = Infinity;
+		setReadyState(el, METADATA);
+		setReadyState(el, ENOUGH);
+	}
+}
+// startVideo renders the frames of video track t for stream player p.
+function startVideo(el, p, t) {
+	const st = state(el);
+	p.video = t;
+	p.sink?.stop();
+	p.sink = shared.videoSink(t, ([time, w, h]) => {
+		if (st.stream !== p) return;
+		const resized = w !== st.width || h !== st.height;
+		st.width = w;
+		st.height = h;
+		p.time = time;
+		if (!p.first) {
+			p.first = true;
+			task(() => {
+				if (st.stream !== p) return;
+				st.duration = Infinity;
+				setReadyState(el, METADATA);
+				setReadyState(el, ENOUGH);
+				if (isVideo(el)) schedule(el, 'resize');
+			});
+		} else if (resized) task(() => {
+			if (st.stream === p && isVideo(el) && st.readyState > NOTHING) schedule(el, 'resize');
+		});
+	});
+}
+// reloadStream is WebMediaPlayerMS::Reload, as stream's tracks change:
+// a new first track of a kind gets a renderer of its own, none left
+// takes it away.
+function reloadStream(el, p, stream) {
+	const st = state(el);
+	if (st.stream !== p) return;
+	const { audio, video } = shared.streamTracks(stream);
+	// A new renderer has the network loading again.
+	const loading = () => {
+		if (st.networkState === IDLE || st.networkState === NO_SOURCE) startProgress(el);
+		st.networkState = LOADING;
+	};
+	if (!video.length) {
+		p.sink?.stop();
+		p.sink = p.video = null;
+	} else if (video[0] !== p.video) {
+		loading();
+		startVideo(el, p, video[0]);
+	}
+	if (!audio.length) p.audio = null;
+	else if (audio[0] !== p.audio) {
+		loading();
+		p.audio = audio[0];
+	}
 }
 
 function fail(el, message) {
@@ -774,7 +874,8 @@ function loadResource(el, url) {
 function startProgress(el) {
 	const st = state(el);
 	if (!st.progressTimer) st.progressTimer = setTimer(() => {
-		if (st.networkState === LOADING && !st.opaque && st.fetched) {
+		// A stream's player has always made progress.
+		if (st.networkState === LOADING && !st.opaque && (st.fetched || st.stream)) {
 			st.fetched = false;
 			schedule(el, 'progress');
 		}
@@ -1155,6 +1256,23 @@ const members = {
 		if (st.deferred && effectivePreload(el) !== 'none') runDeferred(el);
 	},
 	srcChanged, sourceAdded, sourceRemoved, connected, removed, parsed,
+	// captureStream is HTMLMediaElementCapture::captureStream.
+	captureStream(el) {
+		const st = state(el);
+		if (st.src && st.opaque)
+			throw new DOMException("Failed to execute 'captureStream' on 'HTMLMediaElement': Cannot capture from element with cross-origin data", 'SecurityError');
+		shared.load('media');
+		return shared.captureElement(el, () => ({
+			src: st.src, opaque: st.opaque, stream: shared.load('media').isStream(st.srcObject) ? st.srcObject : null,
+			hasVideo: st.hasVideo, hasAudio: st.hasAudio, width: st.width, height: st.height,
+			frame: st.hasVideo && st.framed && st.readyState >= CURRENT ? [st.width, st.height] : null,
+		}));
+	},
+	// srcObjectChanged runs as el's srcObject is set to o: a load.
+	srcObjectChanged(el, o) {
+		state(el).srcObject = o;
+		invokeLoad(el);
+	},
 	known: el => states.has(el),
 	// What text tracks ask of their media element (js/web/tracks.js).
 	textTracksOf: el => state(el).textTracks,

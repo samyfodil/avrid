@@ -383,7 +383,7 @@ func (c *Context) drawDevice(d *scan.Path, rule scan.FillRule, paint Paint, clea
 			if !r.empty() {
 				c.fillCover(d, rule, false, cover, r)
 				c.shadow(r, cover, &src)
-				c.s.Changed = true
+				c.s.Drew()
 			}
 		}
 		box := c.clipRect().and(c.canvasRect())
@@ -392,7 +392,7 @@ func (c *Context) drawDevice(d *scan.Path, rule scan.FillRule, paint Paint, clea
 		}
 		k := src.color8
 		c.filler.FillColor(d, rule, c.s.Pix(), c.s.W, c.s.H, c.s.Stride()/4, [4]int{box.x0, box.y0, box.x1, box.y1}, [4]uint8{uint8(k[0]), uint8(k[1]), uint8(k[2]), uint8(k[3])})
-		c.s.Changed = true
+		c.s.Drew()
 		return
 	}
 	c.drawCover(bounds(d), func(cover []byte, r irect) {
@@ -428,7 +428,7 @@ func (c *Context) drawCover(r irect, fill func(cover []byte, r irect), paint Pai
 func (c *Context) paintCover(r, box irect, cover []byte, paint Paint, clearing bool) {
 	if clearing {
 		c.composite(box, cover, 0, 0, c.s.W, &source{solid: [4]float32{0, 0, 0, 1}, color8: [4]uint32{0, 0, 0, 255}, alpha: 1}, OpDestinationOut)
-		c.s.Changed = true
+		c.s.Drew()
 		return
 	}
 	src := newSource(paint, c.st.m, c.st.alpha, c.st.smooth)
@@ -437,7 +437,7 @@ func (c *Context) paintCover(r, box irect, cover []byte, paint Paint, clearing b
 		return
 	}
 	c.composite(box, cover, 0, 0, c.s.W, &src, c.st.op)
-	c.s.Changed = true
+	c.s.Drew()
 }
 
 // shadowing reports whether drawing casts a shadow.
@@ -763,7 +763,7 @@ func (c *Context) ClearRect(x, y, w, h float64) {
 			for y := box.y0; y < box.y1; y++ {
 				clear(pix[y*ps+4*box.x0 : y*ps+4*box.x1])
 			}
-			c.s.Changed = true
+			c.s.Drew()
 			return
 		}
 		c.drawCover(ir, func(cover []byte, r irect) {
@@ -948,7 +948,7 @@ func (c *Context) PutImageData(src []byte, w, h, dx, dy, rx, ry, rw, rh int) {
 			d[3] = uint8(a)
 		}
 	}
-	c.s.Changed = true
+	c.s.Drew()
 }
 
 // Images.

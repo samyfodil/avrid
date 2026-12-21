@@ -1,0 +1,141 @@
+<!doctype html><body><script>
+const out = [];
+const wait = ms => new Promise(r => setTimeout(r, ms));
+const once = (o, e) => new Promise(r => o.addEventListener(e, r, { once: true }));
+const J = o => JSON.stringify(o, (k, v) => typeof v === 'number' && !Number.isInteger(v) ? +v.toFixed(3) : v);
+const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+function desc(t) {
+  const s = t.getSettings(), c = t.getCapabilities();
+  const dev = s.deviceId;
+  delete s.deviceId;
+  delete c.deviceId;
+  return `${t.kind} ${t.constructor.name} uuid=${uuid.test(t.id)} label=dev:${t.label === dev && t.getCapabilities().deviceId === dev} devuuid=${uuid.test(dev ?? '')} id=dev:${t.id === dev} state=${t.readyState} muted=${t.muted} settings=${J(s)} caps=${J(c)}`;
+}
+function watch(s, name) {
+  for (const e of ['addtrack', 'removetrack', 'active', 'inactive']) s.addEventListener(e, ev => out.push(`${name} ${e} ${ev.track ? ev.track.kind + ' ' + ev.track.readyState : ''} active=${s.active} n=${s.getTracks().length}`));
+}
+function watchTrack(t, name) {
+  for (const e of ['mute', 'unmute', 'ended']) t.addEventListener(e, () => out.push(`${name} ${t.kind} ${e} ${t.readyState} muted=${t.muted}`));
+}
+(async () => {
+  const v = document.createElement('video');
+  v.muted = true;
+  for (const e of ['loadedmetadata', 'ended', 'emptied']) v.addEventListener(e, () => out.push(`v ${e}`));
+  const s0 = v.captureStream();
+  watch(s0, 's0');
+  out.push(`s0 ${s0.constructor.name} active=${s0.active} n=${s0.getTracks().length} uuid=${uuid.test(s0.id)}`);
+  v.src = 'av.webm';
+  const s1 = v.captureStream();
+  watch(s1, 's1');
+  v.addEventListener('loadedmetadata', () => out.push(`v loadedmetadata after s0 n=${s0.getTracks().length}`));
+  out.push(`s1 n=${s1.getTracks().length} same=${s0 === s1}`);
+  await once(v, 'loadedmetadata');
+  out.push(`meta s0 n=${s0.getTracks().length} active=${s0.active}`);
+  await wait(0);
+  for (const t of s0.getTracks()) out.push('  ' + desc(t));
+  out.push(`ids differ ${s0.getTracks()[0].id !== s1.getTracks()[0].id}`);
+  const s2 = v.captureStream();
+  watch(s2, 's2');
+  out.push(`s2 n=${s2.getTracks().length} active=${s2.active}`);
+  for (const t of s2.getTracks()) watchTrack(t, 's2');
+
+  // Its video played by another element.
+  const p = document.createElement('video');
+  p.muted = true;
+  for (const e of ['loadedmetadata', 'resize', 'playing']) p.addEventListener(e, () => out.push(`p ${e} rs=${p.readyState} vw=${p.videoWidth}x${p.videoHeight}`));
+  p.srcObject = new MediaStream(s2.getVideoTracks());
+  p.play();
+  await wait(200);
+  out.push(`p rs=${p.readyState} vw=${p.videoWidth}x${p.videoHeight} moving=${p.currentTime > 0} v rs=${v.readyState}`);
+  await v.play();
+  await wait(200);
+  v.currentTime = v.duration - 0.1;
+  await once(v, 'ended');
+  await wait(50);
+  out.push(`ended s0 n=${s0.getTracks().length} active=${s0.active} s2 n=${s2.getTracks().length} p rs=${p.readyState} vw=${p.videoWidth}x${p.videoHeight}`);
+  const vt = p.srcObject.getVideoTracks()[0];
+  out.push('  ended ' + desc(vt));
+  v.src = 'v.webm';
+  await once(v, 'loadedmetadata');
+  await wait(50);
+  out.push(`reload s2 n=${s2.getTracks().length} active=${s2.active}`);
+  for (const t of s2.getTracks()) out.push('  ' + desc(t));
+
+  // A source that is not live yet, then one, then another kept.
+  const k = document.createElement('video');
+  k.muted = true;
+  k.src = 'av.webm';
+  await once(k, 'loadedmetadata');
+  const sk = k.captureStream();
+  watch(sk, 'sk');
+  out.push(`sk n=${sk.getTracks().length}`);
+  k.src = 'v.webm';
+  await once(k, 'loadedmetadata');
+  await wait(50);
+  out.push(`sk reload n=${sk.getTracks().length} ${sk.getTracks().map(t => t.kind + ' ' + t.readyState)}`);
+
+  // An audio element.
+  const a = document.createElement('audio');
+  a.src = 'a.ogg';
+  await once(a, 'loadedmetadata');
+  const sa = a.captureStream();
+  out.push(`audio n=${sa.getTracks().length}`);
+  for (const t of sa.getTracks()) out.push('  ' + desc(t));
+
+  // A stream played.
+  const c = document.createElement('canvas');
+  c.getContext('2d').fillRect(0, 0, 5, 5);
+  const cs = c.captureStream();
+  const m = document.createElement('video');
+  m.muted = true;
+  m.srcObject = cs;
+  const sm = m.captureStream();
+  out.push(`ms now n=${sm.getTracks().length} same=${sm === cs} sid=${sm.id === cs.id}`);
+  await once(m, 'loadedmetadata');
+  await wait(50);
+  const sm2 = m.captureStream();
+  const [t0, t2] = [cs.getVideoTracks()[0], sm2.getVideoTracks()[0]];
+  out.push(`ms meta sm n=${sm.getTracks().length} sm2 n=${sm2.getTracks().length} same=${sm2 === cs} track same=${t2 === t0} idsame=${t2.id === t0.id} sid=${sm2.id === cs.id} ${t2.constructor.name} label=${t2.label === t0.label}`);
+  t2.enabled = false;
+  t2.contentHint = 'text';
+  out.push(`shared enabled=${t0.enabled} hint=${t0.contentHint}`);
+  watchTrack(t0, 'cs');
+  watchTrack(t2, 'sm2');
+  t0.stop();
+  await wait(50);
+  out.push(`stopped sm2 ${sm2.getTracks().map(t => t.readyState)} sm ${sm.getTracks().map(t => t.readyState)} active=${sm2.active}`);
+
+  // A captured URL element given a stream.
+  const u = document.createElement('video');
+  u.muted = true;
+  u.src = 'v.webm';
+  const su = u.captureStream();
+  watch(su, 'su');
+  await once(u, 'loadedmetadata');
+  await wait(50);
+  const c2 = document.createElement('canvas');
+  c2.getContext('2d').fillRect(0, 0, 5, 5);
+  const cs2 = c2.captureStream();
+  const old = su.getTracks()[0];
+  u.srcObject = cs2;
+  await once(u, 'loadedmetadata');
+  await wait(50);
+  out.push(`su n=${su.getTracks().length} old=${old.readyState} new=${su.getTracks()[0]?.id === cs2.getTracks()[0].id} obj=${su.getTracks()[0] === cs2.getTracks()[0]}`);
+
+  // Cross origin.
+  const x = document.createElement('video');
+  x.muted = true;
+  const sx = x.captureStream();
+  watch(sx, 'sx');
+  x.src = 'http://localhost:' + location.port + '/av.webm';
+  sx.addEventListener('addtrack', e => watchTrack(e.track, 'sx'));
+  await once(x, 'loadedmetadata');
+  out.push(`sx n=${sx.getTracks().length} ${sx.getTracks().map(t => t.readyState + ' ' + t.muted)}`);
+  await wait(100);
+  out.push(`sx later ${sx.getTracks().map(t => t.readyState + ' ' + t.muted)} active=${sx.active}`);
+  try { x.captureStream(); out.push('cross ok'); } catch (e) { out.push(`cross ${e.name}: ${e.message}`); }
+  out.push(`proto len=${HTMLMediaElement.prototype.captureStream.length} ${typeof HTMLMediaElement.prototype.mozCaptureStream} ${Object.getOwnPropertyNames(HTMLMediaElement.prototype).filter(k => /^(captureStream|setSinkId|sinkId|load|canPlayType|play|pause)$/.test(k))}`);
+  try { HTMLMediaElement.prototype.captureStream.call(document.body); } catch (e) { out.push(`${e.name}: ${e.message}`); }
+  console.log(out.join('\n'));
+})();
+</script>

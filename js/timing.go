@@ -260,6 +260,15 @@ func (r *Runtime) task(fn func()) {
 	r.taskBegins()
 	defer r.taskEnds()
 	fn()
+	r.captureCanvases()
+}
+
+// captureCanvases captures the frames of the canvases tracks capture
+// that were drawn on, as CanvasCaptureHandler does once a task ends.
+func (r *Runtime) captureCanvases() {
+	if r.capturing {
+		r.call(r.captureFrames)
+	}
 }
 
 // inputTask is told as the task of an input begins and ends.

@@ -263,6 +263,9 @@ func (r *Runtime) web(g, api wjs.Value) error {
 	if r.tick, err = out.Get("tick"); err != nil {
 		return err
 	}
+	if r.captureFrames, err = out.Get("captureFrames"); err != nil {
+		return err
+	}
 	clockDate, err := out.Get("clockDate")
 	if err != nil {
 		return err
@@ -603,6 +606,10 @@ func (r *Runtime) webHost() wjs.Value {
 			u = v.String()
 		}
 		r.sendPost(int(id), u)
+		return wjs.Value{}, nil
+	})
+	set("capturing", func(c wjs.FunctionCall) (wjs.Value, error) {
+		r.capturing = c.Argument(0).ToBoolean()
 		return wjs.Value{}, nil
 	})
 	set("wantFrame", func(wjs.FunctionCall) (wjs.Value, error) {

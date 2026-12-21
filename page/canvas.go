@@ -110,6 +110,19 @@ func (n Node) Canvas2D() *canvas.Context {
 	return c
 }
 
+// CanvasDraws is how many times canvas element n's bitmap was drawn on,
+// and whether it was since the page last rendered.
+func (n Node) CanvasDraws() (uint32, bool) {
+	if !n.IsCanvas() {
+		return 0, false
+	}
+	c := n.p.canvases.byID[n.Handle()]
+	if c == nil {
+		return 0, false
+	}
+	return c.Surface().Draws, c.Surface().Changed
+}
+
 // HasCanvas2D reports whether canvas element n has a 2D context, which
 // Canvas2D would otherwise make.
 func (n Node) HasCanvas2D() bool {

@@ -418,7 +418,7 @@ func (c *Context) maskText(gs []layout.TextGlyph, x, y float64, size float32, pa
 			}
 		}
 	}
-	c.s.Changed = true
+	c.s.Drew()
 }
 
 // over paints color c, 8-bit premultiplied, over pixel d covered a, as

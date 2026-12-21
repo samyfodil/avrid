@@ -334,6 +334,11 @@ type Runtime struct {
 	// size as they last saw it, a frame wanted once it is not.
 	tick, resized wjs.Value
 	told          [2]int
+	// captureFrames is web.js's, which captures the frames of the canvases
+	// drawn on that tracks capture, as a task ends and a frame renders
+	// while capturing says there are any.
+	captureFrames wjs.Value
+	capturing     bool
 	// resourced and painted are web.js's, which add a resource's entry,
 	// or give the navigation entry its fetch's timing, and a paint's;
 	// firstPaint is whether the first paint and the first contentful
@@ -2103,6 +2108,7 @@ func (r *Runtime) Advance(d time.Duration) {
 	}
 	r.now = end
 	r.rejected()
+	r.captureCanvases()
 	r.feed()
 	r.runKids(d)
 	r.runFrames(d)
@@ -2450,6 +2456,7 @@ func (r *Runtime) render() error {
 		return err
 	}
 	r.page.FixFocus()
+	r.captureCanvases()
 	r.call(r.tick)
 	if err := r.page.Render(); err != nil {
 		return err

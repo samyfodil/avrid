@@ -33,12 +33,21 @@ type Surface struct {
 	base  pagemem.Mark
 	// Changed is set when the bitmap changes, for the page to render.
 	Changed bool
+	// Draws counts what was drawn on the bitmap, for the tracks that
+	// capture it to see it change.
+	Draws uint32
 	// Unclamped is set while the bitmap has colors above their alpha (see
 	// layout.Image).
 	Unclamped bool
 	// Opaque is set for a context made with alpha: false: its bitmap is
 	// opaque black where nothing is drawn, and stays opaque.
 	Opaque bool
+}
+
+// Drew notes something was drawn on the bitmap.
+func (s *Surface) Drew() {
+	s.Changed = true
+	s.Draws++
 }
 
 // NewSurface makes a w×h transparent surface in mem.
