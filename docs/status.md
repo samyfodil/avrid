@@ -178,7 +178,9 @@ server checks, certificates (ECDSA P-256 and RSA), `getCapabilities` and Chrome'
 gathers one host candidate on each default route, named by an mDNS `.local` host, as Chrome does
 without media permission, and asks the configuration's STUN servers for its address outside: a
 server reflexive candidate for each address they see, retransmitting as Chrome does and firing
-`icecandidateerror` for a server that never answers. Connections connect over UDP: ICE checks with Chrome's pacing,
+`icecandidateerror` for a server that never answers. An ICE restart gathers again with new
+credentials on both sides and moves to the new candidates' pair, the old one carrying the data
+until then. Connections connect over UDP: ICE checks with Chrome's pacing,
 nomination and states, DTLS 1.2 with the certificates checked against the SDP fingerprints, and
 SCTP with data channels (DCEP, ordered or not, partial reliability, stream reset close); events
 fire in Chrome's order, and `getStats` reports the transport, candidates, pair, certificates and
@@ -187,7 +189,7 @@ channels. It connects to Chrome both ways. What it lacks:
   the 1.2 cipher.
 - No mDNS responder or resolver: a peer's `.local` candidates resolve only within the process,
   so other peers are reached through peer-reflexive candidates.
-- No relay or TCP candidates, and no ICE restart once connected. A STUN server is asked once, where
+- No relay or TCP candidates. A STUN server is asked once, where
   Chrome keeps asking it, as keepalives, while the connection lives.
 - No media: no SRTP, so remote tracks stay muted, as no packet reaches them. Sending a `Blob`
   throws `NotSupportedError`.

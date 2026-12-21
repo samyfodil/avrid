@@ -171,6 +171,9 @@ func (pc *PeerConnection) SetLocal(typ string, s *Session) *Error {
 	if typ == Offer {
 		pc.save()
 	}
+	if c := transportContent(s); c != nil {
+		pc.Ufrag, pc.Pwd = c.Transport.Ufrag, c.Transport.Pwd
+	}
 	for i, c := range s.Contents {
 		switch c.Kind {
 		case Audio, Video:

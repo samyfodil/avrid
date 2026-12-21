@@ -1635,12 +1635,15 @@ function connectionState(s) {
 	fire(s.self, event('connectionstatechange'));
 }
 
-// gather gathers s's candidates once its local description is set, and
+// gather gathers s's candidates as its local description is set, and
 // fires what Chrome fires as it does: the gathering state, each candidate
 // as the local description takes it, then the end of them.
 function gather(s) {
-	if (s.gatherStarted) return;
-	s.gatherStarted = true;
+	// Once for each set of local ICE credentials: again as ICE restarts.
+	const d = s.descs.pendingLocal ?? s.descs.currentLocal;
+	const ufrag = d && /\r\na=ice-ufrag:(\S+)/.exec(d.sdp)?.[1];
+	if (s.gatheredUfrag === ufrag) return;
+	s.gatheredUfrag = ufrag;
 	active.add(s);
 	// The STUN servers of the configuration are asked for each host
 	// candidate's address outside; what they answer comes as it does.

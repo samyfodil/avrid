@@ -16,7 +16,7 @@ import (
 // TestMediaChrome runs the pages of testdata/media.
 func TestMediaChrome(t *testing.T) {
 	stunServers(t)
-	servedPages(t, "media", "events", "play", "wav", "mp4", "audio", "mse", "webaudio", "webaudio2", "webrtc", "webrtc2", "webrtc3", "webrtc4", "decode", "ts", "tracks", "cues", "streams", "srcobject", "capture", "webrtc5", "glcapture", "offcapture", "webrtc6")
+	servedPages(t, "media", "events", "play", "wav", "mp4", "audio", "mse", "webaudio", "webaudio2", "webrtc", "webrtc2", "webrtc3", "webrtc4", "decode", "ts", "tracks", "cues", "streams", "srcobject", "capture", "webrtc5", "glcapture", "offcapture", "webrtc6", "webrtc7")
 }
 
 // TestPaymentChrome runs the pages of testdata/payment, as
@@ -109,7 +109,7 @@ func servedPages(t *testing.T, group string, names ...string) {
 			// A frame every 16 ms, as the intersection observers that start
 			// muted autoplay need.
 			// A page that connects over the network keeps to real time.
-			realtime := name == "webrtc3" || name == "webrtc4"
+			realtime := name == "webrtc3" || name == "webrtc4" || name == "webrtc7"
 			// What Chrome logged is the page's console.log; the warnings
 			// and errors the browser adds are not compared.
 			logged := func() []string {

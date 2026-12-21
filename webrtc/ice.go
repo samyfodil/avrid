@@ -33,6 +33,8 @@ const (
 type remoteCand struct {
 	c    *Candidate
 	addr netip.AddrPort
+	// ufrag is the remote ICE ufrag of the candidate's generation.
+	ufrag string
 }
 
 // icePair is a candidate pair: a Connection.
@@ -64,6 +66,7 @@ type icePing struct {
 	pair *icePair
 	sent time.Time
 	use  bool
+	pwd  string
 }
 
 // ice is a connection's ICE agent, which its transport's goroutine runs.
@@ -71,16 +74,50 @@ type ice struct {
 	t                      *Link
 	localUfrag, localPwd   string
 	remoteUfrag, remotePwd string
-	controlling            bool
-	tieBreaker             uint64
-	remotes                []*remoteCand
-	pairs                  []*icePair
-	selected               *icePair
-	hadPair, beenWritable  bool
-	state                  string
-	pending                map[[12]byte]icePing
-	selectedChanges        int
+	// remoteCreds are the remote ufrags and passwords of each generation,
+	// the last the current one.
+	remoteCreds           [][2]string
+	controlling           bool
+	tieBreaker            uint64
+	remotes               []*remoteCand
+	pairs                 []*icePair
+	selected              *icePair
+	hadPair, beenWritable bool
+	state                 string
+	pending               map[[12]byte]icePing
+	selectedChanges       int
 }
+
+func (a *ice) setRemoteCreds(ufrag, pwd string) {
+	a.remoteUfrag, a.remotePwd = ufrag, pwd
+	if _, gen := a.remotePwdOf(ufrag); gen < 0 {
+		a.remoteCreds = append(a.remoteCreds, [2]string{ufrag, pwd})
+	}
+}
+
+// remotePwdOf is the remote password for ufrag and its generation; -1 for
+// a ufrag not known yet.
+func (a *ice) remotePwdOf(ufrag string) (string, int) {
+	for i, c := range a.remoteCreds {
+		if c[0] == ufrag {
+			return c[1], i
+		}
+	}
+	return "", -1
+}
+
+// remoteGen is the generation of r's credentials: the next one for a
+// ufrag not known yet.
+func (a *ice) remoteGen(r *remoteCand) int {
+	if _, g := a.remotePwdOf(r.ufrag); g >= 0 {
+		return g
+	}
+	return len(a.remoteCreds)
+}
+
+// gen is p's generation, as BasicIceController counts it to prefer the
+// pairs of the latest restart.
+func (a *ice) gen(p *icePair) int { return p.local.gen + a.remoteGen(p.remote) }
 
 func (a *ice) pairPriority(p *icePair) uint64 {
 	g, d := uint64(p.local.cand.Priority), uint64(p.remote.c.Priority)
@@ -119,15 +156,22 @@ func (a *ice) addRemote(c *Candidate) {
 			return
 		}
 	}
-	r := &remoteCand{c: c, addr: addr}
+	uf := c.Ufrag
+	if uf == "" {
+		uf = a.remoteUfrag
+	}
+	r := &remoteCand{c: c, addr: addr, ufrag: uf}
 	a.remotes = append(a.remotes, r)
 	for _, s := range a.t.sockets {
 		a.pair(s, r)
 	}
 }
 
+// pair pairs s and r, of one family and one generation: a restart pairs
+// its new sockets with the remote's new candidates only, as Chrome, which
+// prunes the ports of the session before, does.
 func (a *ice) pair(s *hostSocket, r *remoteCand) *icePair {
-	if s.ip.Is4() != r.addr.Addr().Is4() {
+	if s.ip.Is4() != r.addr.Addr().Is4() || s.gen != a.remoteGen(r) {
 		return nil
 	}
 	for _, p := range a.pairs {
@@ -151,12 +195,13 @@ func (a *ice) setRole(controlling bool) {
 
 // ping sends a connectivity check on p.
 func (a *ice) ping(p *icePair) {
-	if a.remoteUfrag == "" {
+	pwd, gen := a.remotePwdOf(p.remote.ufrag)
+	if gen < 0 {
 		return
 	}
 	m := &stunMsg{typ: stunBindingRequest}
 	rand.Read(m.txid[:])
-	m.add(attrUsername, []byte(a.remoteUfrag+":"+a.localUfrag))
+	m.add(attrUsername, []byte(p.remote.ufrag+":"+p.local.ufrag))
 	if a.controlling {
 		m.addUint64(attrIceControlling, a.tieBreaker)
 	} else {
@@ -168,12 +213,12 @@ func (a *ice) ping(p *icePair) {
 	}
 	prflx := (uint32(110)<<24 | p.local.cand.Priority&0xffffff)
 	m.addUint32(attrPriority, prflx)
-	a.pending[m.txid] = icePing{p, a.t.now, use}
+	a.pending[m.txid] = icePing{p, a.t.now, use, pwd}
 	p.sent = a.t.now
 	p.pings++
 	p.reqSent++
 	p.unanswered = append(p.unanswered, a.t.now)
-	a.t.write(p, m.encode([]byte(a.remotePwd)))
+	a.t.write(p, m.encode([]byte(pwd)))
 }
 
 // stun handles a STUN message that came to s from from.
@@ -193,10 +238,7 @@ func (a *ice) stun(s *hostSocket, from netip.AddrPort, b []byte) {
 func (a *ice) request(s *hostSocket, from netip.AddrPort, m *stunMsg) {
 	user, _ := m.get(attrUsername)
 	local, remote, ok := cut(string(user), ':')
-	if !ok || local != a.localUfrag || !m.integrityOK([]byte(a.localPwd)) {
-		return
-	}
-	if a.remoteUfrag != "" && remote != a.remoteUfrag {
+	if !ok || local != s.ufrag || !m.integrityOK([]byte(s.pwd)) {
 		return
 	}
 	if v, ok := m.get(attrIceControlling); ok && a.controlling && len(v) == 8 {
@@ -217,7 +259,7 @@ func (a *ice) request(s *hostSocket, from netip.AddrPort, m *stunMsg) {
 	}
 	res := &stunMsg{typ: stunBindingSuccess, txid: m.txid}
 	res.add(attrXorMappedAddress, xorAddress(m.txid, from))
-	a.t.writeTo(s, from, res.encode([]byte(a.localPwd)))
+	a.t.writeTo(s, from, res.encode([]byte(s.pwd)))
 
 	r := a.remoteAt(from)
 	if r == nil {
@@ -228,7 +270,7 @@ func (a *ice) request(s *hostSocket, from netip.AddrPort, m *stunMsg) {
 		c := &Candidate{Component: 1, Protocol: "udp", Priority: prio, Address: from.Addr().String(), Port: int(from.Port()),
 			Type: "prflx", Ufrag: remote}
 		c.Foundation = Foundation("prflx", c.Address, "udp", "", a.tieBreaker)
-		r = &remoteCand{c: c, addr: from}
+		r = &remoteCand{c: c, addr: from, ufrag: remote}
 		a.remotes = append(a.remotes, r)
 	}
 	p := a.pair(s, r)
@@ -250,12 +292,12 @@ func (a *ice) request(s *hostSocket, from netip.AddrPort, m *stunMsg) {
 func (a *ice) errorResponse(s *hostSocket, from netip.AddrPort, m *stunMsg, code int, reason string) {
 	res := &stunMsg{typ: stunBindingError, txid: m.txid}
 	res.add(attrErrorCode, append([]byte{0, 0, byte(code / 100), byte(code % 100)}, reason...))
-	a.t.writeTo(s, from, res.encode([]byte(a.localPwd)))
+	a.t.writeTo(s, from, res.encode([]byte(s.pwd)))
 }
 
 func (a *ice) response(m *stunMsg) {
 	ping, ok := a.pending[m.txid]
-	if !ok || !m.integrityOK([]byte(a.remotePwd)) {
+	if !ok || !m.integrityOK([]byte(ping.pwd)) {
 		return
 	}
 	delete(a.pending, m.txid)
@@ -327,7 +369,7 @@ func (a *ice) tick() time.Time {
 	// unwritable one first, by priority.
 	var best *icePair
 	for _, p := range a.pairs {
-		if p.timedOut || a.remoteUfrag == "" {
+		if _, gen := a.remotePwdOf(p.remote.ufrag); p.timedOut || gen < 0 {
 			continue
 		}
 		due := p.sent.Add(a.interval(p))
@@ -417,7 +459,10 @@ func (a *ice) better(p, q *icePair) bool {
 	if !a.controlling && p.nominated != q.nominated {
 		return p.nominated
 	}
-	return p.priority > q.priority
+	if p.priority != q.priority {
+		return p.priority > q.priority
+	}
+	return a.gen(p) > a.gen(q)
 }
 
 func cut(s string, sep byte) (string, string, bool) {

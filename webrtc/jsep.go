@@ -125,6 +125,10 @@ type PeerConnection struct {
 	stable         *snapshot
 	restartPending bool
 	link           *Link
+	// gathered is the ufrag the connection last gathered candidates for,
+	// gens how many times it has.
+	gathered string
+	gens     int
 }
 
 // NewPeerConnection is a connection with fresh ICE credentials.
@@ -579,6 +583,13 @@ func answerRole(offer string) string {
 // CreateAnswer is CreateAnswer against the remote offer.
 func (pc *PeerConnection) CreateAnswer() *Session {
 	offer := pc.RemoteDescription().S
+	// An offer with new ICE credentials restarts ICE: the answer has new
+	// ones too, as JsepTransportController's IceRestartPending has it.
+	if cur := pc.CurrentRemote; cur != nil {
+		if was, now := transportContent(cur.S), transportContent(offer); was != nil && now != nil && was.Transport.Ufrag != now.Transport.Ufrag {
+			pc.Ufrag, pc.Pwd = RandomString(4), RandomString(24)
+		}
+	}
 	s := &Session{ID: pc.SessionID, Version: strconv.FormatUint(pc.version, 10), AllowMixed: offer.AllowMixed}
 	pc.version++
 	switch offer.Msid {

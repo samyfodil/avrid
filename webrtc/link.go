@@ -270,14 +270,19 @@ func (l *Link) packet(p packet) {
 func (l *Link) Start(p LinkParams) {
 	l.do(func() {
 		if l.params != nil {
+			// Descriptions after the first may restart ICE with new
+			// credentials, which the new candidates' checks use.
+			l.ice.localUfrag, l.ice.localPwd = p.LocalUfrag, p.LocalPwd
+			l.ice.setRemoteCreds(p.RemoteUfrag, p.RemotePwd)
 			for _, c := range p.Candidates {
 				l.ice.addRemote(c)
 			}
+			l.ice.update()
 			return
 		}
 		l.params = &p
 		l.ice.localUfrag, l.ice.localPwd = p.LocalUfrag, p.LocalPwd
-		l.ice.remoteUfrag, l.ice.remotePwd = p.RemoteUfrag, p.RemotePwd
+		l.ice.setRemoteCreds(p.RemoteUfrag, p.RemotePwd)
 		l.ice.setRole(p.Controlling)
 		for _, c := range append(p.Candidates, l.early...) {
 			l.ice.addRemote(c)

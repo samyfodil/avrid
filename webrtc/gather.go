@@ -66,6 +66,10 @@ type hostSocket struct {
 	ip   netip.Addr
 	name string
 	cand *Candidate
+	// ufrag and pwd are the ICE credentials its checks answer to, and gen
+	// the generation of them: one more for each restart.
+	ufrag, pwd string
+	gen        int
 	// srflx are the server reflexive candidates its binding requests
 	// gave.
 	srflx []*Candidate
@@ -90,12 +94,16 @@ func (pc *PeerConnection) Gather() []*Candidate {
 // GatherWith is Gather, each host candidate then asking servers for its
 // address outside, which comes as an EvCandidate of a server reflexive
 // candidate, or an EvCandidateError; pending is how many such requests it
-// started, after which EvGatherDone comes.
+// started, after which EvGatherDone comes. It gathers once for each set of
+// local ICE credentials, again as ICE restarts.
 func (pc *PeerConnection) GatherWith(servers []STUNServer) (cands []*Candidate, pending int) {
 	l := pc.Link()
-	if l.closed || len(l.sockets) > 0 {
+	if l.closed || pc.gathered == pc.Ufrag {
 		return nil, 0
 	}
+	pc.gathered = pc.Ufrag
+	gen := pc.gens
+	pc.gens++
 	var out []*Candidate
 	var starts []func()
 	for _, ip := range gatherAddrs() {
@@ -117,7 +125,7 @@ func (pc *PeerConnection) GatherWith(servers []STUNServer) (cands []*Candidate, 
 			Ufrag:       pc.Ufrag,
 			NetworkCost: networkCostMax,
 		}
-		s := &hostSocket{conn: conn, ip: ip, name: name, cand: c}
+		s := &hostSocket{conn: conn, ip: ip, name: name, cand: c, ufrag: pc.Ufrag, pwd: pc.Pwd, gen: gen}
 		l.do(func() { l.addSocket(s) })
 		out = append(out, c)
 		start, n := l.stunServers(s, servers)

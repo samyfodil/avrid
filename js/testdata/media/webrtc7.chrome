@@ -1,0 +1,14 @@
+pc1 candidates: host U0 port true, end, --, host U2 port true, end
+pc1 connection: connecting, connected, --
+pc1 gathering: gathering, complete, --, gathering, complete
+pc1 ice: checking, connected, --
+pc1 signaling: have-local-offer, stable, --, negotiationneeded, have-local-offer, stable
+pc2 candidates: host U1 port true, end, --, host U3 port true, end
+pc2 connection: connecting, connected, --
+pc2 gathering: gathering, complete, --, gathering, complete
+pc2 ice: checking, connected, --
+pc2 signaling: have-remote-offer, stable, --, have-remote-offer, stable
+sdp ufrags: offer U0, answer U1, pc1 remote U1 pc2 remote U0, --, offer U2, answer U3, pc1 remote U3 pc2 remote U2
+dc open got before,after
+pc1 transport connected selected local U2 remote U3 ufrag U2 changes 2
+pc2 transport connected selected local U3 remote U2 ufrag U3 changes 2

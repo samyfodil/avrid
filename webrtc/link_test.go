@@ -3,6 +3,8 @@ package webrtc
 import (
 	"bytes"
 	"net/netip"
+	"strconv"
+	"strings"
 	"testing"
 	"time"
 )
@@ -129,5 +131,58 @@ func TestLinkNegotiatedAndAbort(t *testing.T) {
 	b.wait(t, kind(EvChannelClosing))
 	if c := b.wait(t, kind(EvChannelClosed)); !c.Err || c.State != "User-Initiated Abort, reason=Close called" || c.Size != 12 {
 		t.Fatalf("closed with %v %q %d after the peer went", c.Err, c.State, c.Size)
+	}
+}
+
+// TestIceRestart restarts ICE on a connected link: both sides gather
+// again with new credentials and move to the pair of the new candidates,
+// as Chrome does, the data channel open throughout.
+func TestIceRestart(t *testing.T) {
+	a, b := newEnd(t), newEnd(t)
+	defer a.pc.Close()
+	defer b.pc.Close()
+	a.pc.Link().CreateChannel(1, ChannelParams{Label: "x", Ordered: true, MaxRetransmits: -1, MaxLifetime: -1, ID: -1})
+	connect(t, a, b)
+	a.wait(t, kind(EvChannelOpen))
+	rc := b.wait(t, kind(EvRemoteChannel))
+	oldA, oldB := a.pc.Ufrag, b.pc.Ufrag
+
+	a.pc.RestartIce()
+	offer := a.pc.CreateOffer(false)
+	if e := a.pc.SetLocal(Offer, offer); e != nil {
+		t.Fatal(e)
+	}
+	ca := a.pc.Gather()
+	if _, e := b.pc.SetRemote(Offer, offer); e != nil {
+		t.Fatal(e)
+	}
+	answer := b.pc.CreateAnswer()
+	if e := b.pc.SetLocal(Answer, answer); e != nil {
+		t.Fatal(e)
+	}
+	cb := b.pc.Gather()
+	if _, e := a.pc.SetRemote(Answer, answer); e != nil {
+		t.Fatal(e)
+	}
+	if len(ca) != 1 || len(cb) != 1 || a.pc.Ufrag == oldA || b.pc.Ufrag == oldB || ca[0].Ufrag != a.pc.Ufrag || cb[0].Ufrag != b.pc.Ufrag {
+		t.Fatalf("restart gathered %d and %d candidates, ufrags %s→%s, %s→%s", len(ca), len(cb), oldA, a.pc.Ufrag, oldB, b.pc.Ufrag)
+	}
+	for _, c := range ca {
+		b.pc.Link().AddRemoteCandidate(c)
+	}
+	for _, c := range cb {
+		a.pc.Link().AddRemoteCandidate(c)
+	}
+	newPair := func(e Event) bool {
+		return e.Kind == EvSelectedPair && e.Detail == "" && strings.Contains(e.Local, " "+strconv.Itoa(ca[0].Port)+" ") || e.Kind == EvSelectedPair && strings.Contains(e.Local, " "+strconv.Itoa(cb[0].Port)+" ")
+	}
+	a.wait(t, newPair)
+	b.wait(t, newPair)
+	a.pc.Link().Send(1, []byte("after"), false)
+	if m := b.wait(t, kind(EvMessage)); string(m.Data) != "after" || m.Channel != rc.Channel {
+		t.Fatalf("after the restart: %q", m.Data)
+	}
+	if st := a.pc.Link().Stats(); st.LocalUfrag != a.pc.Ufrag || st.SelectedChanges != 2 {
+		t.Fatalf("stats ufrag %s, %d selected pair changes", st.LocalUfrag, st.SelectedChanges)
 	}
 }
