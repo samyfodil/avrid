@@ -309,11 +309,29 @@ func (t *cacheTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	switch req.Method {
 	case http.MethodGet, http.MethodHead:
 	case http.MethodPost, http.MethodDelete, http.MethodPatch, http.MethodPut:
+		// A navigation's post is kept under its upload identifier, which
+		// going back to its entry loads from the cache alone, as Chrome's
+		// HttpCache does.
+		upload := ""
+		if req.Method == http.MethodPost && f.r.upload != 0 {
+			upload = strconv.FormatUint(f.r.upload, 10) + "/" + key
+			if f.cacheMode == "force-cache" {
+				if e := t.cache.get(upload, req.Header); e != nil && (t.bypass == nil || !t.bypass()) {
+					f.fromCache = true
+					return e.response(req), nil
+				}
+				return nil, errCacheMiss
+			}
+		}
 		// One that succeeds makes the response kept stale, as in
 		// Chrome, which lets a PUT with no body pass by.
+		now := time.Now()
 		resp, err := t.next.RoundTrip(req)
 		if err == nil && (req.Method != http.MethodPut || req.ContentLength > 0) && (resp.StatusCode/100 == 2 || resp.StatusCode/100 == 3) {
 			t.cache.drop(key)
+		}
+		if err == nil && upload != "" && storable(resp) {
+			return t.keep(upload, req, resp, now, time.Now()), nil
 		}
 		return resp, err
 	default:
@@ -400,6 +418,12 @@ func (t *cacheTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 		}
 		return resp, nil
 	}
+	return t.keep(key, req, resp, now, came), nil
+}
+
+// keep has the cache keep resp, the answer to req sent at now that came at
+// came, under key once its body has been read.
+func (t *cacheTransport) keep(key string, req *http.Request, resp *http.Response, now, came time.Time) *http.Response {
 	n := &cached{key: key, status: resp.StatusCode, proto: resp.Proto, header: http.Header{}, sent: now, came: came}
 	for k, vs := range resp.Header {
 		if kept(k) {
@@ -416,7 +440,7 @@ func (t *cacheTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 		n.body = b
 		t.cache.put(n)
 	}}
-	return resp, nil
+	return resp
 }
 
 var errCacheMiss = &NetError{Code: "ERR_CACHE_MISS"}

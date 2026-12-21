@@ -580,6 +580,16 @@ func (b *Tab) start(to navigation, from string) {
 			to.entry.Initiator = initiatorOf(from)
 		}
 	}
+	// What a form posts is kept for its entry, under an identifier of its
+	// own, as Chrome's upload identifier.
+	if to.post != nil && to.entry.Post == 0 {
+		if b.posts == nil {
+			b.posts = map[uint64]*posted{}
+		}
+		b.lastPost++
+		to.entry.Post = b.lastPost
+		b.posts[b.lastPost] = to.post
+	}
 	opt.History = js.History{Before: slices.Clone(b.back), After: after, Entry: to.entry, From: to.came, How: to.how, Steps: to.steps, StepAt: to.stepAt}
 	asked, aerr := url.Parse(u)
 	if aerr == nil {
@@ -667,6 +677,12 @@ func (b *Tab) fetchDocument(to navigation, u, from string, began time.Time, l *l
 	}
 	if post := to.post; post != nil {
 		req.Method, req.Body, req.Header = http.MethodPost, post.body, http.Header{"Content-Type": {post.typ}}
+		req.upload = to.entry.Post
+		// A post asks the server again, but going back to it, which only
+		// the cache answers, as Chrome's LOAD_ONLY_FROM_CACHE has it.
+		if to.how != js.Traverse {
+			req.Cache = "no-cache"
+		}
 	}
 	if swc != nil {
 		sw := &js.Request{Method: cmp.Or(req.Method, http.MethodGet), URL: u, Header: req.Header, Body: req.Body, Mode: "navigate", Dest: "document",

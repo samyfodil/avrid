@@ -69,6 +69,10 @@ type Entry struct {
 	// loaded with.
 	Initiator string `json:"initiator,omitempty"`
 	Referrer  string `json:"referrer,omitempty"`
+	// Post identifies what a form posted to load the entry's document, 0
+	// for none: Chrome's upload identifier, under which the HTTP cache
+	// keeps the response, for going back to it.
+	Post uint64 `json:"post,omitempty"`
 	// State and NavState are the entry's classic and navigation API
 	// states, serialized, and Form the state of its document's form
 	// controls, as Page.FormState gives it.

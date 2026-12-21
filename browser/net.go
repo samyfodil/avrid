@@ -113,6 +113,9 @@ type Request struct {
 	// revalidation, which checks with the server whatever the cache holds.
 	stale        func()
 	revalidating bool
+	// upload identifies what a navigation posts, whose response the HTTP
+	// cache keeps under it, 0 for none.
+	upload uint64
 }
 
 // siteFrom is what the Sec-Fetch-Site of r is reckoned from.

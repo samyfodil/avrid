@@ -1,9 +1,11 @@
 package browser
 
 import (
+	"cmp"
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -566,5 +568,123 @@ func TestBackFilesChrome(t *testing.T) {
 	defer mu.Unlock()
 	if g, w := strings.Join(got, "\n"), strings.TrimSpace(string(want)); g != w {
 		t.Errorf("logged\n%s\nwant\n%s", g, w)
+	}
+}
+
+// TestBackPostChrome posts a form, goes on to another page and back, and
+// reloads, as Chrome 143 does (zz_loc/postback.mjs): going back loads
+// the posted page from the HTTP cache, without asking the server, whatever
+// its Cache-Control says but no-store, which fails it with
+// net::ERR_CACHE_MISS; a reload posts it again. A form's post asks for
+// max-age=0.
+func TestBackPostChrome(t *testing.T) {
+	var mu sync.Mutex
+	var out []string
+	n := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		mu.Lock()
+		defer mu.Unlock()
+		out = append(out, fmt.Sprintf("server %s %s %s cc=%s", r.Method, r.URL.RequestURI(), body, cmp.Or(r.Header.Get("Cache-Control"), "-")))
+		w.Header().Set("Content-Type", "text/html")
+		switch r.URL.Path {
+		case "/form":
+			fmt.Fprintf(w, `<link rel=icon href="data:,"><form method=post action="/result%s"><input name=a value=1><button>go</button></form>`, strings.TrimPrefix(r.URL.RequestURI(), "/form"))
+		case "/result":
+			switch r.URL.RawQuery {
+			case "nostore":
+				w.Header().Set("Cache-Control", "no-store")
+			case "nocache":
+				w.Header().Set("Cache-Control", "no-cache")
+			case "maxage0":
+				w.Header().Set("Cache-Control", "max-age=0")
+			}
+			n++
+			fmt.Fprintf(w, `<link rel=icon href="data:,"><title>r%d</title>result %d`, n, n)
+		default:
+			w.Write([]byte(`<link rel=icon href="data:,"><title>other</title>other`))
+		}
+	}))
+	ctx := context.Background()
+	first := newAutomatedOn(t, ContextOptions{Width: 800, Height: 600}, srv)
+	c := first.c
+	first.Close()
+	note := func(s string) {
+		mu.Lock()
+		out = append(out, s)
+		mu.Unlock()
+	}
+	for _, v := range []string{"", "?nostore", "?nocache", "?maxage0"} {
+		p, err := c.NewPage()
+		if err != nil {
+			t.Fatal(err)
+		}
+		note("== " + cmp.Or(v, "plain"))
+		if _, err := p.Goto(ctx, srv.URL+"/form"+v, GotoOptions{}); err != nil {
+			t.Fatal(err)
+		}
+		if err := p.Locator("button").Click(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if err := p.WaitForURL(ctx, Glob("**/result*"), GotoOptions{}); err != nil {
+			t.Fatal(err)
+		}
+		title, _ := p.Title(ctx)
+		note("title " + title)
+		if _, err := p.Goto(ctx, srv.URL+"/other", GotoOptions{}); err != nil {
+			t.Fatal(err)
+		}
+		if r, err := p.Back(ctx, GotoOptions{}); err != nil {
+			e := err.Error()
+			note("back error " + e[strings.LastIndex(e, "net::"):])
+		} else {
+			title, _ := p.Title(ctx)
+			n, _ := p.Evaluate(ctx, "history.length", nil)
+			u, _ := p.URL(ctx)
+			note(fmt.Sprintf("back status=%d title=%s url=%s entries=%s", r.Status, title, strings.TrimPrefix(u, srv.URL), n))
+			if r, err := p.Reload(ctx, GotoOptions{}); err != nil {
+				note("reload error " + err.Error())
+			} else {
+				title, _ := p.Title(ctx)
+				note(fmt.Sprintf("reload status=%d title=%s", r.Status, title))
+			}
+		}
+		p.Close()
+	}
+	mu.Lock()
+	got := strings.Join(out, "\n")
+	mu.Unlock()
+	want := `== plain
+server GET /form  cc=-
+server POST /result a=1 cc=max-age=0
+title r1
+server GET /other  cc=-
+back status=200 title=r1 url=/result entries=4
+server POST /result a=1 cc=max-age=0
+reload status=200 title=r2
+== ?nostore
+server GET /form?nostore  cc=-
+server POST /result?nostore a=1 cc=max-age=0
+title r3
+server GET /other  cc=-
+back error net::ERR_CACHE_MISS
+== ?nocache
+server GET /form?nocache  cc=-
+server POST /result?nocache a=1 cc=max-age=0
+title r4
+server GET /other  cc=-
+back status=200 title=r4 url=/result?nocache entries=4
+server POST /result?nocache a=1 cc=max-age=0
+reload status=200 title=r5
+== ?maxage0
+server GET /form?maxage0  cc=-
+server POST /result?maxage0 a=1 cc=max-age=0
+title r6
+server GET /other  cc=-
+back status=200 title=r6 url=/result?maxage0 entries=4
+server POST /result?maxage0 a=1 cc=max-age=0
+reload status=200 title=r7`
+	if got != want {
+		t.Errorf("got\n%s\nwant\n%s", got, want)
 	}
 }

@@ -636,9 +636,9 @@ const before = session.before ?? [], after = session.after ?? [];
 // had, session.own, at entry ownAt of them.
 const own = session.own ?? [];
 const entries = own.length === 0 ? [{ url: h.url(), state: h.historyState(0) ?? null, navState: h.historyState(1), key: session.entry.key || uuid(), id: session.entry.id || uuid(),
-	restoration: session.entry.restoration, initiator: session.entry.initiator, referrer: session.entry.referrer }] :
+	restoration: session.entry.restoration, initiator: session.entry.initiator, referrer: session.entry.referrer, post: session.entry.post }] :
 	own.map((e, k) => ({ url: k === (session.ownAt ?? 0) ? h.url() : e.url, state: h.historyState(0, k) ?? null, navState: h.historyState(1, k), key: e.key || uuid(), id: e.id || uuid(),
-		restoration: e.restoration, initiator: e.initiator, referrer: e.referrer, scroll: e.scroll }));
+		restoration: e.restoration, initiator: e.initiator, referrer: e.referrer, scroll: e.scroll, post: e.post }));
 let current = own.length === 0 ? 0 : session.ownAt ?? 0;
 const activated = entries[current];
 const ours = new WeakSet(entries);
@@ -6157,7 +6157,7 @@ function formdata(form, list, user) {
 const historyAt = () => {
 	const at = [g.scrollX, g.scrollY];
 	const list = entries.map((e, i) => ({ url: e.url, key: e.key, id: e.id, scroll: i === current ? at : e.scroll, restoration: e.restoration, initiator: e.initiator,
-		referrer: e.referrer }));
+		referrer: e.referrer, post: e.post }));
 	return [JSON.stringify({ at: current, entries: list }), entries.map(e => [e.state, e.navState])];
 };
 const go = (i, user) => traverse(i, { user });

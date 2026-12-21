@@ -243,11 +243,16 @@ const gpuRetry, gpuRetryMax = 5 * time.Second, 5 * time.Minute
 // A Tab is a page in a window, with the pages visited before and after it,
 // as a browser's tab has them. It is not safe for concurrent use.
 type Tab struct {
-	win     Window
-	opt     Options
-	rt      *js.Runtime
-	res     *resources
-	loading *loading
+	// posts are what forms posted to load the documents of the session
+	// history's entries, by their Post, which going back to one or
+	// reloading it sends again.
+	posts    map[uint64]*posted
+	lastPost uint64
+	win      Window
+	opt      Options
+	rt       *js.Runtime
+	res      *resources
+	loading  *loading
 	// parsed is set while the page shown has only been parsed, its async,
 	// deferred and module scripts and load events left to run once it has
 	// been painted.
@@ -901,6 +906,7 @@ func (b *Tab) traverse(delta int) {
 	}
 	to.entry = all[i]
 	to.url = to.entry.URL
+	to.post = b.posts[to.entry.Post]
 	if !b.allowed(to.url, "") {
 		return
 	}
@@ -935,6 +941,7 @@ func (b *Tab) reloadFrom(user bool, from string) {
 	if at, here := b.entries(); len(here) > 0 {
 		to.entry, to.came = here[at], here[at]
 		to.steps, to.stepAt = here, at
+		to.post = b.posts[to.entry.Post]
 	}
 	if from != "" {
 		// A page that reloads itself made the entry it reloads.
