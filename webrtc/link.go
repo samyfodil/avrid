@@ -27,6 +27,11 @@ type Event struct {
 	// Local and Remote are the selected pair's candidates, as
 	// RTCIceCandidate.candidate has them.
 	Local, Remote string
+	// Candidate is the candidate an EvCandidate gathered, whose State is
+	// the URL of the server it came from. An EvCandidateError's State is
+	// the server's URL, ID its error code, Detail its text and Size the
+	// host candidate's port.
+	Candidate *Candidate
 }
 
 // Event kinds.
@@ -42,6 +47,10 @@ const (
 	EvSent
 	EvChannelClosing
 	EvChannelClosed
+	EvCandidate
+	EvCandidateError
+	// EvGatherDone tells that no binding request Gather started is left.
+	EvGatherDone
 )
 
 // ChannelParams are a data channel's parameters, as createDataChannel
@@ -117,6 +126,10 @@ type Link struct {
 	early     []*Candidate
 	held      [][]byte
 	sctpState string
+	// bindings are the STUN binding requests under way, and gathering
+	// how many requests Gather started have not ended.
+	bindings  []*binding
+	gathering int
 }
 
 func newLink(cert *Certificate) *Link {
@@ -174,7 +187,7 @@ func (l *Link) run() {
 }
 
 func (l *Link) tick() time.Time {
-	next := l.now.Add(time.Hour)
+	next := l.tickBindings()
 	if l.params != nil {
 		next = minTime(next, l.ice.tick())
 	}
@@ -233,6 +246,9 @@ func (l *Link) packet(p packet) {
 	b := p.b
 	switch {
 	case isStun(b):
+		if m, err := parseStun(b); err == nil && l.bindingResponse(p.s, m) {
+			break
+		}
 		l.ice.stun(p.s, p.from, b)
 	case len(b) > 0 && b[0] >= 20 && b[0] <= 63:
 		if !l.ice.received(p.s, p.from, len(b)) || l.dtls == nil {
@@ -714,6 +730,7 @@ func (l *Link) Stats() *Stats {
 			SelectedChanges: l.ice.selectedChanges}
 		for _, s := range l.sockets {
 			st.Local = append(st.Local, s.cand)
+			st.Local = append(st.Local, s.srflx...)
 		}
 		if d := l.dtls; d != nil {
 			st.DtlsState, st.DTLSClient, st.RemoteCert = d.state, d.client, d.peerCertDER

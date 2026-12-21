@@ -66,6 +66,9 @@ type hostSocket struct {
 	ip   netip.Addr
 	name string
 	cand *Candidate
+	// srflx are the server reflexive candidates its binding requests
+	// gave.
+	srflx []*Candidate
 }
 
 // Link is the connection's link, made as it first needs one.
@@ -80,11 +83,21 @@ func (pc *PeerConnection) Link() *Link {
 // media permission: one UDP candidate on each default route's address,
 // named by a random .local host name in place of the address.
 func (pc *PeerConnection) Gather() []*Candidate {
+	cands, _ := pc.GatherWith(nil)
+	return cands
+}
+
+// GatherWith is Gather, each host candidate then asking servers for its
+// address outside, which comes as an EvCandidate of a server reflexive
+// candidate, or an EvCandidateError; pending is how many such requests it
+// started, after which EvGatherDone comes.
+func (pc *PeerConnection) GatherWith(servers []STUNServer) (cands []*Candidate, pending int) {
 	l := pc.Link()
 	if l.closed || len(l.sockets) > 0 {
-		return nil
+		return nil, 0
 	}
 	var out []*Candidate
+	var starts []func()
 	for _, ip := range gatherAddrs() {
 		conn, err := net.ListenUDP("udp", net.UDPAddrFromAddrPort(netip.AddrPortFrom(ip, 0)))
 		if err != nil {
@@ -107,8 +120,18 @@ func (pc *PeerConnection) Gather() []*Candidate {
 		s := &hostSocket{conn: conn, ip: ip, name: name, cand: c}
 		l.do(func() { l.addSocket(s) })
 		out = append(out, c)
+		start, n := l.stunServers(s, servers)
+		starts, pending = append(starts, start), pending+n
 	}
-	return out
+	if pending > 0 {
+		l.do(func() {
+			l.gathering += pending
+			for _, f := range starts {
+				f()
+			}
+		})
+	}
+	return out, pending
 }
 
 // gatherAddrs are the addresses Gather gathers on; tests may change it.

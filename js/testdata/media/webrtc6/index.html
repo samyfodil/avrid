@@ -1,0 +1,26 @@
+<!doctype html><body><script>
+// Gathers with a STUN server at 127.0.0.1:3478 that answers with the
+// address it sees and one at 127.0.0.1:3477 that answers 400 Bad Request.
+const out = [];
+const mask = s => s.replace(/[0-9a-f-]{36}\.local/g, 'NAME.local').replace(/\b\d+\.\d+\.\d+\.\d+\b(?! rport)/g, m => m === '0.0.0.0' ? m : 'A.B.C.D').replace(/^(a=)?candidate:\d+/, '$1candidate:F').replace(/ (\d{4,5}) typ/, ' P typ').replace(/ ufrag \S+/, ' ufrag U');
+(async () => {
+  const pc = new RTCPeerConnection({ iceServers: [{ urls: ['stun:127.0.0.1:3478', 'stun:127.0.0.1:3477'] }, { urls: 'stun:127.0.0.1:3478' }] });
+  pc.onicegatheringstatechange = () => out.push('gathering ' + pc.iceGatheringState);
+  pc.onicecandidateerror = e => out.push(`error address=${e.address} port=${typeof e.port} url=${e.url} code=${e.errorCode} text=${e.errorText} host=${e.hostCandidate.replace(/\d+$/, 'P')}`);
+  let hostPort;
+  const done = new Promise(r => pc.onicecandidate = e => {
+    if (!e.candidate) { out.push('end'); r(); return; }
+    const c = e.candidate;
+    if (c.type === 'host') hostPort = c.port;
+    out.push(`cand ${c.type} ${mask(c.candidate)} url=${c.url} address=${mask(c.address)} port=${c.type === 'srflx' ? c.port === hostPort : typeof c.port} rel=${c.relatedAddress}:${c.relatedPort} prio=${c.priority} proto=${c.protocol} comp=${c.component} mid=${c.sdpMid}`);
+  });
+  pc.createDataChannel('x');
+  await pc.setLocalDescription();
+  await done;
+  out.push(...pc.localDescription.sdp.split('\r\n').filter(l => l.startsWith('a=candidate')).map(mask));
+  const st = await pc.getStats();
+  st.forEach(v => { if (v.type === 'local-candidate' && v.candidateType === 'srflx') out.push(`stat srflx address=${mask(v.address)} url=${v.url} prio=${v.priority} proto=${v.protocol} relayProtocol=${v.relayProtocol}`); });
+  pc.close();
+  console.log(out.join('\n'));
+})();
+</script>

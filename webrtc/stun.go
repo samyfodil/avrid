@@ -21,6 +21,7 @@ const (
 	attrUsername         = 0x0006
 	attrMessageIntegrity = 0x0008
 	attrErrorCode        = 0x0009
+	attrMappedAddress    = 0x0001
 	attrXorMappedAddress = 0x0020
 	attrPriority         = 0x0024
 	attrUseCandidate     = 0x0025

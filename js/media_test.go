@@ -1,6 +1,8 @@
 package js
 
 import (
+	"encoding/binary"
+	"net"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -13,7 +15,8 @@ import (
 
 // TestMediaChrome runs the pages of testdata/media.
 func TestMediaChrome(t *testing.T) {
-	servedPages(t, "media", "events", "play", "wav", "mp4", "audio", "mse", "webaudio", "webaudio2", "webrtc", "webrtc2", "webrtc3", "webrtc4", "decode", "ts", "tracks", "cues", "streams", "srcobject", "capture", "webrtc5", "glcapture", "offcapture")
+	stunServers(t)
+	servedPages(t, "media", "events", "play", "wav", "mp4", "audio", "mse", "webaudio", "webaudio2", "webrtc", "webrtc2", "webrtc3", "webrtc4", "decode", "ts", "tracks", "cues", "streams", "srcobject", "capture", "webrtc5", "glcapture", "offcapture", "webrtc6")
 }
 
 // TestPaymentChrome runs the pages of testdata/payment, as
@@ -25,6 +28,48 @@ func TestPaymentChrome(t *testing.T) {
 // TestFrameUnloadChrome runs the pages of testdata/frames.
 func TestFrameUnloadChrome(t *testing.T) {
 	servedPages(t, "frames", "unload")
+}
+
+// stunServers serves STUN on 127.0.0.1 as testdata/media/webrtc6 asks:
+// at port 3478 answering each binding request with the address it came
+// from, at 3477 with 400 Bad Request.
+func stunServers(t *testing.T) {
+	for port, ok := range map[int]bool{3478: true, 3477: false} {
+		conn, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: port})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { conn.Close() })
+		go func() {
+			buf := make([]byte, 1500)
+			for {
+				n, from, err := conn.ReadFromUDPAddrPort(buf)
+				if err != nil {
+					return
+				}
+				if n < 20 || binary.BigEndian.Uint16(buf) != 0x0001 {
+					continue
+				}
+				res := binary.BigEndian.AppendUint16(nil, 0x0101)
+				attr := binary.BigEndian.AppendUint16(nil, 0x0020)
+				attr = binary.BigEndian.AppendUint16(attr, 8)
+				attr = append(attr, 0, 1)
+				attr = binary.BigEndian.AppendUint16(attr, from.Port()^0x2112)
+				ip := from.Addr().Unmap().As4()
+				for i, m := range []byte{0x21, 0x12, 0xa4, 0x42} {
+					attr = append(attr, ip[i]^m)
+				}
+				if !ok {
+					res[1] = 0x11
+					attr = append(binary.BigEndian.AppendUint16(nil, 0x0009), 0, 15, 0, 0, 4, 0)
+					attr = append(attr, "Bad Request\x00"...)
+				}
+				res = binary.BigEndian.AppendUint16(res, uint16(len(attr)))
+				res = append(append(res, buf[4:20]...), attr...)
+				conn.WriteToUDPAddrPort(res, from)
+			}
+		}()
+	}
 }
 
 // crossOrigin makes the responses fetch gives to no-cors requests for a

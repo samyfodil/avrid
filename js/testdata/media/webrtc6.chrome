@@ -1,0 +1,8 @@
+gathering gathering
+cand host candidate:F 1 udp 2113937151 NAME.local P typ host generation 0 ufrag U network-cost 999 url= address=NAME.local port=number rel=null:null prio=2113937151 proto=udp comp=rtp mid=0
+cand srflx candidate:F 1 udp 1677729535 A.B.C.D P typ srflx raddr 0.0.0.0 rport 0 generation 0 ufrag U network-cost 999 url=stun:127.0.0.1:3478 address=A.B.C.D port=true rel=0.0.0.0:0 prio=1677729535 proto=udp comp=rtp mid=0
+gathering complete
+end
+a=candidate:F 1 udp 2113937151 NAME.local P typ host generation 0 network-cost 999
+a=candidate:F 1 udp 1677729535 A.B.C.D P typ srflx raddr 0.0.0.0 rport 0 generation 0 network-cost 999
+stat srflx address=A.B.C.D url=stun:127.0.0.1:3478 prio=1677729535 proto=udp relayProtocol=undefined

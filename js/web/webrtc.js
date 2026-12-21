@@ -1308,19 +1308,20 @@ function stats(s) {
 			if (!id) s.candidateIds.set(key, id = 'I' + h.rtcRandom(8));
 			return id;
 		};
-		const cand = (line, remote) => {
+		const cand = (line, remote, url) => {
 			const f = h.rtcCandidate(line);
 			const o = { id: candidateId(line), timestamp, type: remote ? 'remote-candidate' : 'local-candidate' };
 			const hidden = f[4].endsWith('.local');
 			Object.assign(o, { address: hidden ? '' : f[4], candidateType: f[6], foundation: f[0], ip: hidden ? '' : f[4], isRemote: remote });
 			if (!remote) o.networkType = 'unknown';
 			Object.assign(o, { port: f[5], priority: f[3], protocol: f[2], transportId: 'T01' });
+			if (url) o.url = url;
 			const ufrag = / ufrag (\S+)/.exec(line)?.[1];
 			if (ufrag) o.usernameFragment = ufrag;
 			out.push(o);
 			return o.id;
 		};
-		for (const line of locals) cand(line, false);
+		for (const [line, url] of locals) cand(line, false, url);
 		let pairId;
 		if (pair) {
 			const [local, remote, bs, br, ps, pr, qs, qr, rs, rr, rtt, total, lastSent, lastRecv, nominated, writable, priority] = pair;
@@ -1505,7 +1506,8 @@ function listen() {
 }
 
 const EvIceState = 0, EvSelectedPair = 1, EvDtlsState = 2, EvSctpState = 3, EvChannelID = 4, EvChannelOpen = 5,
-	EvRemoteChannel = 6, EvMessage = 7, EvSent = 8, EvChannelClosing = 9, EvChannelClosed = 10;
+	EvRemoteChannel = 6, EvMessage = 7, EvSent = 8, EvChannelClosing = 9, EvChannelClosed = 10, EvCandidate = 11,
+	EvCandidateError = 12, EvGatherDone = 13;
 
 function linkEvent(pc, kind, st, handle, id, data, binary, size, open, err, local, remote, detail) {
 	const s = connections.get(pc)?.deref();
@@ -1607,6 +1609,15 @@ function linkEvent(pc, kind, st, handle, id, data, binary, size, open, err, loca
 		channelClosed(dc, of(RTCDataChannel, dc), error);
 		break;
 	}
+	case EvCandidate:
+		s.gathered?.({ id, url: st });
+		break;
+	case EvCandidateError:
+		s.gathered?.({ error: new RTCPeerConnectionIceErrorEvent('icecandidateerror', { address: '0.0.0.x', port: size, url: st, errorCode: id, errorText: detail }) });
+		break;
+	case EvGatherDone:
+		s.gathered?.({ done: true });
+		break;
 	}
 }
 
@@ -1631,28 +1642,56 @@ function gather(s) {
 	if (s.gatherStarted) return;
 	s.gatherStarted = true;
 	active.add(s);
-	const cands = h.rtcGather(s.id);
+	// The STUN servers of the configuration are asked for each host
+	// candidate's address outside; what they answer comes as it does.
+	const stun = s.config.iceTransportPolicy === 'relay' ? [] : s.config.iceServers.flatMap(v => v.urls);
+	const [cands, pending] = h.rtcGather(s.id, stun);
 	const iceEvent = c => new RTCPeerConnectionIceEvent('icecandidate', { candidate: c });
+	// Gathering completes once the allocator's relay and TCP phases are
+	// done, 50 ms apart, as Chrome sets its step delay, and each STUN
+	// request has ended.
+	let hosts = false, phases = false, left = pending;
+	const late = [];
+	const complete = () => {
+		if (s.closed || !hosts || !phases || left > 0 || late.length || s.gathering === 'complete') return;
+		s.gathered = null;
+		iceGathering('complete');
+		s.gathering = 'complete';
+		fire(s.self, event('icegatheringstatechange'));
+		fire(s.self, iceEvent(null));
+	};
+	const add = (k, url) => {
+		const c = h.rtcLocalCandidate(s.id, k);
+		if (!c) return;
+		descriptions(s);
+		s.localCandidates.push(candidate({ candidate: c[0], sdpMid: '', sdpMLineIndex: 0, usernameFragment: c[3] }, url));
+		fire(s.self, iceEvent(candidate({ candidate: c[0], sdpMid: c[1], sdpMLineIndex: c[2], usernameFragment: c[3] }, url)));
+	};
+	const flush = () => {
+		if (s.closed) return;
+		const e = late.shift();
+		if (!e) return complete();
+		if (e.error) fire(s.self, e.error);
+		else if (e.done) left = 0;
+		else add(e.id, e.url);
+		task(flush);
+	};
+	s.gathered = e => {
+		late.push(e);
+		if (hosts && late.length === 1) task(flush);
+	};
 	const next = i => {
 		if (s.closed) return;
 		if (i === cands.length) {
-			// The allocator's relay and TCP phases come 50 ms apart, as
-			// Chrome sets its step delay, before gathering completes.
+			hosts = true;
 			setTimer(() => {
-				if (s.closed) return;
-				iceGathering('complete');
-				s.gathering = 'complete';
-				fire(s.self, event('icegatheringstatechange'));
-				fire(s.self, iceEvent(null));
+				phases = true;
+				complete();
 			}, 100, [], false);
+			if (late.length) task(flush);
 			return;
 		}
-		const c = h.rtcLocalCandidate(s.id, cands[i]);
-		if (c) {
-			descriptions(s);
-			s.localCandidates.push(candidate({ candidate: c[0], sdpMid: '', sdpMLineIndex: 0, usernameFragment: c[3] }));
-			fire(s.self, iceEvent(candidate({ candidate: c[0], sdpMid: c[1], sdpMLineIndex: c[2], usernameFragment: c[3] })));
-		}
+		add(cands[i], '');
 		task(() => next(i + 1));
 	};
 	const iceGathering = st => {

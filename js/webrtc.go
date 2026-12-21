@@ -149,6 +149,9 @@ func (r *Runtime) webRTCHost(set func(string, func(c wjs.FunctionCall) (wjs.Valu
 		id := h.keep(pc)
 		pc.Link().OnEvent = func(e webrtc.Event) {
 			r.toMail(func() {
+				if e.Candidate != nil {
+					e.ID = h.keep(e.Candidate)
+				}
 				if h.objs[id] == pc {
 					r.linkEvent(h.fire, id, e)
 				}
@@ -214,7 +217,7 @@ func (r *Runtime) webRTCHost(set func(string, func(c wjs.FunctionCall) (wjs.Valu
 		}
 		var local []any
 		for _, k := range st.Local {
-			local = append(local, k.Attribute(true))
+			local = append(local, []any{k.Attribute(true), k.URL})
 		}
 		var pair any
 		if p := st.Pair; p != nil {
@@ -419,16 +422,24 @@ func (r *Runtime) webRTCHost(set func(string, func(c wjs.FunctionCall) (wjs.Valu
 		pcOf(c).Close()
 		return none, nil
 	})
-	// rtcGather(pc) gathers its candidates, which are the a=candidate
-	// lines rtcLocalCandidate puts in its local description, one by one.
+	// rtcGather(pc, urls) gathers its candidates, which are the
+	// a=candidate lines rtcLocalCandidate puts in its local description,
+	// one by one: [candidates, pending], pending the requests to the STUN
+	// servers of urls, whose candidates and errors come as link events.
 	set("rtcGather", func(c wjs.FunctionCall) (wjs.Value, error) {
 		pc := pcOf(c)
-		cands := pc.Gather()
+		var servers []webrtc.STUNServer
+		for _, u := range r.strings(c.Argument(1)) {
+			if v, e := webrtc.ParseICEServerURL(u, "", ""); e == nil && !v.TURN {
+				servers = append(servers, webrtc.STUNServer{Host: v.Host, Port: v.Port})
+			}
+		}
+		cands, pending := pc.GatherWith(servers)
 		out := make([]any, len(cands))
 		for i, k := range cands {
 			out[i] = h.keep(k)
 		}
-		return r.val(out), nil
+		return r.val([]any{out, pending}), nil
 	})
 	// rtcLocalCandidate(pc, candidate) adds a gathered candidate to the
 	// local description and is its line, mid and m= index.

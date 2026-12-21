@@ -26,6 +26,8 @@ type Candidate struct {
 	Pwd         string
 	NetworkID   uint16
 	NetworkCost uint16
+	// URL is the STUN server's that gave a server reflexive candidate.
+	URL string
 }
 
 const networkCostMax = 999
