@@ -683,9 +683,11 @@ func (b *Tab) fetchDocument(to navigation, u, from string, began time.Time, l *l
 	}
 	var rep Reply
 	req.Reply, req.Timing = &rep, &page.Timing{Start: began}
-	// A response whose headers make it a download is one as they come.
-	req.handOff = func(got Reply) func(io.ReadCloser) {
-		if got.Header.Get("Content-Type") == "" || !isDownload(got.Header, nil) {
+	// A response whose headers make it a download is one as they come,
+	// or one of no Content-Type once its first bytes sniff as a type Chrome
+	// does not show.
+	req.handOff = func(got Reply, head []byte) func(io.ReadCloser) {
+		if got.Header.Get("Content-Type") == "" && head == nil || !isDownload(got.Header, head) {
 			return nil
 		}
 		return func(body io.ReadCloser) {

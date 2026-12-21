@@ -1,6 +1,7 @@
 package browser
 
 import (
+	"bufio"
 	"bytes"
 	"cmp"
 	"compress/flate"
@@ -100,11 +101,12 @@ type Request struct {
 	// route's handler takes it, letting the next of its page's resources
 	// fetched in the background go.
 	turn func()
-	// handOff, if set, is asked as the response's headers come whether
+	// handOff, if set, is asked as the response's headers come, with the
+	// first bytes Chrome sniffs of a response of no Content-Type, whether
 	// what it returns takes the body, decoded, as it comes, which ends the
 	// fetch with net::ERR_ABORTED, as a navigation that becomes a download
 	// does.
-	handOff func(Reply) func(io.ReadCloser)
+	handOff func(rep Reply, head []byte) func(io.ReadCloser)
 }
 
 // siteFrom is what the Sec-Fetch-Site of r is reckoned from.
@@ -293,14 +295,41 @@ func (n *network) do(r *Request, p *url.URL) (*http.Response, []byte, error) {
 		}
 		if r.handOff != nil {
 			rep := Reply{Status: resp.StatusCode, StatusText: statusText(resp), Header: resp.Header, URL: resp.Request.URL.String()}
-			if take := r.handOff(rep); take != nil {
-				body, err := n.decoding(resp)
+			sniffs := resp.Header.Get("Content-Type") == ""
+			if take := r.handOff(rep, nil); take != nil || sniffs {
+				raw := &counted{r: resp.Body}
+				resp.Body = struct {
+					io.Reader
+					io.Closer
+				}{raw, resp.Body}
+				dec, err := n.decoding(resp)
 				if err != nil {
 					resp.Body.Close()
 					return nil, nil, err
 				}
-				take(body)
-				return nil, nil, &NetError{Code: "ERR_ABORTED"}
+				// The first 512 bytes, as MimeSniffingThrottle waits for.
+				in := bufio.NewReaderSize(dec, 512)
+				if sniffs {
+					head, _ := in.Peek(512)
+					take = r.handOff(rep, append([]byte{}, head...))
+				}
+				if take != nil {
+					if r.got != nil {
+						*r.got = rep
+					}
+					take(struct {
+						io.Reader
+						io.Closer
+					}{in, dec})
+					return nil, nil, &NetError{Code: "ERR_ABORTED", Err: errHandedOff}
+				}
+				body, err := io.ReadAll(capRead(in, n.maxBody))
+				dec.Close()
+				resp.Body.Close()
+				if err == nil && f.clock != nil {
+					*r.Timing = f.clock.done(f, resp, raw.n, len(body))
+				}
+				return resp, body, err
 			}
 		}
 		body, encoded, err := n.read(resp)
@@ -689,4 +718,16 @@ func localPath(u *url.URL) string {
 		p = p[1:]
 	}
 	return filepath.FromSlash(p)
+}
+
+// counted counts the bytes read through it.
+type counted struct {
+	r io.Reader
+	n int
+}
+
+func (c *counted) Read(p []byte) (int, error) {
+	n, err := c.r.Read(p)
+	c.n += n
+	return n, err
 }

@@ -403,3 +403,92 @@ done path=ok saveAs=ok`
 		t.Errorf("got\n%s\nwant\n%s", g, want)
 	}
 }
+
+// TestDownloadRequestsChrome checks what a page is told of the requests of
+// its downloads, as Chrome 143 told Playwright: nothing of a link's, which
+// its download manager makes and no route sees, and of a navigation that
+// its response makes a download, by a header or by what it sniffs as, the
+// request, which routes see, its response and its failure with
+// ERR_ABORTED.
+func TestDownloadRequestsChrome(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/":
+			w.Header().Set("Content-Type", "text/html")
+			w.Write([]byte(`<link rel=icon href="data:,"><a id=a href="/file.bin" download>x</a><a id=b href="/att">y</a><a id=c href="/nocto">z</a>`))
+		case "/att":
+			w.Header().Set("Content-Type", "text/plain")
+			w.Header().Set("Content-Disposition", "attachment; filename=a.txt")
+			w.Write([]byte("att"))
+		case "/nocto":
+			w.Header()["Content-Type"] = nil
+			w.Write([]byte{0x50, 0x4b, 3, 4, 0, 0, 0, 0})
+		default:
+			w.Header().Set("Content-Type", "application/octet-stream")
+			w.Write([]byte("bin"))
+		}
+	}))
+	defer srv.Close()
+	p := newAutomatedOn(t, ContextOptions{Width: 800, Height: 600}, srv)
+	ctx := context.Background()
+	var mu sync.Mutex
+	var out []string
+	note := func(s string) {
+		mu.Lock()
+		out = append(out, s)
+		mu.Unlock()
+	}
+	path := func(u string) string { return strings.TrimPrefix(u, srv.URL) }
+	// A route's handler runs as the request event's listeners may, so
+	// where its calls come among the events is not compared.
+	var routed []string
+	if err := p.Route(ctx, URLPattern{}, func(r *Route) {
+		mu.Lock()
+		routed = append(routed, path(r.Request().URL))
+		mu.Unlock()
+		r.Continue()
+	}); err != nil {
+		t.Fatal(err)
+	}
+	p.OnRequest(func(q *Request) { note(fmt.Sprintf("request %s nav=%v", path(q.URL), q.IsNavigation())) })
+	p.OnRequestFailed(func(q *Request, err error) { note("failed " + path(q.URL) + " " + err.Error()) })
+	p.OnRequestFinished(func(q *Request) { note("finished " + path(q.URL)) })
+	p.OnResponse(func(r *Response) { note(fmt.Sprintf("response %s %d", path(r.URL), r.Status)) })
+	if _, err := p.Goto(ctx, srv.URL+"/", GotoOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"a", "b", "c"} {
+		note("-- " + id)
+		d, err := p.ExpectDownload(ctx, func() error { return p.Locator("#" + id).Click(ctx) })
+		if err != nil {
+			t.Fatal(err)
+		}
+		note("download " + path(d.URL()))
+		if _, err := d.Path(); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(300 * time.Millisecond)
+	}
+	mu.Lock()
+	got := strings.Join(out, "\n") + "\nroutes " + strings.Join(routed, " ")
+	mu.Unlock()
+	want := `request / nav=true
+response / 200
+finished /
+-- a
+download /file.bin
+-- b
+request /att nav=true
+response /att 200
+failed /att net::ERR_ABORTED
+download /att
+-- c
+request /nocto nav=true
+response /nocto 200
+failed /nocto net::ERR_ABORTED
+download /nocto
+routes / /att /nocto`
+	if got != want {
+		t.Errorf("got\n%s\nwant\n%s", got, want)
+	}
+}

@@ -95,11 +95,13 @@ func (g *gate) fetch(r *Request) (body []byte, err error) {
 		g.tell(netEvent{kind: netFailed, req: r, err: err})
 		return nil, err
 	}
-	a := g.intercept(r)
+	// The request is told of before the routes see it, as Chrome's
+	// requestWillBeSent comes before its Fetch.requestPaused.
 	g.tell(netEvent{kind: netRequest, req: r})
 	if r.turn != nil {
 		r.turn()
 	}
+	a := g.intercept(r)
 	body, err = g.answer(r, a)
 	if err == nil || r.got.Status != 0 {
 		if cerr := g.corsResponse(r, *r.got); cerr != nil {
@@ -112,6 +114,9 @@ func (g *gate) fetch(r *Request) (body []byte, err error) {
 	switch last := r.last(); {
 	case err == nil:
 		g.responded(last, *r.got, body, true)
+	case errors.Is(err, errHandedOff):
+		g.responded(last, *r.got, nil, false)
+		g.tell(netEvent{kind: netFailed, req: last, err: err})
 	case r.got.Status != 0:
 		g.responded(last, *r.got, nil, true)
 	default:
@@ -312,6 +317,13 @@ func (g *gate) stream(ctx context.Context, r *Request) (s *js.Stream, err error)
 			return s, err
 		}
 	}
+	// A link's download is the download manager's, which no route sees
+	// and no event tells of, as in Chrome.
+	tell := func(e netEvent) {
+		if !r.download {
+			g.tell(e)
+		}
+	}
 	if !r.download {
 		r.initiator = "eventsource"
 	}
@@ -319,8 +331,11 @@ func (g *gate) stream(ctx context.Context, r *Request) (s *js.Stream, err error)
 		return nil, err
 	}
 	end := g.begin()
-	a := g.intercept(r)
-	g.tell(netEvent{kind: netRequest, req: r})
+	tell(netEvent{kind: netRequest, req: r})
+	var a *routeAnswer
+	if !r.download {
+		a = g.intercept(r)
+	}
 	err = panics.Try(func() (err error) {
 		switch {
 		case a == nil:
@@ -338,7 +353,7 @@ func (g *gate) stream(ctx context.Context, r *Request) (s *js.Stream, err error)
 	})
 	if err != nil {
 		end()
-		g.tell(netEvent{kind: netFailed, req: r.last(), err: err})
+		tell(netEvent{kind: netFailed, req: r.last(), err: err})
 		if !r.download {
 			g.logFailed(0, "", err)
 		}
@@ -347,19 +362,19 @@ func (g *gate) stream(ctx context.Context, r *Request) (s *js.Stream, err error)
 	if err := g.corsResponse(r, Reply{Status: s.Status, Header: s.Header, URL: s.URL}); err != nil {
 		s.Body.Close()
 		end()
-		g.tell(netEvent{kind: netFailed, req: r.last(), err: err})
+		tell(netEvent{kind: netFailed, req: r.last(), err: err})
 		return nil, err
 	}
 	last := r.last()
-	g.responded(last, Reply{Status: s.Status, Header: s.Header, URL: s.URL}, nil, false)
 	if !r.download {
+		g.responded(last, Reply{Status: s.Status, Header: s.Header, URL: s.URL}, nil, false)
 		g.logFailed(s.Status, "", nil)
 	}
 	var once sync.Once
 	s.Body = &ending{ReadCloser: s.Body, end: func() {
 		once.Do(func() {
 			end()
-			g.tell(netEvent{kind: netFinished, req: last})
+			tell(netEvent{kind: netFinished, req: last})
 		})
 	}}
 	return s, nil

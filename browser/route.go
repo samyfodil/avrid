@@ -25,6 +25,10 @@ type NetError struct {
 	Err  error
 }
 
+// errHandedOff is under the abort of a navigation whose response became a
+// download, which was told of first.
+var errHandedOff = errors.New("handed off as a download")
+
 func (e *NetError) Error() string { return "net::" + e.Code }
 
 func (e *NetError) Unwrap() error { return e.Err }
