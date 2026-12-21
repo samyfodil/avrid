@@ -262,8 +262,7 @@ func (ch *child) handle(p *Page, ev *browserv1.EventsResponse) {
 		ch.socketEvent(e.WebSocketEvent)
 	case *browserv1.EventsResponse_Download:
 		if p != nil {
-			d := e.Download
-			p.downloads.tell(&Download{p: p, url: d.Url, name: d.Name, body: d.Body})
+			ch.download(p, e.Download)
 		}
 	case *browserv1.EventsResponse_PageOpened:
 		ch.popup(p, e.PageOpened)
@@ -513,6 +512,43 @@ func (ch *child) popup(opener *Page, m *browserv1.PageOpened) {
 		opener.popups.tell(p)
 		c.opened.tell(p)
 	}
+}
+
+// download takes in event e of a download of page p in the child: as it
+// starts, a Download whose Cancel the child does, which ends as the child
+// says it did, or as the page does.
+func (ch *child) download(p *Page, e *browserv1.Download) {
+	if e.Ended {
+		d := p.keptDownload(e.Id)
+		if d == nil {
+			return
+		}
+		p.dropDownload(e.Id)
+		var err error
+		if e.Failure != "" {
+			err = errors.New(e.Failure)
+		}
+		d.end(e.Body, err)
+		return
+	}
+	id := e.Id
+	d := newDownload(p, e.Url, e.Name, func() {
+		act(context.Background(), ch, p, ch.client.CancelDownload, &browserv1.CancelDownloadRequest{PageId: p.id, Id: id})
+	})
+	p.dlMu.Lock()
+	if p.dlKept == nil {
+		p.dlKept = map[uint64]*Download{}
+	}
+	p.dlKept[id] = d
+	p.dlMu.Unlock()
+	go func() {
+		select {
+		case <-d.done:
+		case <-p.dead:
+			d.end(nil, p.err)
+		}
+	}()
+	p.downloads.tell(d)
 }
 
 // shut takes in that page p closed in the child, as its script closed it.

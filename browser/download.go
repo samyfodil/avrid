@@ -5,6 +5,7 @@ import (
 	crand "crypto/rand"
 	"encoding/hex"
 	"errors"
+	"io"
 	"mime"
 	"net/http"
 	"net/url"
@@ -18,23 +19,30 @@ import (
 	"connectrpc.com/connect"
 
 	browserv1 "github.com/samyfodil/avrid/gen/avrid/browser/v1"
+	"github.com/samyfodil/avrid/panics"
 )
 
-// A Download is a file a page downloaded, as Playwright's is: from a link
+// A Download is a file a page downloads, as Playwright's is: from a link
 // with a download attribute, or a navigation answered with an attachment
-// or a type Chrome does not show, which leaves the page where it was.
-// avrid has the whole file before it tells of a download, so each has
-// finished by then.
+// or a type Chrome does not show, which leaves the page where it was. A
+// link's is told of as its response starts, a navigation's once all of
+// it has arrived.
 type Download struct {
 	p         *Page
 	url, name string
+	// done is closed as the download ends, and stop, if set, stops it
+	// while it is under way.
+	done chan struct{}
+	stop func()
 
 	mu sync.Mutex
 	// body is the file until Path writes it to path, and both are dropped
-	// by Delete.
-	body    []byte
-	path    string
-	deleted bool
+	// by Delete; err is why it failed.
+	body     []byte
+	path     string
+	err      error
+	deleted  bool
+	canceled bool
 }
 
 // ErrDownloadStarting is the error of a navigation that became a download,
@@ -45,7 +53,34 @@ var ErrDownloadStarting = errors.New("browser: Download is starting")
 // ContextOptions.RefuseDownloads set.
 var ErrDownloadsRefused = errors.New("browser: the context refuses downloads (ContextOptions.RefuseDownloads)")
 
+// ErrDownloadCanceled is the failure of a download Cancel stopped, as
+// Playwright's is "canceled".
+var ErrDownloadCanceled = errors.New("canceled")
+
 var errDownloadDeleted = errors.New("browser: the download was deleted")
+
+func newDownload(p *Page, u, name string, stop func()) *Download {
+	return &Download{p: p, url: u, name: name, done: make(chan struct{}), stop: stop}
+}
+
+// end ends the download with body, or err if it failed.
+func (d *Download) end(body []byte, err error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	select {
+	case <-d.done:
+		return
+	default:
+	}
+	if d.canceled {
+		err = ErrDownloadCanceled
+	}
+	if err != nil {
+		body = nil
+	}
+	d.body, d.err = body, err
+	close(d.done)
+}
 
 // Page is the page that downloaded the file.
 func (d *Download) Page() *Page { return d.p }
@@ -60,16 +95,20 @@ func (d *Download) URL() string { return d.url }
 // has none.
 func (d *Download) SuggestedFilename() string { return d.name }
 
-// Failure is why the download failed, nil if it did not.
+// Failure is why the download failed, nil if it did not, once it has
+// ended.
 func (d *Download) Failure() error {
 	if d.p.c.opt.RefuseDownloads {
 		return ErrDownloadsRefused
 	}
-	return nil
+	<-d.done
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.err
 }
 
 // Path is the file the download was saved to, in a directory of the
-// context's removed when it closes.
+// context's removed when it closes, once it has ended.
 func (d *Download) Path() (string, error) {
 	if err := d.Failure(); err != nil {
 		return "", err
@@ -96,7 +135,8 @@ func (d *Download) Path() (string, error) {
 	return at, nil
 }
 
-// SaveAs copies the file to path, making the directories it is in.
+// SaveAs copies the file to path, making the directories it is in, once
+// the download has ended.
 func (d *Download) SaveAs(path string) error {
 	from, err := d.Path()
 	if err != nil {
@@ -112,10 +152,26 @@ func (d *Download) SaveAs(path string) error {
 	return os.WriteFile(path, b, 0o644)
 }
 
-// Cancel stops the download if it is under way; avrid's have finished
-// by the time they are told of, so it changes nothing, as Playwright's
-// does for a download done.
-func (d *Download) Cancel() error { return nil }
+// Cancel stops the download if it is under way, which then fails with
+// ErrDownloadCanceled, and waits for it to end; one that has ended it
+// leaves as it is, as Playwright's does.
+func (d *Download) Cancel() error {
+	d.mu.Lock()
+	select {
+	case <-d.done:
+		d.mu.Unlock()
+		return nil
+	default:
+	}
+	d.canceled = true
+	stop := d.stop
+	d.mu.Unlock()
+	if stop != nil {
+		stop()
+	}
+	<-d.done
+	return nil
+}
 
 // Delete removes the file; Path and SaveAs fail after it.
 func (d *Download) Delete() error {
@@ -149,21 +205,80 @@ func (s *server) WatchDownloads(ctx context.Context, req *connect.Request[browse
 			return nil
 		}
 		p.downloads.setInline(func(d *Download) {
+			id := p.keepDownload(d)
 			s.tell(&browserv1.EventsResponse{PageId: m.PageId, Event: &browserv1.EventsResponse_Download{
-				Download: &browserv1.Download{Url: d.url, Name: d.name, Body: d.body}}})
+				Download: &browserv1.Download{Url: d.url, Name: d.name, Id: id}}})
+			go func() {
+				<-d.done
+				p.dropDownload(id)
+				d.mu.Lock()
+				e := &browserv1.Download{Url: d.url, Name: d.name, Id: id, Ended: true, Body: d.body}
+				if d.err != nil {
+					e.Failure = d.err.Error()
+				}
+				d.mu.Unlock()
+				s.tell(&browserv1.EventsResponse{PageId: m.PageId, Event: &browserv1.EventsResponse_Download{Download: e}})
+			}()
 		})
 		return nil
 	})
 	return reply(s, &browserv1.WatchDownloadsResponse{}, err)
 }
 
-// downloaded tells the page's watchers of the download of body, from u,
-// named name, if any watch.
-func (p *Page) downloaded(u, name string, body []byte) {
+func (s *server) CancelDownload(ctx context.Context, req *connect.Request[browserv1.CancelDownloadRequest]) (*connect.Response[browserv1.CancelDownloadResponse], error) {
+	m := req.Msg
+	err := s.on(ctx, "CancelDownload", req.Header(), m.PageId, func(_ context.Context, p *Page) error {
+		if d := p.keptDownload(m.Id); d != nil {
+			return d.Cancel()
+		}
+		return nil
+	})
+	return reply(s, &browserv1.CancelDownloadResponse{}, err)
+}
+
+// keepDownload keeps d, a download under way the parent is told of, for
+// CancelDownload, and is the id it goes by.
+func (p *Page) keepDownload(d *Download) uint64 {
+	p.dlMu.Lock()
+	defer p.dlMu.Unlock()
+	p.dlNext++
+	if p.dlKept == nil {
+		p.dlKept = map[uint64]*Download{}
+	}
+	p.dlKept[p.dlNext] = d
+	return p.dlNext
+}
+
+func (p *Page) keptDownload(id uint64) *Download {
+	p.dlMu.Lock()
+	defer p.dlMu.Unlock()
+	return p.dlKept[id]
+}
+
+func (p *Page) dropDownload(id uint64) {
+	p.dlMu.Lock()
+	defer p.dlMu.Unlock()
+	delete(p.dlKept, id)
+}
+
+// downloaded tells the page's watchers of the download from u, named
+// name, of body as it is read, which stop, if set, stops; it ends with
+// what was read once body is, and closes body.
+func (p *Page) downloaded(u, name string, body io.ReadCloser, stop func()) {
 	if !p.downloads.active() {
+		body.Close()
+		if stop != nil {
+			stop()
+		}
 		return
 	}
-	p.downloads.tell(&Download{p: p, url: u, name: name, body: body})
+	d := newDownload(p, u, name, stop)
+	p.downloads.tell(d)
+	panics.Go(func() {
+		b, err := io.ReadAll(body)
+		body.Close()
+		d.end(b, err)
+	}, func(err error) { d.end(nil, err) })
 }
 
 // downloadsDir is the directory the context's downloads are saved in,

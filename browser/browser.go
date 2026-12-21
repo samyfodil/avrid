@@ -164,8 +164,9 @@ type Options struct {
 	// in place of PickFiles.
 	chooser func(rt *js.Runtime, in page.Node, multiple bool) bool
 	// download, if set, is told of each file a page downloads: where it
-	// came from, the name Chrome suggests for it, and its bytes.
-	download func(u, name string, body []byte)
+	// came from, the name Chrome suggests for it, its bytes as they come,
+	// and how to stop it, if it can be.
+	download func(u, name string, body io.ReadCloser, stop func())
 	// clock, if set, is the clock a new document starts with, if any, and
 	// whether it is paused.
 	clock func() (*js.FakeTime, bool)

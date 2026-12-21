@@ -71,6 +71,8 @@ service ContextService {
   // WatchDownloads has the page's downloads sent to the parent as
   // events while on is set.
   rpc WatchDownloads(WatchDownloadsRequest) returns (WatchDownloadsResponse);
+  // CancelDownload stops a download of the page under way.
+  rpc CancelDownload(CancelDownloadRequest) returns (CancelDownloadResponse);
   // Clock makes a call on the context's clock.
   rpc Clock(ClockRequest) returns (ClockResponse);
 }
@@ -946,10 +948,24 @@ message WatchDownloadsRequest {
 
 message WatchDownloadsResponse {}
 
-// Download is a file the event's page downloaded from url, which Chrome
-// names name: body.
+// Download is a file the event's page downloads from url, which Chrome
+// names name, told of as it starts and again as it ends, with its body
+// or why it failed.
 message Download {
   string url = 1;
   string name = 2;
   bytes body = 3;
+  // id names the download in the events of its page, and in
+  // CancelDownload.
+  uint64 id = 4;
+  bool ended = 5;
+  // failure is why it failed, if it did: "canceled" if it was.
+  string failure = 6;
 }
+
+message CancelDownloadRequest {
+  uint64 page_id = 1;
+  uint64 id = 2;
+}
+
+message CancelDownloadResponse {}

@@ -382,6 +382,11 @@ type Page struct {
 	net       watchers[netEvent]
 	choosers  watchers[*FileChooser]
 	downloads watchers[*Download]
+	// dlKept are the downloads under way the parent of a child process
+	// was told of, by the ids it knows them by (see keepDownload).
+	dlMu   sync.Mutex
+	dlNext uint64
+	dlKept map[uint64]*Download
 
 	// popups are told of the popups the page's scripts open, and closes
 	// of the page closing; opener is the page whose script opened this

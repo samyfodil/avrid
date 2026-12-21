@@ -140,6 +140,9 @@ const (
 	// ContextServiceWatchDownloadsProcedure is the fully-qualified name of the ContextService's
 	// WatchDownloads RPC.
 	ContextServiceWatchDownloadsProcedure = "/avrid.browser.v1.ContextService/WatchDownloads"
+	// ContextServiceCancelDownloadProcedure is the fully-qualified name of the ContextService's
+	// CancelDownload RPC.
+	ContextServiceCancelDownloadProcedure = "/avrid.browser.v1.ContextService/CancelDownload"
 	// ContextServiceClockProcedure is the fully-qualified name of the ContextService's Clock RPC.
 	ContextServiceClockProcedure = "/avrid.browser.v1.ContextService/Clock"
 )
@@ -207,6 +210,8 @@ type ContextServiceClient interface {
 	// WatchDownloads has the page's downloads sent to the parent as
 	// events while on is set.
 	WatchDownloads(context.Context, *connect.Request[v1.WatchDownloadsRequest]) (*connect.Response[v1.WatchDownloadsResponse], error)
+	// CancelDownload stops a download of the page under way.
+	CancelDownload(context.Context, *connect.Request[v1.CancelDownloadRequest]) (*connect.Response[v1.CancelDownloadResponse], error)
 	// Clock makes a call on the context's clock.
 	Clock(context.Context, *connect.Request[v1.ClockRequest]) (*connect.Response[v1.ClockResponse], error)
 }
@@ -480,6 +485,12 @@ func NewContextServiceClient(httpClient connect.HTTPClient, baseURL string, opts
 			connect.WithSchema(contextServiceMethods.ByName("WatchDownloads")),
 			connect.WithClientOptions(opts...),
 		),
+		cancelDownload: connect.NewClient[v1.CancelDownloadRequest, v1.CancelDownloadResponse](
+			httpClient,
+			baseURL+ContextServiceCancelDownloadProcedure,
+			connect.WithSchema(contextServiceMethods.ByName("CancelDownload")),
+			connect.WithClientOptions(opts...),
+		),
 		clock: connect.NewClient[v1.ClockRequest, v1.ClockResponse](
 			httpClient,
 			baseURL+ContextServiceClockProcedure,
@@ -534,6 +545,7 @@ type contextServiceClient struct {
 	setClipboard        *connect.Client[v1.SetClipboardRequest, v1.SetClipboardResponse]
 	watchFileChooser    *connect.Client[v1.WatchFileChooserRequest, v1.WatchFileChooserResponse]
 	watchDownloads      *connect.Client[v1.WatchDownloadsRequest, v1.WatchDownloadsResponse]
+	cancelDownload      *connect.Client[v1.CancelDownloadRequest, v1.CancelDownloadResponse]
 	clock               *connect.Client[v1.ClockRequest, v1.ClockResponse]
 }
 
@@ -752,6 +764,11 @@ func (c *contextServiceClient) WatchDownloads(ctx context.Context, req *connect.
 	return c.watchDownloads.CallUnary(ctx, req)
 }
 
+// CancelDownload calls avrid.browser.v1.ContextService.CancelDownload.
+func (c *contextServiceClient) CancelDownload(ctx context.Context, req *connect.Request[v1.CancelDownloadRequest]) (*connect.Response[v1.CancelDownloadResponse], error) {
+	return c.cancelDownload.CallUnary(ctx, req)
+}
+
 // Clock calls avrid.browser.v1.ContextService.Clock.
 func (c *contextServiceClient) Clock(ctx context.Context, req *connect.Request[v1.ClockRequest]) (*connect.Response[v1.ClockResponse], error) {
 	return c.clock.CallUnary(ctx, req)
@@ -820,6 +837,8 @@ type ContextServiceHandler interface {
 	// WatchDownloads has the page's downloads sent to the parent as
 	// events while on is set.
 	WatchDownloads(context.Context, *connect.Request[v1.WatchDownloadsRequest]) (*connect.Response[v1.WatchDownloadsResponse], error)
+	// CancelDownload stops a download of the page under way.
+	CancelDownload(context.Context, *connect.Request[v1.CancelDownloadRequest]) (*connect.Response[v1.CancelDownloadResponse], error)
 	// Clock makes a call on the context's clock.
 	Clock(context.Context, *connect.Request[v1.ClockRequest]) (*connect.Response[v1.ClockResponse], error)
 }
@@ -1089,6 +1108,12 @@ func NewContextServiceHandler(svc ContextServiceHandler, opts ...connect.Handler
 		connect.WithSchema(contextServiceMethods.ByName("WatchDownloads")),
 		connect.WithHandlerOptions(opts...),
 	)
+	contextServiceCancelDownloadHandler := connect.NewUnaryHandler(
+		ContextServiceCancelDownloadProcedure,
+		svc.CancelDownload,
+		connect.WithSchema(contextServiceMethods.ByName("CancelDownload")),
+		connect.WithHandlerOptions(opts...),
+	)
 	contextServiceClockHandler := connect.NewUnaryHandler(
 		ContextServiceClockProcedure,
 		svc.Clock,
@@ -1183,6 +1208,8 @@ func NewContextServiceHandler(svc ContextServiceHandler, opts ...connect.Handler
 			contextServiceWatchFileChooserHandler.ServeHTTP(w, r)
 		case ContextServiceWatchDownloadsProcedure:
 			contextServiceWatchDownloadsHandler.ServeHTTP(w, r)
+		case ContextServiceCancelDownloadProcedure:
+			contextServiceCancelDownloadHandler.ServeHTTP(w, r)
 		case ContextServiceClockProcedure:
 			contextServiceClockHandler.ServeHTTP(w, r)
 		default:
@@ -1364,6 +1391,10 @@ func (UnimplementedContextServiceHandler) WatchFileChooser(context.Context, *con
 
 func (UnimplementedContextServiceHandler) WatchDownloads(context.Context, *connect.Request[v1.WatchDownloadsRequest]) (*connect.Response[v1.WatchDownloadsResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("avrid.browser.v1.ContextService.WatchDownloads is not implemented"))
+}
+
+func (UnimplementedContextServiceHandler) CancelDownload(context.Context, *connect.Request[v1.CancelDownloadRequest]) (*connect.Response[v1.CancelDownloadResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("avrid.browser.v1.ContextService.CancelDownload is not implemented"))
 }
 
 func (UnimplementedContextServiceHandler) Clock(context.Context, *connect.Request[v1.ClockRequest]) (*connect.Response[v1.ClockResponse], error) {

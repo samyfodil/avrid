@@ -312,7 +312,9 @@ func (g *gate) stream(ctx context.Context, r *Request) (s *js.Stream, err error)
 			return s, err
 		}
 	}
-	r.initiator = "eventsource"
+	if !r.download {
+		r.initiator = "eventsource"
+	}
 	if err := g.corsBegin(r); err != nil {
 		return nil, err
 	}
@@ -337,7 +339,9 @@ func (g *gate) stream(ctx context.Context, r *Request) (s *js.Stream, err error)
 	if err != nil {
 		end()
 		g.tell(netEvent{kind: netFailed, req: r.last(), err: err})
-		g.logFailed(0, "", err)
+		if !r.download {
+			g.logFailed(0, "", err)
+		}
 		return nil, err
 	}
 	if err := g.corsResponse(r, Reply{Status: s.Status, Header: s.Header, URL: s.URL}); err != nil {
@@ -348,7 +352,9 @@ func (g *gate) stream(ctx context.Context, r *Request) (s *js.Stream, err error)
 	}
 	last := r.last()
 	g.responded(last, Reply{Status: s.Status, Header: s.Header, URL: s.URL}, nil, false)
-	g.logFailed(s.Status, "", nil)
+	if !r.download {
+		g.logFailed(s.Status, "", nil)
+	}
 	var once sync.Once
 	s.Body = &ending{ReadCloser: s.Body, end: func() {
 		once.Do(func() {

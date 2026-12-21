@@ -100,6 +100,11 @@ type Request struct {
 	// route's handler takes it, letting the next of its page's resources
 	// fetched in the background go.
 	turn func()
+	// handOff, if set, is asked as the response's headers come whether
+	// what it returns takes the body, decoded, as it comes, which ends the
+	// fetch with net::ERR_ABORTED, as a navigation that becomes a download
+	// does.
+	handOff func(Reply) func(io.ReadCloser)
 }
 
 // siteFrom is what the Sec-Fetch-Site of r is reckoned from.
@@ -285,6 +290,18 @@ func (n *network) do(r *Request, p *url.URL) (*http.Response, []byte, error) {
 				f.clock.again(false)
 			}
 			continue
+		}
+		if r.handOff != nil {
+			rep := Reply{Status: resp.StatusCode, StatusText: statusText(resp), Header: resp.Header, URL: resp.Request.URL.String()}
+			if take := r.handOff(rep); take != nil {
+				body, err := n.decoding(resp)
+				if err != nil {
+					resp.Body.Close()
+					return nil, nil, err
+				}
+				take(body)
+				return nil, nil, &NetError{Code: "ERR_ABORTED"}
+			}
 		}
 		body, encoded, err := n.read(resp)
 		resp.Body.Close()

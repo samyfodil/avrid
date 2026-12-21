@@ -316,3 +316,90 @@ func jsonText(s string) string {
 	e.Encode(s)
 	return strings.TrimSuffix(b.String(), "\n")
 }
+
+// TestDownloadCancelChrome has a page download from a link and from a
+// navigation answered with an attachment, each of a response that
+// stalls, and from a link to one that ends: each is told of as its
+// response starts, and Cancel stops those under way, as in Chrome 143
+// driven by Playwright (zz_loc/download-cancel.mjs).
+func TestDownloadCancelChrome(t *testing.T) {
+	stall := make(chan struct{})
+	defer close(stall)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/":
+			w.Header().Set("Content-Type", "text/html")
+			w.Write([]byte(`<link rel=icon href="data:,"><a id=slow download href=/slow>slow</a><a id=att href=/att>att</a><a id=done download href=/done>done</a>`))
+		case "/slow", "/att":
+			if r.URL.Path == "/att" {
+				w.Header().Set("Content-Disposition", `attachment; filename="a.bin"`)
+			}
+			w.Header().Set("Content-Type", "application/octet-stream")
+			w.Write([]byte(strings.Repeat("x", 4096)))
+			w.(http.Flusher).Flush()
+			select {
+			case <-stall:
+			case <-r.Context().Done():
+			}
+		default:
+			w.Header().Set("Content-Type", "text/plain")
+			w.Write([]byte("all"))
+		}
+	}))
+	defer srv.Close()
+	p := newAutomatedOn(t, ContextOptions{Width: 800, Height: 600}, srv)
+	ctx := context.Background()
+	var mu sync.Mutex
+	var out []string
+	note := func(s string) {
+		mu.Lock()
+		out = append(out, s)
+		mu.Unlock()
+	}
+	p.OnRequestFailed(func(q *Request, err error) {
+		note("failed " + strings.TrimPrefix(q.URL, srv.URL) + " " + err.Error())
+	})
+	if _, err := p.Goto(ctx, srv.URL+"/", GotoOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"slow", "att", "done"} {
+		d, err := p.ExpectDownload(ctx, func() error { return p.Locator("#" + id).Click(ctx) })
+		if err != nil {
+			t.Fatal(err)
+		}
+		note(id + " event name=" + d.SuggestedFilename())
+		if id == "done" {
+			// Playwright's cancel comes after the download of so little.
+			d.Path()
+		}
+		if err := d.Cancel(); err != nil {
+			t.Fatal(err)
+		}
+		failure := "null"
+		if err := d.Failure(); err != nil {
+			failure = err.Error()
+		}
+		note(id + " canceled failure=" + failure)
+		_, perr := d.Path()
+		serr := d.SaveAs(filepath.Join(t.TempDir(), "x"))
+		note(fmt.Sprintf("%s path=%s saveAs=%s", id, errWord(perr), errWord(serr)))
+		if err := d.Cancel(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	want := `slow event name=slow
+slow canceled failure=canceled
+slow path=err saveAs=err
+failed /att net::ERR_ABORTED
+att event name=a.bin
+att canceled failure=canceled
+att path=err saveAs=err
+done event name=done.txt
+done canceled failure=null
+done path=ok saveAs=ok`
+	if g := strings.Join(out, "\n"); g != want {
+		t.Errorf("got\n%s\nwant\n%s", g, want)
+	}
+}

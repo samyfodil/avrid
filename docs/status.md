@@ -258,7 +258,10 @@ I and U, undo and redo, copy, cut and paste, and drag and drop. A gap remains: a
 - A frame that navigated to about:blank from another document makes no entries of the session
   history with `history.pushState` or fragments, which Chrome's do; one on its initial
   about:blank document replaces its entry, as Chrome's does.
-- A download is reported only once all of it has arrived, so `Download.Cancel` changes nothing.
+- A navigation answered with no `Content-Type` that becomes a download, as what it sends sniffs
+  as a type Chrome does not show, is reported only once all of it has arrived, so
+  `Download.Cancel` does not stop it. A link's download makes `request` events, which Chrome's
+  does not.
 - A popup's window is, to its opener, a window of another origin even where it is of the same
   one: no script reads its document, so a popup of about:blank that its opener writes into stays
   blank. The windows of a popup's frames, and the `length` of a popup's window, are not reached

@@ -1,11 +1,14 @@
 package browser
 
 import (
+	"bufio"
+	"bytes"
 	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"html"
+	"io"
 	"net/http"
 	"net/url"
 	"slices"
@@ -302,10 +305,12 @@ func (r *resources) show() {
 type loading struct {
 	// url is where the page loading is, which a redirect changes, under
 	// mu until done.
-	url  string
-	res  *resources
-	done chan loaded
-	mu   sync.Mutex
+	url string
+	// downloading is set once its document's response became a download.
+	downloading bool
+	res         *resources
+	done        chan loaded
+	mu          sync.Mutex
 	// gone is set once the load is no longer wanted; shown once its page
 	// is the browser's, before which navigations its scripts ask for wait
 	// in navs, and the URL they give it without loading another document
@@ -591,8 +596,12 @@ func (b *Tab) start(to navigation, from string) {
 					err = r
 					return nil
 				}
+				if l.downloading {
+					err = ErrDownloadStarting
+					return nil
+				}
 				if l.failed == nil && isDownload(l.reply.Header, src) {
-					b.downloaded(at, l.reply.Header, "", src)
+					b.downloaded(at, l.reply.Header, "", io.NopCloser(bytes.NewReader(src)), nil)
 					err = ErrDownloadStarting
 					return nil
 				}
@@ -674,6 +683,16 @@ func (b *Tab) fetchDocument(to navigation, u, from string, began time.Time, l *l
 	}
 	var rep Reply
 	req.Reply, req.Timing = &rep, &page.Timing{Start: began}
+	// A response whose headers make it a download is one as they come.
+	req.handOff = func(got Reply) func(io.ReadCloser) {
+		if got.Header.Get("Content-Type") == "" || !isDownload(got.Header, nil) {
+			return nil
+		}
+		return func(body io.ReadCloser) {
+			l.downloading = true
+			b.downloaded(got.URL, got.Header, "", body, func() { body.Close() })
+		}
+	}
 	src, err := b.gate.fetch(req)
 	l.reply, l.failed = rep, err
 	if err != nil {
@@ -697,30 +716,62 @@ func (b *Tab) download(d js.Download, from string) {
 		return
 	}
 	if d.Local {
-		b.downloaded(d.URL, http.Header{"Content-Type": {d.Type}}, d.Name, d.Body)
+		b.downloaded(d.URL, http.Header{"Content-Type": {d.Type}}, d.Name, io.NopCloser(bytes.NewReader(d.Body)), nil)
 		return
 	}
 	panics.Go(func() {
 		var rep Reply
 		r := &Request{URL: d.URL, Kind: page.KindOther, Referrer: from, ReferrerPolicy: d.Policy, User: true, Reply: &rep, download: true}
-		if body, err := b.gate.fetch(r); err == nil {
-			b.downloaded(cmp.Or(rep.URL, d.URL), rep.Header, d.Name, body)
+		if !strings.HasPrefix(d.URL, "http:") && !strings.HasPrefix(d.URL, "https:") {
+			if body, err := b.gate.fetch(r); err == nil {
+				b.downloaded(cmp.Or(rep.URL, d.URL), rep.Header, d.Name, io.NopCloser(bytes.NewReader(body)), nil)
+			}
+			return
 		}
+		// The download goes on as it comes, until stopped.
+		ctx, stop := context.WithCancel(context.Background())
+		s, err := b.gate.stream(ctx, r)
+		if err != nil {
+			stop()
+			return
+		}
+		b.downloaded(cmp.Or(s.URL, d.URL), s.Header, d.Name, &stopping{ReadCloser: s.Body, stop: stop}, stop)
 	}, func(error) {})
 }
 
-// downloaded hands body, the file at u answered with header h, to
-// Options.download, with the name Chrome suggests for it, a link's
-// download attribute naming it suggested.
-func (b *Tab) downloaded(u string, h http.Header, suggested string, body []byte) {
+// stopping is a body whose stop is called as it is closed.
+type stopping struct {
+	io.ReadCloser
+	stop func()
+}
+
+func (s *stopping) Close() error {
+	err := s.ReadCloser.Close()
+	s.stop()
+	return err
+}
+
+// downloaded hands body, the file at u answered with header h, as it
+// comes, to Options.download, with the name Chrome suggests for it, a
+// link's download attribute naming it suggested, and stop, which stops
+// it if set.
+func (b *Tab) downloaded(u string, h http.Header, suggested string, body io.ReadCloser, stop func()) {
 	if b.opt.download == nil {
+		body.Close()
 		return
 	}
 	typ := h.Get("Content-Type")
 	if typ == "" {
-		typ = http.DetectContentType(body)
+		// The type is sniffed from the first bytes, as many as there are.
+		br := bufio.NewReaderSize(body, 512)
+		head, _ := br.Peek(512)
+		typ = http.DetectContentType(head)
+		body = struct {
+			io.Reader
+			io.Closer
+		}{br, body}
 	}
-	b.opt.download(u, downloadName(h.Get("Content-Disposition"), suggested, u, typ), body)
+	b.opt.download(u, downloadName(h.Get("Content-Disposition"), suggested, u, typ), body, stop)
 }
 
 // poll shows the page loading in the background if it is ready, and the
@@ -827,7 +878,7 @@ func (b *Tab) scriptFetch(req *js.Request, from string) (*js.Response, error) {
 		if req.NoDownload {
 			return nil, js.ErrDownloadBlocked
 		}
-		b.downloaded(cmp.Or(rep.URL, req.URL), rep.Header, "", body)
+		b.downloaded(cmp.Or(rep.URL, req.URL), rep.Header, "", io.NopCloser(bytes.NewReader(body)), nil)
 		return nil, js.ErrDownloaded
 	}
 	typ := r.cors.typ()
