@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -89,6 +90,12 @@ func crossOrigin(fetch func(*Request) (*Response, error), host string) func(*Req
 func servedPages(t *testing.T, group string, names ...string) {
 	for _, name := range names {
 		t.Run(name, func(t *testing.T) {
+			if name == "webrtc6" && runtime.GOOS == "windows" {
+				// Windows does not deliver what a socket bound to the
+				// default route's address sends to 127.0.0.1, where the
+				// test's STUN servers are.
+				t.Skip("no loopback from a LAN address on Windows")
+			}
 			dir := filepath.Join("testdata", group, name)
 			src, err := os.ReadFile(filepath.Join(dir, "index.html"))
 			if err != nil {
