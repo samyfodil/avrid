@@ -137,7 +137,16 @@ func TestLinkNegotiatedAndAbort(t *testing.T) {
 // TestIceRestart restarts ICE on a connected link: both sides gather
 // again with new credentials and move to the pair of the new candidates,
 // as Chrome does, the data channel open throughout.
-func TestIceRestart(t *testing.T) {
+func TestIceRestart(t *testing.T) { iceRestart(t, false) }
+
+// TestIceRestartPeerReflexive has the answerer's checks reach the offerer
+// before its candidates do, which the offerer learns as peer-reflexive
+// ones first.
+func TestIceRestartPeerReflexive(t *testing.T) { iceRestart(t, true) }
+
+// iceRestart restarts ICE from the offerer, which with late gets the
+// answerer's new candidates once its checks came.
+func iceRestart(t *testing.T, late bool) {
 	a, b := newEnd(t), newEnd(t)
 	defer a.pc.Close()
 	defer b.pc.Close()
@@ -169,6 +178,9 @@ func TestIceRestart(t *testing.T) {
 	}
 	for _, c := range ca {
 		b.pc.Link().AddRemoteCandidate(c)
+	}
+	if late {
+		time.Sleep(300 * time.Millisecond)
 	}
 	for _, c := range cb {
 		a.pc.Link().AddRemoteCandidate(c)

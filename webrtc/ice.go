@@ -148,7 +148,15 @@ func (a *ice) addRemote(c *Candidate) {
 	for _, r := range a.remotes {
 		if r.addr == addr {
 			if r.c.Type == "prflx" {
+				// The pairs of a peer-reflexive candidate that signaling
+				// names take its priority, as Connection's
+				// MaybeUpdatePeerReflexiveCandidate has them.
 				r.c = c
+				for _, p := range a.pairs {
+					if p.remote == r {
+						p.priority = a.pairPriority(p)
+					}
+				}
 				if a.selected != nil && a.selected.remote == r {
 					a.t.event(Event{Kind: EvSelectedPair, Local: a.selected.local.cand.Attribute(true), Remote: c.Attribute(true), Detail: "update"})
 				}
