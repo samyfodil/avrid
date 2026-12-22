@@ -71,6 +71,12 @@ func (f *Flow) Redraw(n dom.Ref) bool {
 	}
 	copy(f.l.Cmds.Slice()[c0:c1], now)
 	copy(bands, e.svgBandRuns.Slice())
+	// Its records go where those it drew again were.
+	for i := range bands {
+		if bands[i].rec != 0 {
+			bands[i].rec += int32(d.r0) - int32(r0)
+		}
+	}
 	copy(f.e.svgRefills.Slice()[d.r0:d.r1], e.svgRefills.Slice()[r0:])
 	return true
 }

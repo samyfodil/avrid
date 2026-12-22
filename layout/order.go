@@ -2126,6 +2126,25 @@ func (o *orderer) xform(ri uint32, from int, alpha uint32, op float32, fx, pos b
 			x0, y0, x1, y1 = min(x0, rec.X), min(y0, rec.Y), max(x1, rec.X+bw), max(y1, rec.Y+bh)
 		}
 	}
+	if !scaled {
+		// Drawn in its layer, the shapes lowering would fill again are
+		// filled there.
+		for _, r := range runs {
+			for i := r.Lo; i < r.Hi; i++ {
+				if br := o.e.bandRunAt(o.src, i); br != nil && br.hi <= r.Hi {
+					if br.lazy {
+						// Empty when put cut them, they take the clip it
+						// cut their whole to.
+						o.e.fillBands(o.src, br, o.frame)
+						for k := br.lo; k < br.hi; k++ {
+							o.src[k].Clip = br.clip
+						}
+					}
+					i = br.hi - 1
+				}
+			}
+		}
+	}
 	var pat *Pattern
 	var tile [2]int32
 	if xf.Pattern != 0 {
@@ -2210,6 +2229,14 @@ func (o *orderer) xform(ri uint32, from int, alpha uint32, op float32, fx, pos b
 		for i := r.Lo; i < r.Hi; i++ {
 			c := &o.src[i]
 			if !c.Draws() && c.Kind != CmdLayer && c.Kind != CmdLayerEnd {
+				// A run of bands moves with its first command.
+				if br := o.e.bandRunAt(o.src, i); br != nil {
+					c.X -= x0
+					c.Y -= y0
+					if br.clip != 0 {
+						br.clip = o.movedClip(br.clip, clipBase, x0, y0)
+					}
+				}
 				continue
 			}
 			c.X -= x0

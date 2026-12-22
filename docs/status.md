@@ -298,10 +298,18 @@ I and U, undo and redo, copy, cut and paste, and drag and drop. A gap remains: a
 - A color glyph under a transform is drawn into its layer at its size and the layer
   transformed, and canvas text draws color glyphs only filled with a color, source-over, no
   clip path and no shadow.
-- An SVG fill or stroke painted with a gradient or pattern, through a clip path or filter, or in
-  a transformed box is filled into a mask as large as the box around it, and a live page keeps a
-  copy of it to move its layers: a 1.3px line across a 620×615 box takes about 1.5 MB, however
-  little of the box it covers. One painted in a color is kept in bands cut to what it covers.
+- An SVG fill or stroke painted with a gradient or pattern, or through a clip path or filter, is
+  filled into a mask as large as the box around it, and a live page keeps a copy of it to move
+  its layers: a 1.3px line across a 620×615 box takes about 1.5 MB, however little of the box it
+  covers. One painted in a color, in a transformed box or not, is kept in bands cut to what it
+  covers.
+- A long SVG stroke in a scaled or turned box differs from Chrome's along its edges, by up to
+  about 150 levels at some pixels for scales from 0.35 to 2, and one in a box moved by a
+  fraction of a pixel, or moved and crossing Chrome's raster tiles, by a few levels.
+- An SVG fill or stroke whose box is over 4M pixels is not drawn in a box with no transform, or
+  one moved by whole pixels. In a box moved by a fraction of a pixel or turned, its bands are
+  filled a part of their rows at a time, and its edges in the rows either side of a part's edge
+  can differ by a few levels.
 - A curve drawn in a layer Chrome saves, as for `opacity` over a clip, draws a pixel or two at
   its left edge a few levels off.
 - An SVG with `overflow: visible` whose box sits at the very corner of the space it is drawn in,

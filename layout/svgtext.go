@@ -561,7 +561,7 @@ func (e *engine) svgServerText(i int, t svgXform, p svgPaint, vw, vh float32) (i
 				}
 			}
 		}
-		e.svgPattern(n, t, p.alpha*p.fillOpacity, svgMask{ref, x0, y0, w, h, true, false, false, false, false}, vw, vh, true)
+		e.svgPattern(n, t, p.alpha*p.fillOpacity, svgMask{ref, x0, y0, w, h, true, false, false, false, false, false, 0}, vw, vh, true)
 		return j, true
 	}
 	for k := i; k < j; k++ {

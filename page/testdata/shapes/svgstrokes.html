@@ -1,0 +1,19 @@
+<!doctype html><style>
+body { margin: 0 }
+.c { position: absolute; width: 256px; height: 256px; overflow: hidden }
+.x { position: absolute; left: 0; top: 0; transform-origin: 0 0 }
+svg { position: absolute; left: 0; top: 0; overflow: visible }
+path { fill: none }
+</style>
+<div class=c style="left:0;top:0"><svg width=250 height=200>
+<path d="M5,20 C125,20 125,180 245,180" stroke=teal stroke-width=1.3 />
+<path d="M5,180 C125,180 125,20 245,20" stroke=crimson stroke-width=2 />
+</svg></div>
+<div class=c style="left:256px;top:0"><div class=x style="transform:translate(7px,4px)"><svg width=240 height=200>
+<path d="M5,20 C120,20 120,180 235,180" stroke=teal stroke-width=1.3 />
+<path d="M5,180 C120,180 120,20 235,20" stroke=crimson stroke-width=2 />
+</svg></div></div>
+<div class=c style="left:512px;top:0"><div class=x style="transform:translate(7px,4px)"><svg width=230 height=180 style="overflow:hidden">
+<path d="M-20,20 C120,20 120,180 260,180" stroke=teal stroke-width=1.3 />
+<path d="M5,220 C120,180 120,20 235,-20" stroke=crimson stroke-width=2 />
+</svg></div></div>

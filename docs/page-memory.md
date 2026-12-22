@@ -58,11 +58,13 @@ The canvas, as wide and tall as the page scrolls across, and what the page draws
 box is drawn onto the canvas where it can be, its rectangles cut to what the clips around it
 show; one drawn through a layer has the layer cut to what those clips show of it, and a
 transformed box's content makes the page as tall as its matrix puts it, as Chrome's
-`scrollHeight` has it. An SVG fill or stroke painted in a color, over 16384 pixels, is filled
-into a mask that the shape gives back once it is painted, and kept in bands of 32 rows, each cut
-to the columns its rows cover: a thin line across a large box takes about what it covers.
-Painted with a gradient or pattern, through a clip path or filter, or in a transformed box, it
-still takes a mask as large as its box ([status.md](status.md)).
+`scrollHeight` has it. An SVG fill, stroke or hairline painted in a color, over 16384 pixels, is
+filled into a mask that the shape gives back once it is painted, and kept in bands of about 16
+rows, each cut to the rows and columns it covers: a thin line across a large box takes about what
+it covers. In a transformed box its bands wait, empty, for lowering, which fills the shape under
+the transform into a mask it gives back the same way and cuts into the bands; drawn in a layer
+instead, it is filled there. Painted with a gradient or pattern, or through a clip path or
+filter, it still takes a mask as large as its box ([status.md](status.md)).
 
 ## The Go heap
 
