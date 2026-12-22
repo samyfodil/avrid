@@ -571,6 +571,9 @@ type Runtime struct {
 	grp     *group
 	inbox   []delivery
 	deliver wjs.Value
+	// posted fire the messages the windows of other realms of the VM
+	// posted to this one, oldest first, which go with the inbox.
+	posted []wjs.Value
 	// workerFailed fires error at a Worker of the runtime.
 	workerFailed wjs.Value
 	// cloning is web.js's, which clones and makes platform objects.

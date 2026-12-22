@@ -599,6 +599,14 @@ func (r *Runtime) webHost() wjs.Value {
 		}
 		return wjs.Value{}, nil
 	})
+	// posted fires a message a window of another realm of the VM posted
+	// in a task, after what the window posted before, as the inbox has
+	// what windows of other VMs posted.
+	set("posted", func(c wjs.FunctionCall) (wjs.Value, error) {
+		r.posted = append(r.posted, c.Argument(0).Keep())
+		r.queueTask(r.firePosted)
+		return wjs.Value{}, nil
+	})
 	set("post", func(c wjs.FunctionCall) (wjs.Value, error) {
 		id, _ := c.Argument(0).ToNumber()
 		u := ""

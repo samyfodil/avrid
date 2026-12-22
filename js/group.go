@@ -209,6 +209,17 @@ func (r *Runtime) receive() {
 			r.task(func() { r.hand(d) })
 		}
 	}
+	r.firePosted()
+}
+
+// firePosted fires, each in a task, the messages windows of other realms
+// of the VM posted.
+func (r *Runtime) firePosted() {
+	for len(r.posted) > 0 {
+		fn := r.posted[0]
+		r.posted = r.posted[1:]
+		r.task(func() { r.call(fn) })
+	}
 }
 
 // hand dispatches delivery d to the scripts, with the ports made for

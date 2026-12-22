@@ -5278,7 +5278,9 @@ define('postMessage', h.incumbent('postMessage', 1, function(incumbent, msg, tar
 		throw failedClone(e, 'postMessage', 'Window');
 	}
 	const source = incumbent !== g && [...sameVM.values()].includes(incumbent) ? incumbent : g;
-	task(() => api.fireNative(g, message({ data, origin, source, ports: ps })));
+	const fire = () => api.fireNative(g, message({ data, origin, source, ports: ps }));
+	if (source === g) task(fire);
+	else h.posted(fire);
 }));
 
 // ── workers ─────────────────────────────────────────────────────────────
