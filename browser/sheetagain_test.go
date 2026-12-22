@@ -217,12 +217,16 @@ func TestSheetKeptOverCollection(t *testing.T) {
 	if _, err := p.Goto(context.Background(), srv.URL+"/", GotoOptions{}); err != nil {
 		t.Fatal(err)
 	}
+	wait := 30 * time.Second
+	if underRace {
+		wait = 2 * time.Minute
+	}
 	select {
 	case msg := <-done:
 		if msg != "done 1" {
 			t.Errorf("got %q, want the first load's sheet", msg)
 		}
-	case <-time.After(30 * time.Second):
+	case <-time.After(wait):
 		t.Fatal("the page never finished")
 	}
 	mu.Lock()
