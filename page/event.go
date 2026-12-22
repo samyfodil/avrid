@@ -134,7 +134,6 @@ type listener struct {
 // events is a page's listeners and input state, on the Go heap.
 type events struct {
 	byNode map[dom.Ref][]*listener
-	last   ListenerID
 	// anim is set once a listener for transition or animation events
 	// was added, from when their events are fired.
 	anim  bool
@@ -230,10 +229,11 @@ func (n Node) AddEventListener(typ string, fn Listener, opt ListenerOptions) Lis
 	if ev.byNode == nil {
 		ev.byNode = map[dom.Ref][]*listener{}
 	}
-	ev.last++
+	c := n.p.counters()
+	c.listener++
 	ev.anim = ev.anim || strings.HasPrefix(typ, "transition") || strings.HasPrefix(typ, "animation")
-	ev.byNode[n.ref()] = append(ev.byNode[n.ref()], &listener{id: ev.last, typ: typ, fn: fn, opt: opt})
-	return ev.last
+	ev.byNode[n.ref()] = append(ev.byNode[n.ref()], &listener{id: c.listener, typ: typ, fn: fn, opt: opt})
+	return c.listener
 }
 
 // RemoveEventListener removes the listener id from n.

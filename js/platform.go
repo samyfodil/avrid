@@ -423,7 +423,7 @@ func (r *Runtime) webHost() wjs.Value {
 		if err != nil {
 			return wjs.Value{}, err
 		}
-		r.page.NodeOf(uint32(ref)).ShowPicker()
+		r.anyNode(uint32(ref)).ShowPicker()
 		return wjs.Value{}, nil
 	})
 	// memory is the heap as performance.memory gives it, its sizes in

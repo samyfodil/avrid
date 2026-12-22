@@ -304,6 +304,35 @@ func (n Node) Root() Node {
 	return n.wrap(r)
 }
 
+// TreeRoot is the root of n's tree, or, from a shadow tree, of its host's,
+// the shadow-including root: a document, or a node out of one, a
+// template's contents among them.
+func (n Node) TreeRoot() Node {
+	if !n.node() {
+		return Node{}
+	}
+	d, r := n.p.doc, n.ref()
+	for {
+		for p := d.Parent(r); p != 0; p = d.Parent(r) {
+			r = p
+		}
+		h := d.ShadowHost(r)
+		if h == 0 {
+			return n.wrap(r)
+		}
+		r = h
+	}
+}
+
+// TemplateOf is the template element whose contents n is, the zero Node
+// if it is none's.
+func (n Node) TemplateOf() Node {
+	if !n.node() {
+		return Node{}
+	}
+	return n.wrap(n.p.doc.TemplateOf(n.ref()))
+}
+
 func (n Node) FirstChild() Node {
 	if !n.node() {
 		return Node{}

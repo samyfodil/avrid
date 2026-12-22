@@ -910,13 +910,13 @@ func (r *Runtime) frameHost(set func(string, func(c wjs.FunctionCall) (wjs.Value
 		return r.val(""), nil
 	})
 	set("frameWindow", func(c wjs.FunctionCall) (wjs.Value, error) {
-		return r.val(r.frameWindowOf(r.page.NodeOf(uint32(num(c, 0))))), nil
+		return r.val(r.frameWindowOf(r.receiver(uint32(num(c, 0)), true))), nil
 	})
 	// frameDocument is the document of iframe 0's window, if it is of the
 	// page's origin: its handle in this page, or the document object of a
 	// window that runs in this VM; else 0.
 	set("frameDocument", func(c wjs.FunctionCall) (wjs.Value, error) {
-		el := r.page.NodeOf(uint32(num(c, 0)))
+		el := r.receiver(uint32(num(c, 0)), true)
 		if b := r.blankFor(el, true); b != nil && sameOrigin(el) {
 			return r.val(r.give(b.doc)), nil
 		}

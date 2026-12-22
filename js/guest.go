@@ -91,8 +91,13 @@ var errWindowGone = errors.New("the window's document is gone")
 
 // forgetGuest takes guest x's global object out of the windows the VM's
 // realms find each other by, unless a window that has since loaded in its
-// frame has taken its place there.
+// frame has taken its place there, and its page's wrap out of theirs.
 func (r *Runtime) forgetGuest(x *Runtime) {
+	if m, err := r.shared.Get("vmWraps"); err == nil && m.IsObject() {
+		if del, err := m.Get("delete"); err == nil {
+			del.Call(m, r.val(x.docHandle))
+		}
+	}
 	m, err := r.shared.Get("sameVM")
 	if err != nil || !m.IsObject() {
 		return

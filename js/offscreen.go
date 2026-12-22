@@ -52,7 +52,7 @@ func (r *Runtime) offscreenHost(set func(string, func(c wjs.FunctionCall) (wjs.V
 func (r *Runtime) feed() {
 	for src, id := range r.feeds {
 		ph, ok := r.grp.placeholders[id]
-		n := r.page.NodeOf(src)
+		n := r.anyNode(src)
 		if !ok || !n.IsCanvas() {
 			delete(r.feeds, src)
 			continue

@@ -16,7 +16,7 @@ func (r *Runtime) presentGPU() {
 }
 
 func (r *Runtime) copyGPU(ref uint32, c *gpu.Canvas, copy func([]byte, int) error) {
-	cx := r.page.NodeOf(ref).Canvas2D()
+	cx := r.anyNode(ref).Canvas2D()
 	if cx == nil {
 		return
 	}
@@ -137,14 +137,14 @@ func (r *Runtime) webgpuHost(set func(string, func(c wjs.FunctionCall) (wjs.Valu
 				sw, sh, premul = int(num(14)), int(num(15)), c.Argument(16).ToBoolean()
 				pix, stride = bytes(13), 4*sw
 			case "image":
-				p, iw, ih, s, err := r.page.NodeOf(u(13)).ImagePixels()
+				p, iw, ih, s, err := r.anyNode(u(13)).ImagePixels()
 				if err != nil {
 					return r.val(err.Error()), nil
 				}
 				pix, stride, sw, sh, premul = p, s, iw, ih, true
 			case "canvas":
 				r.snapshot(u(13))
-				cx := r.page.NodeOf(u(13)).Canvas2D()
+				cx := r.anyNode(u(13)).Canvas2D()
 				if cx == nil {
 					return r.val("webgpu: the canvas has no pixels"), nil
 				}
@@ -178,7 +178,7 @@ func (r *Runtime) webgpuHost(set func(string, func(c wjs.FunctionCall) (wjs.Valu
 			}
 		case "current":
 			cv := canvas()
-			cx := r.page.NodeOf(u(1)).Canvas2D()
+			cx := r.anyNode(u(1)).Canvas2D()
 			if cv == nil || cx == nil {
 				return r.val("webgpu: the context is not configured"), nil
 			}

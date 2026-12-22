@@ -119,6 +119,10 @@ func (d *Document) Compact(to, scratch *pagemem.Arena, roots []Ref) func(Ref) Re
 		np.next, np.prev = move(np.next), move(np.prev)
 		np.aux = 0
 		switch Kind(np.kind & kindMask) {
+		case KindFragment:
+			if np.kind&contentsBit != 0 {
+				np.data = move(np.data)
+			}
 		case KindText, KindComment:
 			np.data = bytes(np.data, np.len)
 			if Kind(np.kind&kindMask) == KindText {

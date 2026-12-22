@@ -317,7 +317,12 @@ type Runtime struct {
 	mem   [3]int
 
 	wrap, refOf, invoke, mkEvent, fire, frame wjs.Value
-	bindInline, setCurrent, setReady, settle  wjs.Value
+	// yieldNodes and takeNodes hand the objects of nodes that moved to
+	// another window's document over to its realm; docHandle is the
+	// Handle of the page's document.
+	yieldNodes, takeNodes                    wjs.Value
+	docHandle                                uint32
+	bindInline, setCurrent, setReady, settle wjs.Value
 	// reportErr, fetchFailed, metaResolve, mapError and fireLater are the
 	// prelude's, for the errors of scripts and modules and import.meta.
 	reportErr, fetchFailed, metaResolve, mapError, fireLater wjs.Value
@@ -859,6 +864,7 @@ func (r *Runtime) boot() (err error) {
 	if o := opt.guestOf; o != nil {
 		r.vm, r.realm, r.guestOf = o.vm, opt.realm, o
 		r.opt.guestOf, r.opt.realm = nil, wjs.Value{}
+		r.page.ShareHandles(o.page)
 		grp.wins[r.win] = r
 		o.guests = append(o.guests, r)
 		defer func() {
@@ -952,19 +958,22 @@ func (r *Runtime) setUp() (err error) {
 	r.hostObj = r.host()
 	args := []wjs.Value{r.hostObj, g}
 	if o := r.guestOf; o != nil {
-		// The windows of a VM find each other's global objects, which
-		// are all they share: the rest of the prelude's tables are of a
-		// page's nodes.
+		// The windows of a VM find each other's global objects and the
+		// wrap of each page's realm, and share the handles of node
+		// objects, Handles naming the nodes of all their pages: the rest
+		// of the prelude's tables are of a page's nodes.
 		sh, err := vm.NewObject()
 		if err != nil {
 			return err
 		}
-		same, err := o.shared.Get("sameVM")
-		if err != nil {
-			return err
-		}
-		if err := sh.Set("sameVM", same); err != nil {
-			return err
+		for _, k := range []string{"sameVM", "refs", "vmWraps"} {
+			v, err := o.shared.Get(k)
+			if err != nil {
+				return err
+			}
+			if err := sh.Set(k, v); err != nil {
+				return err
+			}
 		}
 		args = append(args, sh)
 	}
@@ -979,7 +988,7 @@ func (r *Runtime) setUp() (err error) {
 		"importMapError": &r.mapError, "fireLater": &r.fireLater, "sweep": &r.sweep, "loosen": &r.loosen, "rejections": &r.rejections,
 		"linked": &r.linked, "imaged": &r.imaged, "mediaed": &r.mediaed, "loadDelayed": &r.delayHook, "pattern": &r.pattern, "forgetWindow": &r.forget, "eraseListeners": &r.erase,
 		"listenerTimed": &r.listenerTimed, "evaluated": &r.evaluated, "automate": &r.automate, "bind": &r.bind, "edit": &r.edit, "shot": &r.shot,
-		"faceReset": &r.faceReset, "faceRestore": &r.faceRestore,
+		"faceReset": &r.faceReset, "faceRestore": &r.faceRestore, "yieldNodes": &r.yieldNodes, "takeNodes": &r.takeNodes,
 	} {
 		if *v, err = out.Get(name); err != nil {
 			return err
@@ -1088,12 +1097,16 @@ func recovered(p any) error {
 // only its message, and to fail the runtime if it was a fault in Go code
 // rather than an exception thrown through it.
 func (r *Runtime) lend(name string, fn func(wjs.FunctionCall) (wjs.Value, error)) func(wjs.FunctionCall) (wjs.Value, error) {
-	return func(c wjs.FunctionCall) (wjs.Value, error) {
+	return func(c wjs.FunctionCall) (v wjs.Value, err error) {
 		if r.gone {
 			return wjs.Value{}, errWindowGone
 		}
 		defer func() {
 			if p := recover(); p != nil {
+				if f, ok := p.(forward); ok {
+					v, err = f.forwarded(name, c)
+					return
+				}
 				err := fmt.Errorf("js: host function %s panicked: %v\n%s", name, p, debug.Stack())
 				r.report(err)
 				if goFault(p) {

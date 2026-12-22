@@ -67,7 +67,7 @@ func (r *Runtime) canvasHost(set func(string, func(c wjs.FunctionCall) (wjs.Valu
 		return f
 	}
 	u32 := func(c wjs.FunctionCall, i int) uint32 { return uint32(num(c, i)) }
-	ctx := func(c wjs.FunctionCall) *canvas.Context { return r.page.NodeOf(u32(c, 0)).Canvas2D() }
+	ctx := func(c wjs.FunctionCall) *canvas.Context { return r.anyNode(u32(c, 0)).Canvas2D() }
 	// path is argument i's path: a Path2D's, or for 0 the context's.
 	path := func(c wjs.FunctionCall, cx *canvas.Context, i int) *canvas.Path {
 		if id := u32(c, i); id != 0 {
@@ -121,11 +121,11 @@ func (r *Runtime) canvasHost(set func(string, func(c wjs.FunctionCall) (wjs.Valu
 		if g := r.gl[u32(c, 0)]; g != nil && g.Stale {
 			r.copyGL(u32(c, 0), g, g.Snapshot)
 		}
-		d, changed := r.page.NodeOf(u32(c, 0)).CanvasDraws()
+		d, changed := r.anyNode(u32(c, 0)).CanvasDraws()
 		return r.val([]any{float64(d), changed}), nil
 	})
 	set("cvResize", func(c wjs.FunctionCall) (wjs.Value, error) {
-		r.page.NodeOf(u32(c, 0)).ResetCanvas()
+		r.anyNode(u32(c, 0)).ResetCanvas()
 		return nothing()
 	})
 	set("cvClear", func(c wjs.FunctionCall) (wjs.Value, error) {
@@ -459,7 +459,7 @@ func (r *Runtime) canvasHost(set func(string, func(c wjs.FunctionCall) (wjs.Valu
 		case "canvas":
 			f, _ := v.ToNumber()
 			r.snapshot(uint32(f))
-			cx := r.page.NodeOf(uint32(f)).Canvas2D()
+			cx := r.anyNode(uint32(f)).Canvas2D()
 			if cx == nil {
 				return nil, 0, 0, 0, false
 			}
@@ -470,7 +470,7 @@ func (r *Runtime) canvasHost(set func(string, func(c wjs.FunctionCall) (wjs.Valu
 			return s.Pix(), s.W, s.H, s.Stride(), true
 		case "image":
 			f, _ := v.ToNumber()
-			pix, w, h, stride, err := r.page.NodeOf(uint32(f)).ImagePixels()
+			pix, w, h, stride, err := r.anyNode(uint32(f)).ImagePixels()
 			pending = errors.Is(err, page.ErrPending)
 			return pix, w, h, stride, err == nil
 		case "data":
@@ -494,7 +494,7 @@ func (r *Runtime) canvasHost(set func(string, func(c wjs.FunctionCall) (wjs.Valu
 			return nothing()
 		}
 		a := func(i int) float64 { return num(c, 3+i) }
-		if c.Argument(1).String() == "canvas" && r.page.NodeOf(u32(c, 2)).Canvas2D() == cx {
+		if c.Argument(1).String() == "canvas" && r.anyNode(u32(c, 2)).Canvas2D() == cx {
 			pix = append([]byte(nil), pix...)
 		}
 		cx.DrawImage(pix, w, h, stride, a(0), a(1), a(2), a(3), a(4), a(5), a(6), a(7))
@@ -512,7 +512,7 @@ func (r *Runtime) canvasHost(set func(string, func(c wjs.FunctionCall) (wjs.Valu
 		if !valid {
 			return r.val(nil), nil
 		}
-		clean := kind != "image" || r.page.NodeOf(u32(c, 1)).ImageClean()
+		clean := kind != "image" || r.anyNode(u32(c, 1)).ImageClean()
 		return r.val([]any{w, h, clean}), nil
 	})
 

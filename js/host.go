@@ -47,7 +47,15 @@ func (r *Runtime) host() wjs.Value {
 		}
 		return a
 	}
-	node := func(c wjs.FunctionCall, i int) page.Node { return p.NodeOf(uint32(num(c, i))) }
+	// node is the node of the handle that is argument i. A host function
+	// given first a node of another window's document in the VM runs as
+	// that window's.
+	node := func(c wjs.FunctionCall, i int) page.Node {
+		if i == 0 {
+			return r.receiver(uint32(num(c, i)), false)
+		}
+		return p.NodeOf(uint32(num(c, i)))
+	}
 	str := func(c wjs.FunctionCall, i int) string { return c.Argument(i).String() }
 	handle := func(n page.Node) wjs.Value { return val(r.give(n)) }
 	handles := func(ns []page.Node) wjs.Value {
@@ -124,7 +132,8 @@ func (r *Runtime) host() wjs.Value {
 		set(name, func(c wjs.FunctionCall) (wjs.Value, error) { return handle(fn(node(c, 0))), nil })
 	}
 
-	for k, v := range map[string]uint32{"window": r.give(p.Window()), "document": r.give(p.Document())} {
+	r.docHandle = r.give(p.Document())
+	for k, v := range map[string]uint32{"window": r.give(p.Window()), "document": r.docHandle} {
 		if err := h.Set(k, v); err != nil {
 			panic(err)
 		}
@@ -301,12 +310,16 @@ func (r *Runtime) host() wjs.Value {
 	set("skipsContent", func(c wjs.FunctionCall) (wjs.Value, error) { return val(node(c, 0).SkipsContent()), nil })
 	set("before", func(c wjs.FunctionCall) (wjs.Value, error) { return val(node(c, 0).Precedes(node(c, 1))), nil })
 	set("insert", func(c wjs.FunctionCall) (wjs.Value, error) {
-		parent, child := node(c, 0), node(c, 1)
+		parent := node(c, 0)
+		child, before, err := r.inserting(parent, c)
+		if err != nil {
+			return undef, err
+		}
 		kids := []page.Node{child}
 		if child.Type() == page.FragmentNode {
 			kids = child.ChildNodes()
 		}
-		if err := parent.InsertBefore(child, node(c, 2)); err != nil {
+		if err := parent.InsertBefore(child, before); err != nil {
 			return undef, err
 		}
 		r.adopted(parent, kids)
@@ -326,12 +339,15 @@ func (r *Runtime) host() wjs.Value {
 		return undef, nil
 	})
 	set("replace", func(c wjs.FunctionCall) (wjs.Value, error) {
-		parent, child := node(c, 0), node(c, 1)
+		parent := node(c, 0)
+		child, old, err := r.inserting(parent, c)
+		if err != nil {
+			return undef, err
+		}
 		kids := []page.Node{child}
 		if child.Type() == page.FragmentNode {
 			kids = child.ChildNodes()
 		}
-		old := node(c, 2)
 		if err := parent.ReplaceChild(child, old); err != nil {
 			return undef, err
 		}
@@ -346,6 +362,34 @@ func (r *Runtime) host() wjs.Value {
 	})
 	set("clone", func(c wjs.FunctionCall) (wjs.Value, error) {
 		return handle(node(c, 0).Clone(c.Argument(1).ToBoolean())), nil
+	})
+	// importNode is a copy of node 1 of another window's document in the
+	// VM in document 0's page, adoptNode moves node 1 there, and pageOf
+	// is the handle of the document of the page of another window that
+	// has node 0, 0 if none has.
+	set("importNode", func(c wjs.FunctionCall) (wjs.Value, error) {
+		node(c, 0)
+		deep := c.Argument(2).ToBoolean()
+		if n := node(c, 1); !n.IsZero() {
+			return handle(n.Clone(deep)), nil
+		}
+		_, n := r.foreign(uint32(num(c, 1)))
+		return handle(p.Import(n, deep)), nil
+	})
+	set("adoptNode", func(c wjs.FunctionCall) (wjs.Value, error) {
+		node(c, 0)
+		if n := node(c, 1); !n.IsZero() {
+			n.Remove()
+			return undef, nil
+		}
+		r.moveIn(uint32(num(c, 1)))
+		return undef, nil
+	})
+	set("pageOf", func(c wjs.FunctionCall) (wjs.Value, error) {
+		if o, _ := r.foreign(uint32(num(c, 0))); o != nil {
+			return val(o.give(o.page.Document())), nil
+		}
+		return val(0), nil
 	})
 	get("text", func(n page.Node) any { return n.Text() })
 	set("setText", func(c wjs.FunctionCall) (wjs.Value, error) {
@@ -1476,6 +1520,8 @@ func (r *Runtime) host() wjs.Value {
 		return undef, vm.SetHostData(c.Argument(0), node(c, 1))
 	})
 	get("connected", func(n page.Node) any { return n.IsConnected() })
+	nodeOf("treeRoot", page.Node.TreeRoot)
+	nodeOf("templateOf", page.Node.TemplateOf)
 	get("domConnected", func(n page.Node) any { return n.Connected() })
 
 	// Text fields, their offsets in UTF-16 code units.

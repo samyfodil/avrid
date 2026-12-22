@@ -84,16 +84,35 @@ const WINDOW = h.window;
 // the window whose document it is, the object of a node of each document.
 const winRefs = S.winRefs ??= new WeakMap();
 const winOf = S.winOf ??= new Map();
+// A realm that makes the tables of its page's nodes, the first of a page,
+// gives vmWraps its wrap, by which the realms of the other pages in the
+// VM find the objects of its nodes.
+const ownTables = !S.makers;
 const makers = S.makers ??= new Map();
+const vmWraps = S.vmWraps ??= new Map();
 winRefs.set(g, WINDOW);
 winOf.set(WINDOW, g);
 // The global object's properties before the platform's: the language's
 // and the engine's.
 const builtins = new Set(Object.getOwnPropertyNames(g));
-const refs = S.refs ??= new WeakMap();   // node object → handle
+const refs = S.refs ??= new WeakMap();   // node object → handle, of any page in the VM
 const nodes = S.nodes ??= new Map();      // handle → node object, of a node in the document
 const loose = S.loose ??= new Map();      // handle → WeakRef of a node object, of one out of it
 const state = S.state ??= new WeakMap();  // event → its state
+// nodeDocs is the node document of each node out of a document's tree
+// that is not its realm's document: one another document made, or that
+// left another's tree; contentsDocs is the document of the contents of
+// each document's templates, which templateDocs holds, as Chrome makes
+// one for each document that has templates (see
+// HTMLTemplateElement::content and Document::EnsureTemplateDocument).
+const nodeDocs = S.nodeDocs ??= new WeakMap();
+const contentsDocs = S.contentsDocs ??= new WeakMap();
+const templateDocs = S.templateDocs ??= new WeakSet();
+// owned is node n, made by document d.
+const owned = (d, n) => {
+	if (d !== document) nodeDocs.set(n, d);
+	return n;
+};
 
 // accessors is the descriptor of the one property of o, an object literal
 // whose computed keys give its getter and setter the names WebIDL gives.
@@ -205,6 +224,38 @@ function ref(o) {
 	if (r === undefined) throw new TypeError('not a Node');
 	return r;
 }
+// docOfRoot is the node document of the nodes of the tree whose
+// shadow-including root is r.
+function docOfRoot(r) {
+	if (r.nodeType === 9) return r;
+	const d = nodeDocs.get(r);
+	if (d) return d;
+	const t = r.nodeType === 11 && h.templateOf(ref(r));
+	if (t) return contentsDoc(wrap(t).ownerDocument);
+	const p = vmWraps.size > 1 && h.pageOf(ref(r));
+	return p ? wrap(p) : document;
+}
+// contentsDoc is the document of the contents of document d's templates.
+function contentsDoc(d) {
+	if (templateDocs.has(d)) return d;
+	let x = contentsDocs.get(d);
+	if (!x) {
+		x = inert('', 'about:blank');
+		for (const c of [...x.childNodes]) c.remove();
+		templateDocs.add(x);
+		contentsDocs.set(d, x);
+	}
+	return x;
+}
+// left notes that node c left the tree whose shadow-including root has
+// handle top.
+function left(c, top) {
+	const d = top === h.document ? document : docOfRoot(wrap(top));
+	if (d === document) nodeDocs.delete(c);
+	else nodeDocs.set(c, d);
+}
+// isNode reports whether o is a Node, of any realm in the VM.
+function isNode(o) { return refs.has(o) || o instanceof Node; }
 
 // wrap is the node object of handle r: one for each node while either
 // is held, or while the node is in the document, which keeps its object
@@ -216,6 +267,10 @@ function wrap(r) {
 	if (o) return o;
 	const w = loose.get(r);
 	if (w && (o = deref(w))) return o;
+	if (vmWraps.size > 1) {
+		const f = vmWraps.get(h.pageOf(r));
+		if (f) return f(r);
+	}
 	if (makers.size > 1) {
 		if ((o = winOf.get(r))) return o;
 		const mk = makers.get(h.docOf(r));
@@ -226,6 +281,7 @@ function wrap(r) {
 // make makes the node object of handle r in this realm.
 function make(r) { return wrapAs(r, protoFor(r)); }
 makers.set(h.document, make);
+if (ownTables) vmWraps.set(h.document, wrap);
 // wrapAs makes the node object of handle r, an instance of proto, a form
 // element's with its controls as its indexed and named properties, a
 // select element's with its options as its indexed properties.
@@ -1504,7 +1560,7 @@ function forget(l) {
 const passiveByDefault = (t, type) => {
 	if (!/^(wheel|mousewheel|touchstart|touchmove)$/.test(type)) return false;
 	if (winRefs.has(t) || t instanceof Document) return true;
-	const d = t instanceof Node ? t.ownerDocument : null;
+	const d = isNode(t) ? t.ownerDocument : null;
 	return !!d && (t === d.documentElement || t === d.body);
 };
 class EventTarget {
@@ -1809,9 +1865,7 @@ class Node extends EventTarget {
 			return el ? el.ownerDocument : document;
 		}
 		if (this.nodeType === 9) return null;
-		let r = this;
-		while (r.parentNode) r = r.parentNode;
-		return r.nodeType === 9 ? r : document;
+		return docOfRoot(wrap(h.treeRoot(ref(this))));
 	}
 	getRootNode(o = undefined) {
 		const composed = !!(o && o.composed);
@@ -1855,6 +1909,7 @@ class Node extends EventTarget {
 		if (!refs.has(this)) notParent(this, 'insertBefore');
 		if (c instanceof Attr) hierarchy('insertBefore', this);
 		call(h.insert, ref(this), ref(c), before == null ? 0 : ref(before));
+		if (c.nodeType !== 11) nodeDocs.delete(c);
 		return c;
 	}
 	removeChild(c) {
@@ -1862,13 +1917,18 @@ class Node extends EventTarget {
 			attrState(this);
 			throw new DOMException("Failed to execute 'removeChild' on 'Node': The node to be removed is not a child of this node.", 'NotFoundError');
 		}
+		const top = h.treeRoot(ref(this));
 		call(h.remove, ref(this), ref(c));
+		left(c, top);
 		return c;
 	}
 	replaceChild(c, old) {
 		if (!refs.has(this)) notParent(this, 'replaceChild');
 		if (c instanceof Attr) hierarchy('replaceChild', this);
+		const top = h.treeRoot(ref(this));
 		call(h.replace, ref(this), ref(c), ref(old));
+		if (c.nodeType !== 11) nodeDocs.delete(c);
+		left(old, top);
 		return old;
 	}
 	contains(o) {
@@ -1880,7 +1940,8 @@ class Node extends EventTarget {
 			const s = attrState(this);
 			return newAttr(null, s.name, attrValue(this), s.local, s.ns, s.prefix);
 		}
-		return wrap(h.clone(ref(this), !!deep));
+		const c = wrap(h.clone(ref(this), !!deep));
+		return this.nodeType === 9 ? c : owned(this.ownerDocument, c);
 	}
 	isSameNode(o) { return this === o; }
 	isEqualNode(o) {
@@ -5097,7 +5158,7 @@ const walkerKey = Symbol();
 // traversal is the state a TreeWalker or NodeIterator keeps: its root,
 // what it shows, its filter and whether that filter is running.
 function traversal(root, whatToShow, filter, what) {
-	if (!(root instanceof Node)) throw new TypeError("Failed to execute '" + what + "' on 'Document': parameter 1 is not of type 'Node'.");
+	if (!isNode(root)) throw new TypeError("Failed to execute '" + what + "' on 'Document': parameter 1 is not of type 'Node'.");
 	return { root, show: whatToShow === undefined ? 0xFFFFFFFF : whatToShow >>> 0, filter: filter ?? null, active: false,
 		cur: root, before: true };
 }
@@ -5166,7 +5227,7 @@ class TreeWalker {
 	get filter() { return this.#s.filter; }
 	get currentNode() { return this.#s.cur; }
 	set currentNode(n) {
-		if (!(n instanceof Node)) throw new TypeError("Failed to set the 'currentNode' property on 'TreeWalker': The provided value is not of type 'Node'.");
+		if (!isNode(n)) throw new TypeError("Failed to set the 'currentNode' property on 'TreeWalker': The provided value is not of type 'Node'.");
 		this.#s.cur = n;
 	}
 	parentNode() {
@@ -5428,7 +5489,7 @@ class XPathExpression {
 		const x = xpathExpressions.get(this);
 		if (!x) throw new TypeError('Illegal invocation');
 		needs(op, 1, arguments.length, true);
-		if (!(contextNode instanceof Node)) throw new TypeError(`Failed to execute ${op}: parameter 1 is not of type 'Node'.`);
+		if (!isNode(contextNode)) throw new TypeError(`Failed to execute ${op}: parameter 1 is not of type 'Node'.`);
 		type = xpathType(type);
 		xpathResultArg(result, op, 3);
 		return xpathEvaluate(x.src, contextNode, x.ns.size ? p => x.ns.get(p) : undefined, type, op);
@@ -5451,14 +5512,14 @@ const xpathMethods = name => ({
 	createNSResolver(nodeResolver) {
 		const op = `'createNSResolver' on '${name}'`;
 		needs(op, 1, arguments.length, true);
-		if (!(nodeResolver instanceof Node)) throw new TypeError(`Failed to execute ${op}: parameter 1 is not of type 'Node'.`);
+		if (!isNode(nodeResolver)) throw new TypeError(`Failed to execute ${op}: parameter 1 is not of type 'Node'.`);
 		return nodeResolver;
 	},
 	evaluate(expression, contextNode, resolver = null, type = 0, result = null) {
 		const op = `'evaluate' on '${name}'`;
 		needs(op, 2, arguments.length, true);
 		const src = String(expression);
-		if (!(contextNode instanceof Node)) throw new TypeError(`Failed to execute ${op}: parameter 2 is not of type 'Node'.`);
+		if (!isNode(contextNode)) throw new TypeError(`Failed to execute ${op}: parameter 2 is not of type 'Node'.`);
 		const resolve = xpathResolver(resolver, op, 3);
 		type = xpathType(type);
 		xpathResultArg(result, op, 5);
@@ -5546,7 +5607,7 @@ class Document extends Node {
 	get timeline() { return animations.timeline(this); }
 	getAnimations() { return animations.getAnimations(this, { subtree: true }); }
 	get doctype() { return [...this.childNodes].find(n => n.nodeType === 10) || null; }
-	get compatMode() { return (this !== document ? !this.doctype : h.quirks()) ? 'BackCompat' : 'CSS1Compat'; }
+	get compatMode() { return (this !== document ? !this.doctype && !templateDocs.has(this) : h.quirks()) ? 'BackCompat' : 'CSS1Compat'; }
 	get characterSet() { return 'UTF-8'; }
 	get charset() { return 'UTF-8'; }
 	get inputEncoding() { return 'UTF-8'; }
@@ -5624,7 +5685,7 @@ class Document extends Node {
 		}
 		const el = wrap(call(h.createElement, name));
 		if (el.namespaceURI === xhtml) h.setIsValue(ref(el), is);
-		return el;
+		return owned(this, el);
 	}
 	createElementNS(ns, name, o = undefined) {
 		const el = wrap(call(h.createElementNS, ns == null ? '' : String(ns), String(name).replace(/^.*:/, '')));
@@ -5634,9 +5695,9 @@ class Document extends Node {
 			const d = is !== null && this === document ? ceDefs.get(is) : undefined;
 			if (d && d.localName === el.localName) upgrade(el, d);
 		}
-		return el;
+		return owned(this, el);
 	}
-	createTextNode(s) { return wrap(h.createText(String(s))); }
+	createTextNode(s) { return owned(this, wrap(h.createText(String(s)))); }
 	createAttribute(name) {
 		name = String(name);
 		if (!attrName.test(name)) throw new DOMException(`Failed to execute 'createAttribute' on 'Document': The localName provided ('${name}') contains the invalid characters.`, 'InvalidCharacterError');
@@ -5647,7 +5708,7 @@ class Document extends Node {
 		const [url, prefix, local] = nsName(ns, name, 'createAttributeNS', 'Document');
 		return newAttr(null, String(name), '', local, url, prefix);
 	}
-	createComment(s) { return wrap(h.createComment(String(s))); }
+	createComment(s) { return owned(this, wrap(h.createComment(String(s)))); }
 	createCDATASection(data) {
 		throw new DOMException("Failed to execute 'createCDATASection' on 'Document': This operation is not supported for HTML documents.", 'NotSupportedError');
 	}
@@ -5658,9 +5719,9 @@ class Document extends Node {
 		data = String(data);
 		if (!xmlName.test(target)) throw new DOMException(pre + `The target provided ('${target}') is not a valid name.`, 'InvalidCharacterError');
 		if (data.includes('?>')) throw new DOMException(pre + `The data provided ('${data}') contains '?>'.`, 'InvalidCharacterError');
-		return wrap(h.createPI(target, data));
+		return owned(this, wrap(h.createPI(target, data)));
 	}
-	createDocumentFragment() { return wrap(h.createFragment()); }
+	createDocumentFragment() { return owned(this, wrap(h.createFragment())); }
 	createTreeWalker(root, whatToShow = undefined, filter = undefined) { return new TreeWalker(walkerKey, root, whatToShow, filter); }
 	createNodeIterator(root, whatToShow = undefined, filter = undefined) { return new NodeIterator(walkerKey, root, whatToShow, filter); }
 	createEvent(kind) {
@@ -5671,8 +5732,17 @@ class Document extends Node {
 			throw new DOMException(`Failed to execute 'createEvent' on 'Document': The provided event type ('${kind}') is invalid.`, 'NotSupportedError');
 		return createdBy.get(c)?.() ?? new c('');
 	}
-	importNode(n, deep = undefined) { return n.cloneNode(deep); }
-	adoptNode(n) { n.remove(); return n; }
+	importNode(n, deep = undefined) {
+		const c = vmWraps.size > 1 && refs.has(n) ? wrap(h.importNode(ref(this), ref(n), !!deep)) : n.cloneNode(deep);
+		nodeDocs.delete(c);
+		return owned(this, c);
+	}
+	adoptNode(n) {
+		if (vmWraps.size > 1 && refs.has(n)) call(h.adoptNode, ref(this), ref(n));
+		else n.remove();
+		nodeDocs.delete(n);
+		return owned(this, n);
+	}
 	getElementById(id) {
 		id = String(id);
 		if (this !== document) return id ? this.querySelector('#' + CSS.escape(id)) : null;
@@ -5846,7 +5916,7 @@ class DOMParser {
 
 class XMLSerializer {
 	serializeToString(n) {
-		if (!(n instanceof Node)) throw new TypeError("Failed to execute 'serializeToString' on 'XMLSerializer': parameter 1 is not of type 'Node'.");
+		if (!isNode(n)) throw new TypeError("Failed to execute 'serializeToString' on 'XMLSerializer': parameter 1 is not of type 'Node'.");
 		switch (n.nodeType) {
 		case 1: {
 			const o = h.outerMarkup(ref(n));
@@ -6451,7 +6521,7 @@ function comparePoints(an, ao, bn, bo) {
 }
 
 function checkPoint(node, offset) {
-	if (!(node instanceof Node)) throw new TypeError("parameter 1 is not of type 'Node'");
+	if (!isNode(node)) throw new TypeError("parameter 1 is not of type 'Node'");
 	if (node.nodeType === 10) throw new DOMException('The node provided is of type DocumentType', 'InvalidNodeTypeError');
 	offset = offset >>> 0;
 	if (offset > nodeLength(node)) throw new DOMException('There is no child at offset ' + offset + '.', 'IndexSizeError');
@@ -6459,7 +6529,7 @@ function checkPoint(node, offset) {
 }
 
 function parentOf(node) {
-	if (!(node instanceof Node)) throw new TypeError("parameter 1 is not of type 'Node'");
+	if (!isNode(node)) throw new TypeError("parameter 1 is not of type 'Node'");
 	const p = node.parentNode;
 	if (!p) throw new DOMException('the given Node has no parent.', 'InvalidNodeTypeError');
 	return p;
@@ -6485,7 +6555,7 @@ class StaticRange extends AbstractRange {
 		if (init == null || typeof init !== 'object') throw new TypeError("Failed to construct 'StaticRange': 1 argument required");
 		const { startContainer: sc, startOffset: so, endContainer: ec, endOffset: eo } = init;
 		for (const n of [sc, ec]) {
-			if (!(n instanceof Node)) throw new TypeError("Failed to construct 'StaticRange': member is not of type 'Node'");
+			if (!isNode(n)) throw new TypeError("Failed to construct 'StaticRange': member is not of type 'Node'");
 			if (n.nodeType === 10 || n.nodeType === 2) throw new DOMException('The node is of an invalid type', 'InvalidNodeTypeError');
 		}
 		bounds.set(this, { sc, so: so >>> 0, ec, eo: eo >>> 0 });
@@ -6555,19 +6625,19 @@ class Range extends AbstractRange {
 	}
 	comparePoint(node, offset) {
 		const b = bounds.get(this);
-		if (node instanceof Node && node.getRootNode() !== b.sc.getRootNode()) throw new DOMException('The node provided and the Range are not in the same tree.', 'WrongDocumentError');
+		if (isNode(node) && node.getRootNode() !== b.sc.getRootNode()) throw new DOMException('The node provided and the Range are not in the same tree.', 'WrongDocumentError');
 		offset = checkPoint(node, offset);
 		if (comparePoints(node, offset, b.sc, b.so) < 0) return -1;
 		return comparePoints(node, offset, b.ec, b.eo) > 0 ? 1 : 0;
 	}
 	isPointInRange(node, offset) {
 		const b = bounds.get(this);
-		if (node instanceof Node && node.getRootNode() !== b.sc.getRootNode()) return false;
+		if (isNode(node) && node.getRootNode() !== b.sc.getRootNode()) return false;
 		offset = checkPoint(node, offset);
 		return comparePoints(node, offset, b.sc, b.so) >= 0 && comparePoints(node, offset, b.ec, b.eo) <= 0;
 	}
 	intersectsNode(node) {
-		if (!(node instanceof Node)) throw new TypeError("parameter 1 is not of type 'Node'");
+		if (!isNode(node)) throw new TypeError("parameter 1 is not of type 'Node'");
 		const b = bounds.get(this);
 		if (node.getRootNode() !== b.sc.getRootNode()) return false;
 		const p = node.parentNode;
@@ -6601,7 +6671,7 @@ class Range extends AbstractRange {
 	extractContents() { return carve(this, true); }
 	cloneContents() { return carve(this, false); }
 	insertNode(node) {
-		if (!(node instanceof Node)) throw new TypeError("parameter 1 is not of type 'Node'");
+		if (!isNode(node)) throw new TypeError("parameter 1 is not of type 'Node'");
 		const b = bounds.get(this);
 		const sc = b.sc, t = sc.nodeType;
 		if (t === 7 || t === 8 || t === 3 && !sc.parentNode || sc === node)
@@ -6617,7 +6687,7 @@ class Range extends AbstractRange {
 		selectionTouched(this);
 	}
 	surroundContents(parent) {
-		if (!(parent instanceof Node)) throw new TypeError("parameter 1 is not of type 'Node'");
+		if (!isNode(parent)) throw new TypeError("parameter 1 is not of type 'Node'");
 		const b = bounds.get(this);
 		const partial = n => !isChar(n) && n.contains(b.sc) !== n.contains(b.ec);
 		for (let n = b.sc; n; n = n.parentNode) if (partial(n)) throw new DOMException("The Range has partially selected a non-Text node.", 'InvalidStateError');
@@ -11809,7 +11879,7 @@ Object.defineProperty(g, 'event', accessors({
 	get event() {
 		for (let i = invoking.length - 2; i >= 0; i -= 2) {
 			const t = invoking[i + 1];
-			if (!(t instanceof Node) || !(t.getRootNode() instanceof ShadowRoot)) return invoking[i];
+			if (!isNode(t) || !(t.getRootNode() instanceof ShadowRoot)) return invoking[i];
 		}
 		return undefined;
 	},
@@ -12018,6 +12088,28 @@ return {
 	},
 	wrap,
 	sweep, loosen,
+	// yieldNodes gives up the objects of the nodes of handles rs, which
+	// moved to another page's document, and takeNodes takes them, os, for
+	// the nodes of its page they now are.
+	yieldNodes(rs) {
+		return rs.map(r => {
+			let o = nodes.get(r);
+			nodes.delete(r);
+			const w = loose.get(r);
+			loose.delete(r);
+			if (!o && w) o = deref(w);
+			return o;
+		});
+	},
+	takeNodes(rs, os) {
+		rs.forEach((r, i) => {
+			const o = os[i];
+			if (!o) return;
+			h.hold(o, r);
+			if (h.connected(r)) nodes.set(r, o);
+			else loose.set(r, weak(o));
+		});
+	},
 	// forgetWindow forgets the window of a frame whose event target is
 	// handle target and document doc, which closed, and its timers.
 	forgetWindow(target, doc, id) {

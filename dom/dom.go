@@ -1009,14 +1009,29 @@ func (d *Document) MoveChildren(from, to Ref) {
 }
 
 // TemplateContents is template element n's contents fragment, created on
-// first use.
+// first use, which keeps n in its data field, marked contentsBit.
 func (d *Document) TemplateContents(n Ref) Ref {
 	f := d.u32(n + offExtra)
 	if f == 0 {
 		f = d.NewFragment()
+		*(*uint8)(d.ptr(f + offKind)) |= contentsBit
+		d.setU32(f+offData, n)
 		d.setU32(n+offExtra, f)
 	}
 	return f
+}
+
+// contentsBit marks in its kind byte a fragment that is a template's
+// contents.
+const contentsBit = 0x08
+
+// TemplateOf is the template whose contents fragment n is, 0 if it is
+// none's.
+func (d *Document) TemplateOf(n Ref) Ref {
+	if d.Kind(n) != KindFragment || d.u8(n+offKind)&contentsBit == 0 {
+		return 0
+	}
+	return d.u32(n + offData)
 }
 
 func (d *Document) Kind(n Ref) Kind          { return Kind(d.u8(n+offKind) & kindMask) }

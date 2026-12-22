@@ -30,7 +30,7 @@ func (r *Runtime) presentGL() {
 }
 
 func (r *Runtime) copyGL(ref uint32, g *gpu.GL, copy func([]byte, int) error) {
-	cx := r.page.NodeOf(ref).Canvas2D()
+	cx := r.anyNode(ref).Canvas2D()
 	if cx == nil {
 		return
 	}
@@ -121,7 +121,7 @@ func (r *Runtime) webglHost(set func(string, func(c wjs.FunctionCall) (wjs.Value
 		}
 		ref, op := u(0), str(1)
 		if op == "new" {
-			cx := r.page.NodeOf(ref).Canvas2D()
+			cx := r.anyNode(ref).Canvas2D()
 			if cx == nil {
 				return r.val(false), nil
 			}
@@ -146,7 +146,7 @@ func (r *Runtime) webglHost(set func(string, func(c wjs.FunctionCall) (wjs.Value
 		a := func(i int) int { return 2 + i }
 		switch op {
 		case "resize":
-			if cx := r.page.NodeOf(ref).Canvas2D(); cx != nil {
+			if cx := r.anyNode(ref).Canvas2D(); cx != nil {
 				s := cx.Surface()
 				if err := g.Resize(s.W, s.H); err != nil {
 					r.report(err)
@@ -379,14 +379,14 @@ func (r *Runtime) webglHost(set func(string, func(c wjs.FunctionCall) (wjs.Value
 					return undef, nil
 				}
 			case "image":
-				p, iw, ih, st, err := r.page.NodeOf(uint32(num(a(12)))).ImagePixels()
+				p, iw, ih, st, err := r.anyNode(uint32(num(a(12)))).ImagePixels()
 				if err != nil {
 					return undef, nil
 				}
 				src, w, h, d = gpu.Source{Pix: p, Kind: gpu.PremultipliedBytes, Stride: st}, iw, ih, 1
 			case "canvas":
 				r.snapshot(uint32(num(a(12))))
-				cx := r.page.NodeOf(uint32(num(a(12)))).Canvas2D()
+				cx := r.anyNode(uint32(num(a(12)))).Canvas2D()
 				if cx == nil {
 					return undef, nil
 				}

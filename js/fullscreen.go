@@ -29,7 +29,7 @@ func (r *Runtime) fullscreenHost(set func(string, func(c wjs.FunctionCall) (wjs.
 	// or "", done(why) called once it is shown or cannot be.
 	set("fsRequest", func(c wjs.FunctionCall) (wjs.Value, error) {
 		id, _ := c.Argument(0).ToNumber()
-		n := r.page.NodeOf(uint32(id))
+		n := r.receiver(uint32(id), true)
 		prefixed := c.Argument(1).ToBoolean()
 		done := c.Argument(2).Keep()
 		return r.val(r.requestFullscreen(n, prefixed, func(why string) { r.call(done, r.val(why)) })), nil

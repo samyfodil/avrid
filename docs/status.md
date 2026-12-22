@@ -264,11 +264,6 @@ I and U, undo and redo, copy, cut and paste, and drag and drop. A gap remains: a
   blank. The windows of a popup's frames, and the `length` of a popup's window, are not reached
   from another page. A popup that a window of an about:blank frame opens has the frame's parent
   for its opener.
-- A frame that loads a URL or `srcdoc` of the page's origin has its document in an arena of its
-  own, where an about:blank frame's is in the page's: a node of the page put in the frame's
-  document, or of the frame's in the page's (`appendChild`, `importNode`, `adoptNode`), throws a
-  `TypeError` where Chrome adopts or copies it, and the page's DOM methods called on the frame's
-  nodes throw.
 - An iframe that moves loads its document again only once the page is next laid out, where
   Chrome starts as the iframe is inserted.
 - Long animation frame entries have no `resolve-promise` script entries.

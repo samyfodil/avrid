@@ -7,25 +7,43 @@ import (
 )
 
 // handle holds a node for the Nodes of it: the page moves r when it
-// compacts its document. A node has one handle while Go holds a Node of
-// it, which keeps the node; id is its Handle once asked for.
+// compacts its document, and Adopt moves it to another page's document,
+// doc. A node has one handle while Go holds a Node of it, which keeps the
+// node; id is its Handle once asked for.
 type handle struct {
-	r  dom.Ref
-	id uint32
-	// A pointer keeps a handle from the tiny allocator, whose blocks hold
-	// several objects: one weak pointers would not clear while another
-	// lived.
-	_ *byte
+	r   dom.Ref
+	id  uint32
+	doc *dom.Document
 }
 
 // handles are the page's handles, by node and by Handle, held weakly.
 type handles struct {
 	byRef  map[dom.Ref]weak.Pointer[handle]
 	byID   map[uint32]weak.Pointer[handle]
-	last   uint32 // the last Handle given
-	swept  int    // how many byRef held after it was last swept
+	ids    *ids // the last Handle and listener given
+	swept  int  // how many byRef held after it was last swept
 	window *handle
 }
+
+// ids are the last Handle and ListenerID given by the pages that share
+// them (see ShareHandles).
+type ids struct {
+	handle   uint32
+	listener ListenerID
+}
+
+// counters are the ids p gives from.
+func (p *Page) counters() *ids {
+	if p.handles.ids == nil {
+		p.handles.ids = new(ids)
+	}
+	return p.handles.ids
+}
+
+// ShareHandles has p give Handles and ListenerIDs from those o gives, so
+// that one names a node or a listener of either page, as Adopt needs. p
+// must have given none yet.
+func (p *Page) ShareHandles(o *Page) { p.handles.ids = o.counters() }
 
 // node is the Node of r.
 func (p *Page) node(r dom.Ref) Node {
@@ -35,7 +53,7 @@ func (p *Page) node(r dom.Ref) Node {
 		return Node{}
 	case windowRef:
 		if hs.window == nil {
-			hs.window = &handle{r: windowRef}
+			hs.window = &handle{r: windowRef, doc: p.doc}
 		}
 		return Node{p, hs.window}
 	}
@@ -55,14 +73,14 @@ func (p *Page) node(r dom.Ref) Node {
 		}
 		hs.swept = len(hs.byRef)
 	}
-	h := &handle{r: r}
+	h := &handle{r: r, doc: p.doc}
 	hs.byRef[r] = weak.Make(h)
 	return Node{p, h}
 }
 
-// ref is n's node.
+// ref is n's node, none once Adopt moved it out of n's page.
 func (n Node) ref() dom.Ref {
-	if n.h == nil {
+	if n.h == nil || n.h.doc != n.p.doc {
 		return 0
 	}
 	return n.h.r
@@ -77,8 +95,9 @@ func (n Node) Handle() uint32 {
 	}
 	hs := &n.p.handles
 	if n.h.id == 0 {
-		hs.last++
-		n.h.id = hs.last
+		c := n.p.counters()
+		c.handle++
+		n.h.id = c.handle
 		if hs.byID == nil {
 			hs.byID = make(map[uint32]weak.Pointer[handle])
 		}
