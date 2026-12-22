@@ -598,6 +598,20 @@ func (w *cocoaWindow) setTitle(title string) error {
 	return nil
 }
 
+// setIcon sets the app's icon, which the Dock shows, as all its windows
+// share it.
+func (w *cocoaWindow) setIcon(img *image.NRGBA) error {
+	pool := send(class("NSAutoreleasePool"), "new")
+	defer send(pool, "drain")
+	ns, err := nsImage(img)
+	if err != nil {
+		return err
+	}
+	send(cocoa.app, "setApplicationIconImage:", ns)
+	send(ns, "release")
+	return nil
+}
+
 // macCursors are the NSCursor class methods giving the cursors shown for
 // CSS cursor keywords.
 var macCursors = map[string]string{

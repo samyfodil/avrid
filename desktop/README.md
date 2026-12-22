@@ -89,6 +89,7 @@ Every `App` method is safe to call from any goroutine.
 | Field | |
 | --- | --- |
 | `Title`, `Width`, `Height` | The window (default 1024×768). |
+| `Icon []byte` | The windows' icon, a PNG, JPEG or GIF file. See [Icon](#icon). |
 | `MinWidth`, `MinHeight`, `MaxWidth`, `MaxHeight` | Bound the size the user can give the window (0: no bound). |
 | `Frameless bool` | Opens the window with no title bar or borders of the system's, the page filling it: the page draws its own, which call `StartMove` and `StartResize`. macOS keeps the rounded corners, shadow and edge resizing; Windows the snapping and edge resizing, but no shadow or menu bar; on Linux it has what the window manager or compositor gives an undecorated window. `WindowOptions` has it too. |
 | `Assets fs.FS` | The frontend, `index.html` at its root. |
@@ -380,6 +381,22 @@ do; `Minimize` and `Maximize` (macOS's Zoom); `CloseWindow` and `Quit`, which as
 macOS's `Hide`, `HideOthers` and `ShowAll`. `AppMenu(items...)` is macOS's application menu, which
 the system titles with the app's name (put it first); `EditMenu()` and `WindowMenu()` are the
 standard Edit and Window menus.
+
+## Icon
+
+`Options.Icon`, a PNG, JPEG or GIF file, square, is the icon of each window the app opens, scaled
+to the system's sizes, where an app would otherwise show a generic one. Windows shows it in the
+windows' title bars, the taskbar and the window switcher, and X11's window managers and panels
+show it as `_NET_WM_ICON`. On macOS it is the app's icon, in the Dock, while the app runs. A
+Wayland compositor shows it only if it has the `xdg-toplevel-icon-v1` protocol;
+others show none. An icon the app cannot decode is reported, as its other errors are.
+
+```go
+//go:embed icon.png
+var icon []byte
+
+err := desktop.Run(desktop.Options{Title: "Notes", Icon: icon, Assets: assets})
+```
 
 ## Tray
 

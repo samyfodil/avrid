@@ -184,7 +184,7 @@ func (b *win32Tray) modify() error {
 
 // setIconOnly makes the icon of the system's small icon size.
 func (b *win32Tray) setIconOnly(img *image.NRGBA) error {
-	icon, err := win32Icon(img)
+	icon, err := win32Icon(img, smCxSmIcon)
 	if err != nil {
 		return err
 	}
@@ -240,14 +240,21 @@ func (b *win32Tray) close() error {
 	return nil
 }
 
-// win32Icon is img as an icon of the system's small icon size, its alpha
+// The GetSystemMetrics indices of the widths of the system's big and
+// small icons, each followed by that of their height.
+const smCxIcon, smCxSmIcon = 11, 49
+
+// win32Icon is img as an icon of the system's size whose width
+// GetSystemMetrics gives at metric, and height at metric+1, its alpha
 // kept.
-func win32Icon(img *image.NRGBA) (uintptr, error) {
-	const smCxSmIcon, smCySmIcon = 49, 50
-	w, _, _ := getSystemMetrics.Call(smCxSmIcon)
-	h, _, _ := getSystemMetrics.Call(smCySmIcon)
+func win32Icon(img *image.NRGBA, metric uintptr) (uintptr, error) {
+	w, _, _ := getSystemMetrics.Call(metric)
+	h, _, _ := getSystemMetrics.Call(metric + 1)
 	if w == 0 || h == 0 {
 		w, h = 16, 16
+		if metric == smCxIcon {
+			w, h = 32, 32
+		}
 	}
 	img = scaleIcon(img, int(w), int(h))
 	// A top-down 32-bit BGRA bitmap.

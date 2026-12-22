@@ -20,6 +20,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"image"
 	"io/fs"
 	"maps"
 	"net/http"
@@ -47,6 +48,13 @@ const Origin = "https://app.localhost"
 type Options struct {
 	// Title is the window's title.
 	Title string
+	// Icon, if set, is the icon of the app's windows: a PNG, JPEG or GIF
+	// file, square, scaled to the system's sizes. Windows shows it in
+	// their title bars, the taskbar and the window switcher, X11's window
+	// managers and panels as theirs, and macOS in the Dock, as the app's;
+	// a Wayland compositor shows it only if it has the
+	// xdg-toplevel-icon-v1 protocol.
+	Icon []byte
 	// Width and Height are the window's size, px (0: 1024×768).
 	Width, Height int
 	// MinWidth, MinHeight, MaxWidth and MaxHeight bound the size the user
@@ -112,6 +120,7 @@ type Options struct {
 // An App is a frontend in a window and the Go behind it.
 type App struct {
 	opt     Options
+	icon    image.Image
 	bound   []glue.Type
 	events  *events
 	dev     *url.URL
@@ -176,6 +185,7 @@ func New(opt Options) (*App, error) {
 	a := &App{opt: opt, done: make(chan struct{}), client: &http.Client{Timeout: requestTimeout},
 		dialogJobs: make(chan func()), openNative: nativeWindow}
 	a.events = newEvents(a.report)
+	a.icon = decodeIcon(a, "icon", opt.Icon)
 	a.main = a.newWindow(WindowOptions{Title: opt.Title, Width: opt.Width, Height: opt.Height,
 		MinWidth: opt.MinWidth, MinHeight: opt.MinHeight, MaxWidth: opt.MaxWidth, MaxHeight: opt.MaxHeight,
 		Frameless: opt.Frameless, OnBeforeClose: opt.OnBeforeClose})
@@ -252,6 +262,7 @@ func (a *App) run(win browser.Window, own bool) error {
 	a.ctx, a.native = ctx, own
 	w := a.main
 	w.ctx = context.WithValue(ctx, windowKey{}, w)
+	a.showIcon(win)
 	f := &frame{Window: win, w: w}
 	f.start()
 	opt := a.tabOptions(w)
@@ -300,6 +311,17 @@ func (a *App) run(win browser.Window, own bool) error {
 		a.opt.OnShutdown(ctx)
 	}
 	return err
+}
+
+// showIcon gives win the app's icon, where it is a window that shows one.
+func (a *App) showIcon(win browser.Window) {
+	w, ok := win.(interface{ SetIcon(image.Image) error })
+	if !ok || a.icon == nil {
+		return
+	}
+	if err := w.SetIcon(a.icon); err != nil {
+		a.report(fmt.Errorf("desktop: icon: %w", err))
+	}
 }
 
 // tabOptions are the options of the tab of the app's window w.

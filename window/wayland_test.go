@@ -857,3 +857,104 @@ func TestWaylandClipboardProtocol(t *testing.T) {
 		t.Errorf("after the cancel: %q %v", got, err)
 	}
 }
+
+// TestWaylandIcon checks the requests that give a toplevel an icon, none
+// without the compositor's xdg_toplevel_icon_manager_v1, and the
+// premultiplied pixels of its buffers.
+func TestWaylandIcon(t *testing.T) {
+	fds, err := unix.Socketpair(unix.AF_UNIX, unix.SOCK_STREAM|unix.SOCK_CLOEXEC, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer unix.Close(fds[1])
+	if err := unix.SetsockoptTimeval(fds[1], unix.SOL_SOCKET, unix.SO_RCVTIMEO, &unix.Timeval{Sec: 5}); err != nil {
+		t.Fatal(err)
+	}
+	f := os.NewFile(uintptr(fds[0]), "wayland")
+	c, err := net.FileConn(f)
+	f.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	b := &wlWindow{conn: c.(*net.UnixConn), shm: 2, toplevel: 5}
+	b.ids.Store(10)
+	img := image.NewNRGBA(image.Rect(0, 0, 40, 40))
+	for y := range 40 {
+		for x := range 20 {
+			copy(img.Pix[img.PixOffset(x, y):], []byte{200, 100, 50, 128})
+		}
+	}
+	if err := b.setIcon(img); err != nil {
+		t.Fatal(err)
+	}
+	b.icons = 3
+	if err := b.setIcon(img); err != nil {
+		t.Fatal(err)
+	}
+
+	size := 0
+	for _, s := range iconSizes {
+		size += 4 * s * s
+	}
+	want := []string{fmt.Sprintf("2/0 11 %d", size), "3/1 12"}
+	off := 0
+	for i, s := range iconSizes {
+		id := 13 + i
+		want = append(want, fmt.Sprintf("11/0 %d %d %d %d %d 0", id, off, s, s, 4*s), fmt.Sprintf("12/2 %d 1", id))
+		off += 4 * s * s
+	}
+	want = append(want, "11/1", "3/2 5 12", "12/0")
+	for i := range iconSizes {
+		want = append(want, fmt.Sprintf("%d/0", 13+i))
+	}
+	var got []string
+	var buf []byte
+	pool := -1
+	for len(got) < len(want) {
+		p, oob := make([]byte, 4096), make([]byte, unix.CmsgSpace(4))
+		n, oobn, _, _, err := unix.Recvmsg(fds[1], p, oob, 0)
+		if err != nil {
+			t.Fatalf("after %q: %v", got, err)
+		}
+		if oobn > 0 {
+			msgs, err := unix.ParseSocketControlMessage(oob[:oobn])
+			if err != nil {
+				t.Fatal(err)
+			}
+			rights, err := unix.ParseUnixRights(&msgs[0])
+			if err != nil {
+				t.Fatal(err)
+			}
+			pool = rights[0]
+			defer unix.Close(pool)
+		}
+		for buf = append(buf, p[:n]...); len(buf) >= 8 && len(buf) >= int(le.Uint32(buf[4:])>>16); {
+			m := int(le.Uint32(buf[4:]) >> 16)
+			s := fmt.Sprintf("%d/%d", le.Uint32(buf), le.Uint32(buf[4:])&0xffff)
+			for a := buf[8:m]; len(a) >= 4; a = a[4:] {
+				s += fmt.Sprintf(" %d", le.Uint32(a))
+			}
+			got, buf = append(got, s), buf[m:]
+		}
+	}
+	if !slices.Equal(got, want) {
+		t.Fatalf("requests:\n%q\nwant\n%q", got, want)
+	}
+	if pool < 0 {
+		t.Fatal("no pool's memory was sent")
+	}
+	data, err := unix.Mmap(pool, 0, size, unix.PROT_READ, unix.MAP_SHARED)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer unix.Munmap(data)
+	off = 0
+	for _, s := range iconSizes {
+		row := data[off+4*s*(s/2):]
+		if left, right := [4]byte(row[4:]), [4]byte(row[4*(s-2):]); left != [4]byte{25, 50, 100, 128} || right != [4]byte{} {
+			t.Errorf("%d px: pixels %v and %v", s, left, right)
+		}
+		off += 4 * s * s
+	}
+}

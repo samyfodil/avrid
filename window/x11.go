@@ -500,6 +500,45 @@ func (w *x11Window) setTitle(title string) error {
 	return w.property(39, 31, 8, []byte(title)) // WM_NAME, STRING
 }
 
+// iconSizes are the sizes, px, of the square icons a window is given on
+// Linux.
+var iconSizes = [...]int{16, 32, 48, 64, 128}
+
+// setIcon sets _NET_WM_ICON to img at each of iconSizes that fit in a
+// request.
+func (w *x11Window) setIcon(img *image.NRGBA) error {
+	prop, err := w.atom("_NET_WM_ICON")
+	if err != nil {
+		return err
+	}
+	return w.property(prop, 6, 32, netWMIcon(img, w.maxReq-24)) // CARDINAL
+}
+
+// netWMIcon is _NET_WM_ICON's data, at most limit bytes: for each of
+// iconSizes in turn while they fit, its width and height and its pixels,
+// row by row, each a CARDINAL of its alpha, red, green and blue from the
+// top byte down.
+func netWMIcon(img *image.NRGBA, limit int) []byte {
+	sizes, n := iconSizes[:], 0
+	for i, s := range sizes {
+		if n+4*(2+s*s) > limit {
+			sizes = sizes[:i]
+			break
+		}
+		n += 4 * (2 + s*s)
+	}
+	b := make([]byte, 0, n)
+	for _, s := range sizes {
+		b = le.AppendUint32(b, uint32(s))
+		b = le.AppendUint32(b, uint32(s))
+		p := scaleIcon(img, s, s).Pix
+		for i := 0; i < len(p); i += 4 {
+			b = le.AppendUint32(b, uint32(p[i+3])<<24|uint32(p[i])<<16|uint32(p[i+1])<<8|uint32(p[i+2]))
+		}
+	}
+	return b
+}
+
 // setFullscreen asks the window manager to show the window fullscreen,
 // as _NET_WM_STATE_FULLSCREEN, or, with no window manager that does, moves
 // it over the whole screen itself.

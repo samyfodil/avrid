@@ -88,7 +88,7 @@ func (a *App) Tray() *Tray { return a.tray }
 
 // SetIcon changes the icon's image, a PNG, JPEG or GIF file.
 func (t *Tray) SetIcon(icon []byte) {
-	t.do(func(n trayNative) error { return n.SetIcon(trayIcon(t.app, icon)) })
+	t.do(func(n trayNative) error { return n.SetIcon(decodeIcon(t.app, "tray icon", icon)) })
 }
 
 // SetTooltip changes the icon's tooltip.
@@ -130,14 +130,15 @@ func (t *Tray) do(op func(trayNative) error) {
 	}
 }
 
-// trayIcon is icon decoded, nil, the app reporting why, if it cannot be.
-func trayIcon(a *App, icon []byte) image.Image {
+// decodeIcon is icon decoded, nil, the app reporting why, if it cannot
+// be: what says which icon it is.
+func decodeIcon(a *App, what string, icon []byte) image.Image {
 	if len(icon) == 0 {
 		return nil
 	}
 	img, _, err := image.Decode(bytes.NewReader(icon))
 	if err != nil {
-		a.report(fmt.Errorf("desktop: tray icon: %w", err))
+		a.report(fmt.Errorf("desktop: %s: %w", what, err))
 		return nil
 	}
 	return img
@@ -185,7 +186,7 @@ func (t *Tray) show() error {
 	a := t.app
 	native, chosen := windowMenu(t.opt.Menu)
 	n, err := a.openTray(window.TrayOptions{
-		Icon: trayIcon(a, t.opt.Icon), Tooltip: t.opt.Tooltip, Menu: native,
+		Icon: decodeIcon(a, "tray icon", t.opt.Icon), Tooltip: t.opt.Tooltip, Menu: native,
 		OnClick: t.clicked, OnMenu: t.choose,
 	})
 	a.mu.Lock()

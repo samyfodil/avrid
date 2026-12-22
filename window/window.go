@@ -132,6 +132,7 @@ type backend interface {
 	poll(timeout time.Duration, into []Event) []Event
 	show(img *image.RGBA, at image.Point) error
 	setTitle(title string) error
+	setIcon(img *image.NRGBA) error
 	setCursor(c string) error
 	setFullscreen(on bool) error
 	size() (width, height int)
@@ -285,6 +286,14 @@ func (w *Window) Show(img *image.RGBA, at image.Point) error { return w.b.show(i
 
 // SetTitle sets the window's title.
 func (w *Window) SetTitle(title string) error { return w.b.setTitle(title) }
+
+// SetIcon sets the window's icon, img scaled to the sizes the system
+// shows it at, square: on Windows in its title bar, the taskbar and the
+// window switcher; on X11 as _NET_WM_ICON, which window managers and
+// panels show; on Wayland through the xdg-toplevel-icon-v1 protocol,
+// where the compositor has it, and not at all where it has not. On macOS
+// it is the app's icon, in the Dock, which all its windows share.
+func (w *Window) SetIcon(img image.Image) error { return w.b.setIcon(iconImage(img)) }
 
 // SetCursor shows the mouse cursor CSS keyword c over the window, or the
 // arrow for one the window system has no shape for.

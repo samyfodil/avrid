@@ -48,20 +48,29 @@ func newTray(t *Tray, opt TrayOptions, icon *image.NRGBA) (trayBackend, error) {
 func (b *cocoaTray) setIcon(icon *image.NRGBA) error {
 	pool := send(class("NSAutoreleasePool"), "new")
 	defer send(pool, "drain")
-	var buf bytes.Buffer
-	if err := png.Encode(&buf, scaleIcon(icon, 36, 36)); err != nil {
+	img, err := nsImage(scaleIcon(icon, 36, 36))
+	if err != nil {
 		return err
-	}
-	p := buf.Bytes()
-	data := send(class("NSData"), "dataWithBytes:length:", uintptr(unsafe.Pointer(&p[0])), uintptr(len(p)))
-	img := send(send(class("NSImage"), "alloc"), "initWithData:", data)
-	if img == 0 {
-		return ErrUnsupported
 	}
 	sendWithPoint(img, "setSize:", point{18, 18})
 	send(b.button, "setImage:", img)
 	send(img, "release")
 	return nil
+}
+
+// nsImage is img as an NSImage, which its caller releases.
+func nsImage(img *image.NRGBA) (uintptr, error) {
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, img); err != nil {
+		return 0, err
+	}
+	p := buf.Bytes()
+	data := send(class("NSData"), "dataWithBytes:length:", uintptr(unsafe.Pointer(&p[0])), uintptr(len(p)))
+	ns := send(send(class("NSImage"), "alloc"), "initWithData:", data)
+	if ns == 0 {
+		return 0, ErrUnsupported
+	}
+	return ns, nil
 }
 
 func (b *cocoaTray) setTooltip(text string) error {

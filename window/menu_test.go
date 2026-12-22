@@ -24,6 +24,7 @@ func (b *menuBackend) poll(_ time.Duration, into []Event) []Event {
 }
 func (b *menuBackend) show(*image.RGBA, image.Point) error { return nil }
 func (b *menuBackend) setTitle(string) error               { return nil }
+func (b *menuBackend) setIcon(*image.NRGBA) error          { return nil }
 func (b *menuBackend) setCursor(string) error              { return nil }
 func (b *menuBackend) setFullscreen(bool) error            { return nil }
 func (b *menuBackend) size() (int, int)                    { return 1, 1 }
