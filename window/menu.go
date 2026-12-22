@@ -48,6 +48,9 @@ const (
 	Hide
 	HideOthers
 	ShowAll
+	// Maximize maximizes the window, or gives it back the size and place
+	// it had: macOS's Zoom.
+	Maximize
 )
 
 // roleKeys are the system's shortcuts for the roles.

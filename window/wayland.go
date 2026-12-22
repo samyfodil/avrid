@@ -59,8 +59,12 @@ type wlWindow struct {
 	dnd                            wlDnd
 	clip                           wlClip
 	// input is the serial of the last input the window had, which the
-	// compositor asks of one that takes the selection.
-	input uint32
+	// compositor asks of one that takes the selection; press is that of
+	// the main button's press while it is held, which a move asks.
+	input, press uint32
+	// maxShown is the compositor showing the window maximized, pendMax
+	// it saying so in the configure to come.
+	maxShown, pendMax bool
 
 	// fullOn is the window asked to be fullscreen, fullShown the
 	// compositor showing it so, pendFull it saying so in the configure
@@ -110,7 +114,8 @@ func (a *wlArgs) str() string {
 	return string(b)
 }
 
-func openWayland(title string, width, height int) (*wlWindow, error) {
+func openWayland(opt Options) (*wlWindow, error) {
+	title, width, height := opt.Title, opt.Width, opt.Height
 	path := os.Getenv("WAYLAND_DISPLAY")
 	if path == "" {
 		path = "wayland-0"
@@ -184,8 +189,13 @@ func openWayland(title string, width, height int) (*wlWindow, error) {
 	)
 	if err == nil && w.decorations != 0 {
 		w.deco = w.newID()
-		// Decorations drawn by the compositor.
-		err = errors.Join(w.send(w.decorations, 1, -1, w.deco, w.toplevel), w.send(w.deco, 1, -1, uint32(2)))
+		// Decorations drawn by the compositor, or, frameless, by the
+		// window, which draws none.
+		mode := uint32(2)
+		if opt.Frameless {
+			mode = 1
+		}
+		err = errors.Join(w.send(w.decorations, 1, -1, w.deco, w.toplevel), w.send(w.deco, 1, -1, mode))
 	}
 	w.mu.Unlock()
 	if err == nil {
@@ -362,19 +372,21 @@ func (w *wlWindow) event(obj uint32, op uint16, a wlArgs, fds []int, out []Event
 		case 0:
 			w.pendW, w.pendH = int(int32(a.u32())), int(int32(a.u32()))
 			// The suspended state, 9, is the window not seen at all;
-			// 2 is it fullscreen.
+			// 2 is it fullscreen, 1 maximized.
 			states := a.bytes()
-			w.pendHidden, w.pendFull = false, false
+			w.pendHidden, w.pendFull, w.pendMax = false, false, false
 			for i := 0; i+4 <= len(states); i += 4 {
 				st := le.Uint32(states[i:])
 				w.pendHidden = w.pendHidden || st == 9
 				w.pendFull = w.pendFull || st == 2
+				w.pendMax = w.pendMax || st == 1
 			}
 		case 1:
 			out = append(out, Event{Kind: Close})
 		}
 	case w.xdgSurface:
 		w.send(w.xdgSurface, 4, -1, a.u32())
+		w.maxShown = w.pendMax
 		if !w.configured {
 			w.configured = true
 			out = append(out, Event{Kind: Expose})
@@ -431,7 +443,7 @@ func (w *wlWindow) event(obj uint32, op uint16, a wlArgs, fds []int, out []Event
 				if w.seatVersion >= 3 {
 					w.send(w.pointer, 1, -1)
 				}
-				w.pointer, w.serial = 0, 0
+				w.pointer, w.serial, w.press = 0, 0, 0
 			}
 			if caps&2 == 0 && w.keyboard != 0 {
 				if w.seatVersion >= 3 {
@@ -479,6 +491,12 @@ func (w *wlWindow) pointerEvent(op uint16, a wlArgs, out []Event) []Event {
 		k := MouseUp
 		if state == 1 {
 			k = MouseDown
+		}
+		if b == 0 {
+			w.press = 0
+			if state == 1 {
+				w.press = w.input
+			}
 		}
 		out = append(out, Event{Kind: k, X: w.px, Y: w.py, Button: b, Mods: w.mods})
 	case 4:
@@ -720,10 +738,35 @@ func (w *wlWindow) setTitle(title string) error { return w.send(w.toplevel, 2, -
 func (w *wlWindow) setMenu([]MenuItem) error { return nil }
 
 func (w *wlWindow) do(role Role) error {
-	if role != Minimize {
+	switch role {
+	case Minimize:
+		return w.send(w.toplevel, 13, -1)
+	case Maximize:
+		w.mu.Lock()
+		shown := w.maxShown
+		w.mu.Unlock()
+		if shown {
+			return w.send(w.toplevel, 10, -1)
+		}
+		return w.send(w.toplevel, 9, -1)
+	}
+	return nil
+}
+
+// drag asks the compositor to move the window, or resize it from edge,
+// whose bits are xdg_toplevel's, as the pointer moves: for the press of
+// the main button while it is held, doing nothing with none.
+func (w *wlWindow) drag(edge Edge) error {
+	w.mu.Lock()
+	seat, press := w.seat, w.press
+	w.mu.Unlock()
+	if seat == 0 || press == 0 {
 		return nil
 	}
-	return w.send(w.toplevel, 13, -1)
+	if edge == 0 {
+		return w.send(w.toplevel, 5, -1, seat, press)
+	}
+	return w.send(w.toplevel, 6, -1, seat, press, uint32(edge))
 }
 
 func (w *wlWindow) setFullscreen(on bool) error {

@@ -164,7 +164,29 @@ bound the window, `Position`, `SetPosition` and `Center` place its frame, and `M
 report where it went. On X11 a position is the frame's: the window's own less
 `_NET_FRAME_EXTENTS`. Wayland tells a program no positions, so those return `ErrUnsupported`
 there. `Minimize` minimizes it: `miniaturize:`, `SW_MINIMIZE`, ICCCM's `WM_CHANGE_STATE` to
-`IconicState` on X11, `set_minimized` on Wayland.
+`IconicState` on X11, `set_minimized` on Wayland. `ToggleMaximize` maximizes it or puts it back:
+`zoom:`, `SW_MAXIMIZE` and `SW_RESTORE`, `_NET_WM_STATE_MAXIMIZED_VERT` and `_HORZ` toggled,
+`set_maximized` and `unset_maximized` as the configure's states say.
+
+`OpenWith(Options{Frameless: true})` opens a window with no decorations of the system's. X11
+sets `_MOTIF_WM_HINTS` to no decorations, which window managers take; Wayland asks
+xdg-decoration for client-side ones, which the window does not draw. macOS keeps a titled,
+resizable window, so that it gets the keyboard, minimizes and has its corners, shadow and edge
+resizing, with `NSWindowStyleMaskFullSizeContentView`, a transparent title bar with no title or
+buttons, and `movable` off, so that only the program moves it. Windows keeps
+`WS_OVERLAPPEDWINDOW`, for snapping and the maximize and minimize animations, and answers
+`WM_NCCALCSIZE` with the whole window as the client area (a maximized one's cut to its monitor's
+work area) and `WM_NCHITTEST` with borders to resize from at its edges.
+
+`StartMove` and `StartResize(edge)`, called on the main button's `MouseDown`, hand the drag to the
+system while the button is held: X11's `_NET_WM_MOVERESIZE` to the root, once the window has let
+go of the pointer (`ErrUnsupported` with no window manager that has it); Wayland's
+`xdg_toplevel.move` and `resize` with the press's serial; Windows' `WM_NCLBUTTONDOWN` posted with
+`HTCAPTION` or the edge's hit code, the mouse capture let go; macOS's
+`performWindowDragWithEvent:` with the press's `NSEvent`, the window movable meanwhile. AppKit has
+no resize to start, so a macOS window resizes itself as the button's drags come. The system takes
+the pointer, so `Poll` returns the press's `MouseUp` at once and leaves out the system's, should it
+give one.
 
 `SetMenu` gives a window a menu bar: AppKit's on macOS while the window has the keyboard (an
 `NSMenu` whose items' action goes to an object of the package's), the window's `HMENU` on Windows,
@@ -172,8 +194,8 @@ its client area kept the size it was; Linux shows none. Choosing an item gives a
 its `ID`. `Poll` matches the items' shortcuts itself, on every system, turning the `KeyDown` into
 the `Menu` event and leaving out its `KeyUp`, so the keys never reach AppKit's menus, and the menus
 only show them. A `Role`'s item is a standard one: Undo, Redo, Cut, Copy, Paste and Select All give
-the window their keys, as if typed, for the program to act on; Minimize, and macOS's Hide, Hide
-Others and Show All, are done by the window itself.
+the window their keys, as if typed, for the program to act on; Minimize, Maximize, and macOS's
+Hide, Hide Others and Show All, are done by the window itself.
 
 `NewTray` shows an icon in the system's tray, with a tooltip and a menu: `Shell_NotifyIconW` on
 Windows, its messages going to a window of its own that is never shown; an `NSStatusItem` on

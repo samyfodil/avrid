@@ -4,7 +4,7 @@ package window
 
 import "image"
 
-func open(title string, width, height int) (backend, error) { return nil, ErrUnsupported }
+func open(Options) (backend, error) { return nil, ErrUnsupported }
 
 // Dark reports whether the system is set to a dark appearance.
 func Dark() bool { return false }

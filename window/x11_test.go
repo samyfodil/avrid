@@ -70,7 +70,7 @@ func TestShow(t *testing.T) {
 	if os.Getenv("AVRID_X11_TEST") == "" {
 		t.Skip("set AVRID_X11_TEST to open a window")
 	}
-	w, err := openX11("avrid window test", 64, 48)
+	w, err := openX11(Options{Title: "avrid window test", Width: 64, Height: 48})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -138,7 +138,7 @@ func TestXdndDrop(t *testing.T) {
 	if os.Getenv("AVRID_X11_TEST") == "" {
 		t.Skip("set AVRID_X11_TEST to open a window")
 	}
-	w, err := openX11("avrid drop test", 64, 48)
+	w, err := openX11(Options{Title: "avrid drop test", Width: 64, Height: 48})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -234,7 +234,7 @@ func TestX11Fullscreen(t *testing.T) {
 	if os.Getenv("AVRID_X11_TEST") == "" {
 		t.Skip("set AVRID_X11_TEST to open a window")
 	}
-	w, err := openX11("avrid fullscreen test", 64, 48)
+	w, err := openX11(Options{Title: "avrid fullscreen test", Width: 64, Height: 48})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -361,7 +361,7 @@ func TestX11Wake(t *testing.T) {
 	if os.Getenv("AVRID_X11_TEST") == "" {
 		t.Skip("set AVRID_X11_TEST to open a window")
 	}
-	w, err := openX11("avrid window test", 64, 48)
+	w, err := openX11(Options{Title: "avrid window test", Width: 64, Height: 48})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -427,7 +427,7 @@ func TestX11Geometry(t *testing.T) {
 	if os.Getenv("AVRID_X11_TEST") == "" {
 		t.Skip("set AVRID_X11_TEST to open a window")
 	}
-	b, err := openX11("avrid geometry test", 200, 150)
+	b, err := openX11(Options{Title: "avrid geometry test", Width: 200, Height: 150})
 	if err != nil {
 		t.Fatal(err)
 	}

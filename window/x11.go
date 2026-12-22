@@ -93,15 +93,15 @@ type x11Fullscreen struct {
 	saved     []uint32
 }
 
-// openX11 makes a width×height window titled title on the X server
-// $DISPLAY names and shows it.
-func openX11(title string, width, height int) (*x11Window, error) {
+// openX11 makes a window with opt on the X server $DISPLAY names and
+// shows it.
+func openX11(opt Options) (*x11Window, error) {
 	w, err := dialX11()
 	if err != nil {
 		return nil, err
 	}
-	w.w, w.h = width, height
-	if err := w.create(title); err != nil {
+	w.w, w.h = opt.Width, opt.Height
+	if err := w.create(opt.Title, opt.Frameless); err != nil {
 		w.close()
 		return nil, err
 	}
@@ -410,8 +410,9 @@ const (
 )
 
 // create makes the window, its graphics context and properties, reads the
-// keyboard mapping and maps the window.
-func (w *x11Window) create(title string) error {
+// keyboard mapping and maps the window: if frameless, with Motif's
+// _MOTIF_WM_HINTS asking for no decorations, which window managers take.
+func (w *x11Window) create(title string, frameless bool) error {
 	if err := w.keys.load(w); err != nil {
 		return err
 	}
@@ -464,6 +465,16 @@ func (w *x11Window) create(title string) error {
 		return err
 	}
 	w.extents.Store(extents)
+	if frameless {
+		motif, err := w.atom("_MOTIF_WM_HINTS")
+		if err != nil {
+			return err
+		}
+		// MWM_HINTS_DECORATIONS, with none.
+		if err := w.property(motif, motif, 32, u32s(2, 0, 0, 0, 0)); err != nil {
+			return err
+		}
+	}
 	return w.send(request(8, 0, u32s(w.win)))
 }
 
@@ -522,8 +533,12 @@ func (w *x11Window) setFullscreen(on bool) error {
 func (w *x11Window) setMenu([]MenuItem) error { return nil }
 
 // do minimizes the window, as ICCCM has a client ask the window manager
-// to: a WM_CHANGE_STATE message to the root, to IconicState.
+// to: a WM_CHANGE_STATE message to the root, to IconicState; or toggles
+// it maximized.
 func (w *x11Window) do(role Role) error {
+	if role == Maximize {
+		return w.toggleMaximized()
+	}
 	if role != Minimize {
 		return nil
 	}
@@ -538,6 +553,64 @@ func (w *x11Window) do(role Role) error {
 	copy(ev[12:], u32s(3))
 	const redirect = 1<<19 | 1<<20
 	return w.send(request(25, 0, u32s(w.root, redirect), ev))
+}
+
+// toggleMaximized asks the window manager to toggle the window's
+// _NET_WM_STATE_MAXIMIZED_VERT and _HORZ.
+func (w *x11Window) toggleMaximized() error {
+	vert, err := w.atom("_NET_WM_STATE_MAXIMIZED_VERT")
+	if err != nil {
+		return err
+	}
+	horz, err := w.atom("_NET_WM_STATE_MAXIMIZED_HORZ")
+	if err != nil {
+		return err
+	}
+	ev := make([]byte, 32)
+	ev[0], ev[1] = 33, 32
+	le.PutUint32(ev[4:], w.win)
+	le.PutUint32(ev[8:], w.netState.Load())
+	copy(ev[12:], u32s(2, vert, horz, 1)) // _NET_WM_STATE_TOGGLE, from an application
+	const redirect = 1<<19 | 1<<20
+	return w.send(request(25, 0, u32s(w.root, redirect), ev))
+}
+
+// moveResizeDirs are _NET_WM_MOVERESIZE's directions, by edge.
+var moveResizeDirs = map[Edge]uint32{
+	EdgeTop | EdgeLeft: 0, EdgeTop: 1, EdgeTop | EdgeRight: 2, EdgeRight: 3, EdgeBottom | EdgeRight: 4,
+	EdgeBottom: 5, EdgeBottom | EdgeLeft: 6, EdgeLeft: 7, 0: 8,
+}
+
+// drag asks the window manager to move or resize the window as the
+// pointer moves, with a _NET_WM_MOVERESIZE message to the root, once the
+// window has let go of the pointer its button press grabbed.
+func (w *x11Window) drag(edge Edge) error {
+	atoms, err := w.atoms32(w.root, w.netSupported, 4)
+	if err != nil {
+		return err
+	}
+	moveResize, err := w.atom("_NET_WM_MOVERESIZE")
+	if err != nil {
+		return err
+	}
+	if !slices.Contains(atoms, moveResize) {
+		return ErrUnsupported
+	}
+	ptr, err := w.call(request(38, 0, u32s(w.win))) // QueryPointer
+	if err != nil {
+		return err
+	}
+	if le.Uint16(ptr[24:])&(1<<8) == 0 { // Button1Mask
+		return nil
+	}
+	x, y := uint32(int32(int16(le.Uint16(ptr[16:])))), uint32(int32(int16(le.Uint16(ptr[18:]))))
+	ev := make([]byte, 32)
+	ev[0], ev[1] = 33, 32
+	le.PutUint32(ev[4:], w.win)
+	le.PutUint32(ev[8:], moveResize)
+	copy(ev[12:], u32s(x, y, moveResizeDirs[edge], 1, 1))
+	const redirect = 1<<19 | 1<<20
+	return w.send(request(27, 0, u32s(0)), request(25, 0, u32s(w.root, redirect), ev)) // UngrabPointer, SendEvent
 }
 
 // coverScreen moves the window over the whole screen, above the others,

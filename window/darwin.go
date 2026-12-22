@@ -18,7 +18,7 @@ import (
 // on it, keeps for the main goroutine.
 func init() { runtime.LockOSThread() }
 
-func open(title string, width, height int) (backend, error) { return openCocoa(title, width, height) }
+func open(opt Options) (backend, error) { return openCocoa(opt) }
 
 type point struct{ X, Y float64 }
 
@@ -55,6 +55,7 @@ var cocoa struct {
 	sendPoint     func(obj, sel uintptr) point
 	sendWithPoint func(obj, sel uintptr, p point) cfunc.Void
 	sendRect      func(obj, sel uintptr) rect
+	sendWithRect  func(obj, sel uintptr, r rect, b uint64) cfunc.Void
 	sendInitRect  func(obj, sel uintptr, r rect, style, backing, deferred uint64) uintptr
 	// sendMouseEvent and sendOtherEvent make an NSEvent.
 	sendMouseEvent func(class, sel uintptr, typ uint64, at point, flags uint64, stamp float64,
@@ -151,6 +152,7 @@ func loadFuncs() error {
 		cocoa.sendPoint = cfunc.Fn2At[point, u, u](msg, name)
 		cocoa.sendWithPoint = cfunc.Fn3At[cfunc.Void, u, u, point](msg, name)
 		cocoa.sendInitRect = cfunc.Fn6At[u, u, u, rect, uint64, uint64, uint64](msg, name)
+		cocoa.sendWithRect = cfunc.Fn4At[cfunc.Void, u, u, rect, uint64](msg, name)
 		cocoa.sendMouseEvent = cfunc.Fn11At[u, u, u, uint64, point, uint64, float64, uint64, uint64, uint64, uint64, float32](msg, name)
 		cocoa.sendOtherEvent = cfunc.Fn11At[u, u, u, uint64, point, uint64, float64, uint64, uint64, uint64, uint64, uint64](msg, name)
 		// A rect is returned in memory on amd64, which objc_msgSend_stret
@@ -280,21 +282,54 @@ type cocoaWindow struct {
 	atKnown bool
 	// menu is the window's menu bar, if it has one.
 	menu uintptr
+	// down is the main button's last NSEvent pressing it, retained, for
+	// a move, and sizing the resize the window does as the pointer moves.
+	down   uintptr
+	sizing *cocoaSizing
+	// frameless is the window opened so, and moving it made movable for
+	// a move, until the button is released.
+	frameless, moving bool
 }
 
-func openCocoa(title string, width, height int) (*cocoaWindow, error) {
+// cocoaSizing is a resize from edge, which the pointer started at mouse,
+// in screen coordinates, with the window's frame then frame, around a
+// content view of size content.
+type cocoaSizing struct {
+	edge           Edge
+	mouse, content point
+	frame          rect
+}
+
+func openCocoa(opt Options) (*cocoaWindow, error) {
 	if err := loadCocoa(); err != nil {
 		return nil, err
 	}
+	title, width, height := opt.Title, opt.Width, opt.Height
 	pool := send(class("NSAutoreleasePool"), "new")
 	defer send(pool, "drain")
 	r := rect{Size: point{float64(width), float64(height)}}
-	// Titled, closable, miniaturizable and resizable, buffered.
-	win := cocoa.sendInitRect(send(class("NSWindow"), "alloc"), sel("initWithContentRect:styleMask:backing:defer:"), r, 15, 2, 0)
+	// Titled, closable, miniaturizable and resizable, buffered; frameless,
+	// with the content view under the title bar too.
+	style := uint64(15)
+	if opt.Frameless {
+		style |= 1 << 15
+	}
+	win := cocoa.sendInitRect(send(class("NSWindow"), "alloc"), sel("initWithContentRect:styleMask:backing:defer:"), r, style, 2, 0)
 	if win == 0 {
 		return nil, errors.New("window: AppKit made no window")
 	}
-	w := &cocoaWindow{win: win, w: width, h: height}
+	w := &cocoaWindow{win: win, w: width, h: height, frameless: opt.Frameless}
+	if opt.Frameless {
+		// A title bar not seen, with no title or buttons, which moves the
+		// window only as the program has it.
+		send(win, "setTitlebarAppearsTransparent:", 1)
+		send(win, "setTitleVisibility:", 1)
+		for b := range uintptr(3) {
+			send(send(win, "standardWindowButton:", b), "setHidden:", 1)
+		}
+		send(win, "setMovable:", 0)
+		sendWithPoint(win, "setContentSize:", point{float64(width), float64(height)})
+	}
 	send(win, "setReleasedWhenClosed:", 0)
 	send(win, "setAcceptsMouseMovedEvents:", 1)
 	send(win, "setBackgroundColor:", send(class("NSColor"), "whiteColor"))
@@ -368,6 +403,10 @@ func nextEvent(until uintptr) uintptr {
 // check adds the events for what changed about the window outside its
 // events: its size, whether it has the keyboard and whether it was closed.
 func (w *cocoaWindow) check(into []Event) []Event {
+	if w.moving && send(class("NSEvent"), "pressedMouseButtons")&1 == 0 {
+		w.moving = false
+		send(w.win, "setMovable:", 0)
+	}
 	b := sendRect(w.view, "bounds")
 	if width, height := int(b.Size.X), int(b.Size.Y); width != w.w || height != w.h {
 		w.w, w.h = width, height
@@ -424,6 +463,17 @@ func (w *cocoaWindow) event(e uintptr, into []Event) []Event {
 	switch t {
 	case 1, 2, 3, 4, 25, 26, 5, 6, 7, 27, 22:
 		x, y, in := w.mouse(e)
+		switch {
+		case t == 1 && in:
+			if w.down != 0 {
+				send(w.down, "release")
+			}
+			w.down = send(e, "retain")
+		case t == 6 && w.sizing != nil:
+			w.resizeTo(sendPoint(class("NSEvent"), "mouseLocation"))
+		case t == 2:
+			w.sizing = nil
+		}
 		switch t {
 		case 5:
 			if in {
@@ -629,6 +679,61 @@ func (w *cocoaWindow) center() error {
 	return nil
 }
 
+// drag has AppKit move the window from the main button's press, while
+// it is held; AppKit has no resize to start, so the window resizes
+// itself as the button's drags come.
+func (w *cocoaWindow) drag(edge Edge) error {
+	if send(class("NSEvent"), "pressedMouseButtons")&1 == 0 || w.down == 0 {
+		return nil
+	}
+	if edge == 0 {
+		// A frameless window, which its title bar does not move, is
+		// movable while the button is held.
+		if w.frameless {
+			send(w.win, "setMovable:", 1)
+			w.moving = true
+		}
+		send(w.win, "performWindowDragWithEvent:", w.down)
+		return nil
+	}
+	w.sizing = &cocoaSizing{edge: edge, mouse: sendPoint(class("NSEvent"), "mouseLocation"),
+		content: point{float64(w.w), float64(w.h)}, frame: sendRect(w.win, "frame")}
+	return nil
+}
+
+// resizeTo resizes the window from the sizing's edge as far as the
+// pointer moved, to at, its opposite edges staying, within its bounds.
+func (w *cocoaWindow) resizeTo(at point) {
+	s := w.sizing
+	dx, dy := at.X-s.mouse.X, at.Y-s.mouse.Y
+	f := s.frame
+	extra := point{f.Size.X - s.content.X, f.Size.Y - s.content.Y}
+	least, most := sendPoint(w.win, "contentMinSize"), sendPoint(w.win, "contentMaxSize")
+	fit := func(n, lo, hi, extra float64) float64 { return max(min(n-extra, hi), lo, 1) + extra }
+	width, height := f.Size.X, f.Size.Y
+	switch {
+	case s.edge&EdgeRight != 0:
+		width = fit(f.Size.X+dx, least.X, most.X, extra.X)
+	case s.edge&EdgeLeft != 0:
+		width = fit(f.Size.X-dx, least.X, most.X, extra.X)
+	}
+	// AppKit's y goes up the screen.
+	switch {
+	case s.edge&EdgeTop != 0:
+		height = fit(f.Size.Y+dy, least.Y, most.Y, extra.Y)
+	case s.edge&EdgeBottom != 0:
+		height = fit(f.Size.Y-dy, least.Y, most.Y, extra.Y)
+	}
+	r := rect{Origin: f.Origin, Size: point{width, height}}
+	if s.edge&EdgeLeft != 0 {
+		r.Origin.X = f.Origin.X + f.Size.X - width
+	}
+	if s.edge&EdgeBottom != 0 {
+		r.Origin.Y = f.Origin.Y + f.Size.Y - height
+	}
+	cocoa.sendWithRect(w.win, sel("setFrame:display:"), r, 1)
+}
+
 // closing is how the windows ask to close: their delegate, whose
 // windowShouldClose: queues a Close and keeps them open. A delegate
 // rather than a class of their own, as the drop views have, since AppKit
@@ -669,6 +774,11 @@ func shouldClose(_, _, sender uintptr) uintptr {
 func (w *cocoaWindow) wake() { wake() }
 
 func (w *cocoaWindow) close() error {
+	if w.down != 0 {
+		send(w.down, "release")
+		w.down = 0
+	}
+	w.sizing = nil
 	w.dropMenu()
 	delete(dnd.views, w.view)
 	delete(closing.windows, w.win)

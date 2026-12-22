@@ -196,7 +196,7 @@ func TestCocoa(t *testing.T) {
 }
 
 func testCocoa(t *testing.T) {
-	w, err := openCocoa("avrid window test", 64, 48)
+	w, err := openCocoa(Options{Title: "avrid window test", Width: 64, Height: 48})
 	if err != nil {
 		t.Error(err)
 		return
@@ -321,7 +321,7 @@ func TestCocoaDrop(t *testing.T) {
 }
 
 func testCocoaDrop(t *testing.T) {
-	w, err := openCocoa("avrid drop test", 64, 48)
+	w, err := openCocoa(Options{Title: "avrid drop test", Width: 64, Height: 48})
 	if err != nil {
 		t.Error(err)
 		return
@@ -392,7 +392,7 @@ func TestCocoaFullscreen(t *testing.T) {
 }
 
 func testCocoaFullscreen(t *testing.T) {
-	w, err := openCocoa("avrid fullscreen test", 64, 48)
+	w, err := openCocoa(Options{Title: "avrid fullscreen test", Width: 64, Height: 48})
 	if err != nil {
 		t.Error(err)
 		return
@@ -456,7 +456,7 @@ func TestCocoaWake(t *testing.T) {
 		t.Skip("set AVRID_COCOA_TEST to open a window")
 	}
 	onMain(func() {
-		w, err := openCocoa("avrid window test", 64, 48)
+		w, err := openCocoa(Options{Title: "avrid window test", Width: 64, Height: 48})
 		if err != nil {
 			t.Error(err)
 			return
@@ -476,7 +476,7 @@ func TestCocoaGeometry(t *testing.T) {
 }
 
 func testCocoaGeometry(t *testing.T) {
-	b, err := openCocoa("avrid geometry test", 200, 150)
+	b, err := openCocoa(Options{Title: "avrid geometry test", Width: 200, Height: 150})
 	if err != nil {
 		t.Error(err)
 		return

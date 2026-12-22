@@ -13,7 +13,7 @@ func TestXlibHandle(t *testing.T) {
 	if os.Getenv("AVRID_X11_TEST") == "" {
 		t.Skip("set AVRID_X11_TEST to open a window")
 	}
-	w, err := openX11("avrid xlib test", 64, 48)
+	w, err := openX11(Options{Title: "avrid xlib test", Width: 64, Height: 48})
 	if err != nil {
 		t.Fatal(err)
 	}

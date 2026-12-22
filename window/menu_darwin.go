@@ -203,6 +203,8 @@ func (w *cocoaWindow) do(role Role) error {
 	switch role {
 	case Minimize:
 		send(w.win, "miniaturize:", 0)
+	case Maximize:
+		send(w.win, "zoom:", 0)
 	case Hide:
 		send(cocoa.app, "hide:", 0)
 	case HideOthers:

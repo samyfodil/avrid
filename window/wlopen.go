@@ -2,8 +2,8 @@
 
 package window
 
-func openWaylandBackend(title string, width, height int) (backend, error) {
-	w, err := openWayland(title, width, height)
+func openWaylandBackend(opt Options) (backend, error) {
+	w, err := openWayland(opt)
 	if err != nil {
 		return nil, err
 	}

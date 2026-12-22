@@ -14,6 +14,7 @@ type menuBackend struct {
 	queued []Event
 	items  []MenuItem
 	done   []Role
+	drags  []Edge
 }
 
 func (b *menuBackend) poll(_ time.Duration, into []Event) []Event {
@@ -35,6 +36,7 @@ func (b *menuBackend) close() error                        { return nil }
 func (b *menuBackend) wake()                               {}
 func (b *menuBackend) setMenu(items []MenuItem) error      { b.items = items; return nil }
 func (b *menuBackend) do(r Role) error                     { b.done = append(b.done, r); return nil }
+func (b *menuBackend) drag(e Edge) error                   { b.drags = append(b.drags, e); return nil }
 
 func TestParseKey(t *testing.T) {
 	cmd := Mods{Ctrl: true}

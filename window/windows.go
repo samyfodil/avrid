@@ -19,7 +19,7 @@ import (
 // running on the main one, keeps for the main goroutine.
 func init() { runtime.LockOSThread() }
 
-func open(title string, width, height int) (backend, error) { return openWin32(title, width, height) }
+func open(opt Options) (backend, error) { return openWin32(opt) }
 
 var (
 	user32 = windows.NewLazySystemDLL("user32.dll")
@@ -58,6 +58,7 @@ var (
 	getWindowRect     = user32.NewProc("GetWindowRect")
 	monitorFromWindow = user32.NewProc("MonitorFromWindow")
 	getMonitorInfo    = user32.NewProc("GetMonitorInfoW")
+	isZoomed          = user32.NewProc("IsZoomed")
 	setDIBitsToDevice = gdi32.NewProc("SetDIBitsToDevice")
 	shell32           = windows.NewLazySystemDLL("shell32.dll")
 	dragAcceptFiles   = shell32.NewProc("DragAcceptFiles")
@@ -77,6 +78,9 @@ const (
 	wmEraseBkgnd  = 0x0014
 	wmSetCursor   = 0x0020
 	wmMinMaxInfo  = 0x0024
+	wmNcCalcSize  = 0x0083
+	wmNcHitTest   = 0x0084
+	wmNcLBtnDown  = 0x00a1
 	wmKeyDown     = 0x0100
 	wmKeyUp       = 0x0101
 	wmChar        = 0x0102
@@ -148,6 +152,8 @@ type win32Window struct {
 	atKnown  bool
 	// hmenu is the window's menu bar, if it has one.
 	hmenu uintptr
+	// frameless is the window's client area covering its frame too.
+	frameless bool
 }
 
 var (
@@ -157,7 +163,8 @@ var (
 	win32Proc     = syscall.NewCallback(wndProc)
 )
 
-func openWin32(title string, width, height int) (*win32Window, error) {
+func openWin32(opt Options) (*win32Window, error) {
+	title, width, height := opt.Title, opt.Width, opt.Height
 	inst, _, err := getModuleHandle.Call(0)
 	if inst == 0 {
 		return nil, err
@@ -180,8 +187,10 @@ func openWin32(title string, width, height int) (*win32Window, error) {
 		win32Class = name
 	}
 	r := winRect{right: int32(width), bottom: int32(height)}
-	adjustWindowRect.Call(uintptr(unsafe.Pointer(&r)), wsOverlappedWindow, 0, 0)
-	w := &win32Window{w: width, h: height, keys: map[uint32]string{}}
+	if !opt.Frameless {
+		adjustWindowRect.Call(uintptr(unsafe.Pointer(&r)), wsOverlappedWindow, 0, 0)
+	}
+	w := &win32Window{w: width, h: height, keys: map[uint32]string{}, frameless: opt.Frameless}
 	w.cursor, _, _ = loadCursor.Call(0, 32512)
 	win32Creating = w
 	hwnd, _, err := createWindowEx.Call(0, uintptr(unsafe.Pointer(win32Class)),
@@ -238,6 +247,26 @@ func (w *win32Window) message(m uint32, wParam, lParam uintptr) (uintptr, bool) 
 	case wmClose:
 		w.queue = append(w.queue, Event{Kind: Close})
 		return 0, true
+	case wmNcCalcSize:
+		// The client area takes the frame, but for what of a maximized
+		// window is off its monitor's work area. Either way lParam
+		// starts with the window's rectangle, which the client area's
+		// replaces.
+		if !w.frameless {
+			break
+		}
+		if z, _, _ := isZoomed.Call(w.hwnd); z != 0 && !w.full {
+			if work, ok := workArea(w.hwnd); ok {
+				r := (*winRect)(*(*unsafe.Pointer)(unsafe.Pointer(&lParam)))
+				r.left, r.top = max(r.left, work.left), max(r.top, work.top)
+				r.right, r.bottom = min(r.right, work.right), min(r.bottom, work.bottom)
+			}
+		}
+		return 0, true
+	case wmNcHitTest:
+		if w.frameless {
+			return w.hitTest(int32(lowSigned(lParam)), int32(highSigned(lParam))), true
+		}
 	case wmDropFiles:
 		w.queue = append(w.queue, droppedFiles(wParam))
 		return 0, true
@@ -567,6 +596,9 @@ const (
 // its style's frame around it.
 func (w *win32Window) outer(width, height int) (int, int) {
 	const gwlStyle = ^uintptr(15) // -16
+	if w.frameless {
+		return width, height
+	}
 	style, _, _ := getWindowLong.Call(w.hwnd, gwlStyle)
 	return outerStyled(style, w.hmenu != 0, width, height)
 }
@@ -574,7 +606,10 @@ func (w *win32Window) outer(width, height int) (int, int) {
 // setSize resizes the window, or, fullscreen, the size it goes back to.
 func (w *win32Window) setSize(width, height int) error {
 	if w.full {
-		ow, oh := outerStyled(w.style, w.hmenu != 0, width, height)
+		ow, oh := width, height
+		if !w.frameless {
+			ow, oh = outerStyled(w.style, w.hmenu != 0, width, height)
+		}
 		n := &w.placement.normal
 		n.right, n.bottom = n.left+int32(ow), n.top+int32(oh)
 		return nil
@@ -622,22 +657,87 @@ func (w *win32Window) setPosition(x, y int) error {
 // center moves the window to the middle of the work area of the monitor
 // it is most on.
 func (w *win32Window) center() error {
+	a, ok := workArea(w.hwnd)
+	if !ok {
+		return errors.New("window: no monitor")
+	}
+	var r winRect
+	if ok, _, err := getWindowRect.Call(w.hwnd, uintptr(unsafe.Pointer(&r))); ok == 0 {
+		return err
+	}
+	return w.setPosition(int(a.left+(a.right-a.left-(r.right-r.left))/2), int(a.top+(a.bottom-a.top-(r.bottom-r.top))/2))
+}
+
+// workArea is the work area of the monitor hwnd is most on.
+func workArea(hwnd uintptr) (winRect, bool) {
 	var mi struct {
 		size          uint32
 		monitor, work winRect
 		flags         uint32
 	}
 	mi.size = uint32(unsafe.Sizeof(mi))
-	mon, _, _ := monitorFromWindow.Call(w.hwnd, 2) // MONITOR_DEFAULTTONEAREST
-	if ok, _, err := getMonitorInfo.Call(mon, uintptr(unsafe.Pointer(&mi))); ok == 0 {
-		return err
-	}
+	mon, _, _ := monitorFromWindow.Call(hwnd, 2) // MONITOR_DEFAULTTONEAREST
+	ok, _, _ := getMonitorInfo.Call(mon, uintptr(unsafe.Pointer(&mi)))
+	return mi.work, ok != 0
+}
+
+// hitTest is where on a frameless window screen point (x, y) is: on its
+// edges, as wide as the system's resizing borders, for the system to
+// resize it from there, unless it is maximized or fullscreen; else in
+// its client area.
+func (w *win32Window) hitTest(x, y int32) uintptr {
+	const htClient = 1
 	var r winRect
-	if ok, _, err := getWindowRect.Call(w.hwnd, uintptr(unsafe.Pointer(&r))); ok == 0 {
+	if ok, _, _ := getWindowRect.Call(w.hwnd, uintptr(unsafe.Pointer(&r))); ok == 0 || w.full {
+		return htClient
+	}
+	if z, _, _ := isZoomed.Call(w.hwnd); z != 0 {
+		return htClient
+	}
+	frame, _, _ := getSystemMetrics.Call(32)  // SM_CXSIZEFRAME
+	padded, _, _ := getSystemMetrics.Call(92) // SM_CXPADDEDBORDER
+	b := int32(frame + padded)
+	var edge Edge
+	switch {
+	case y < r.top+b:
+		edge |= EdgeTop
+	case y >= r.bottom-b:
+		edge |= EdgeBottom
+	}
+	switch {
+	case x < r.left+b:
+		edge |= EdgeLeft
+	case x >= r.right-b:
+		edge |= EdgeRight
+	}
+	if edge == 0 {
+		return htClient
+	}
+	return hitCodes[edge]
+}
+
+// hitCodes are WM_NCHITTEST's codes for the edges, HTCAPTION for none.
+var hitCodes = map[Edge]uintptr{
+	0: 2, EdgeLeft: 10, EdgeRight: 11, EdgeTop: 12, EdgeTop | EdgeLeft: 13, EdgeTop | EdgeRight: 14,
+	EdgeBottom: 15, EdgeBottom | EdgeLeft: 16, EdgeBottom | EdgeRight: 17,
+}
+
+// drag has the system move the window, or resize it from edge, as the
+// pointer moves, as pressing the main button on its title bar or that
+// border does: with the window's capture of the mouse let go, the press
+// posted as one there.
+func (w *win32Window) drag(edge Edge) error {
+	if !held(0x01) { // VK_LBUTTON
+		return nil
+	}
+	var pt [2]int32
+	if ok, _, err := getCursorPos.Call(uintptr(unsafe.Pointer(&pt))); ok == 0 {
 		return err
 	}
-	a := mi.work
-	return w.setPosition(int(a.left+(a.right-a.left-(r.right-r.left))/2), int(a.top+(a.bottom-a.top-(r.bottom-r.top))/2))
+	w.buttons = 0
+	releaseCapture.Call()
+	postMessage.Call(w.hwnd, wmNcLBtnDown, hitCodes[edge], uintptr(uint16(pt[0]))|uintptr(uint16(pt[1]))<<16)
+	return nil
 }
 
 // wake posts the window a WM_NULL, which ends the wait of a poll waiting

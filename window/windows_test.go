@@ -130,7 +130,7 @@ func TestWin32(t *testing.T) {
 }
 
 func testWin32(t *testing.T) {
-	w, err := openWin32("avrid window test", 200, 48)
+	w, err := openWin32(Options{Title: "avrid window test", Width: 200, Height: 48})
 	if err != nil {
 		t.Error(err)
 		return
@@ -312,7 +312,7 @@ func TestDropTarget(t *testing.T) {
 }
 
 func testDropTarget(t *testing.T) {
-	w, err := openWin32("avrid drop test", 200, 100)
+	w, err := openWin32(Options{Title: "avrid drop test", Width: 200, Height: 100})
 	if err != nil {
 		t.Error(err)
 		return
@@ -396,7 +396,7 @@ func TestWin32Fullscreen(t *testing.T) {
 }
 
 func testWin32Fullscreen(t *testing.T) {
-	w, err := openWin32("avrid fullscreen test", 200, 48)
+	w, err := openWin32(Options{Title: "avrid fullscreen test", Width: 200, Height: 48})
 	if err != nil {
 		t.Error(err)
 		return
@@ -455,7 +455,7 @@ func TestWin32Wake(t *testing.T) {
 		t.Skip("set AVRID_WIN32_TEST to open a window")
 	}
 	onMain(func() {
-		w, err := openWin32("avrid window test", 64, 48)
+		w, err := openWin32(Options{Title: "avrid window test", Width: 64, Height: 48})
 		if err != nil {
 			t.Error(err)
 			return
@@ -475,7 +475,7 @@ func TestWin32Geometry(t *testing.T) {
 }
 
 func testWin32Geometry(t *testing.T) {
-	b, err := openWin32("avrid geometry test", 200, 150)
+	b, err := openWin32(Options{Title: "avrid geometry test", Width: 200, Height: 150})
 	if err != nil {
 		t.Error(err)
 		return

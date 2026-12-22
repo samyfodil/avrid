@@ -26,7 +26,7 @@ func TestWayland(t *testing.T) {
 	if os.Getenv("AVRID_WAYLAND_TEST") == "" {
 		t.Skip("set AVRID_WAYLAND_TEST to open a window")
 	}
-	w, err := openWayland("avrid window test", 64, 48)
+	w, err := openWayland(Options{Title: "avrid window test", Width: 64, Height: 48})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -445,7 +445,7 @@ func TestWaylandFullscreenCompositor(t *testing.T) {
 	if os.Getenv("AVRID_WAYLAND_TEST") == "" {
 		t.Skip("set AVRID_WAYLAND_TEST to open a window")
 	}
-	w, err := openWayland("avrid fullscreen test", 64, 48)
+	w, err := openWayland(Options{Title: "avrid fullscreen test", Width: 64, Height: 48})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -486,7 +486,7 @@ func TestWaylandWake(t *testing.T) {
 	if os.Getenv("AVRID_WAYLAND_TEST") == "" {
 		t.Skip("set AVRID_WAYLAND_TEST to open a window")
 	}
-	w, err := openWayland("avrid window test", 64, 48)
+	w, err := openWayland(Options{Title: "avrid window test", Width: 64, Height: 48})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -601,7 +601,7 @@ func TestWaylandClipboard(t *testing.T) {
 	defer a.Close()
 	// b is another program's window: a connection of its own that the
 	// package's clipboard does not go through.
-	bw, err := openWayland("avrid paste", 64, 48)
+	bw, err := openWayland(Options{Title: "avrid paste", Width: 64, Height: 48})
 	if err != nil {
 		t.Fatal(err)
 	}

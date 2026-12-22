@@ -100,8 +100,17 @@ func appendItems(menu uintptr, items []MenuItem, n *int) error {
 	return nil
 }
 
-// do minimizes the window; the other roles are macOS's.
+// do minimizes the window, or maximizes or restores it; the other roles
+// are macOS's.
 func (w *win32Window) do(role Role) error {
+	if role == Maximize {
+		show := uintptr(3) // SW_MAXIMIZE
+		if z, _, _ := isZoomed.Call(w.hwnd); z != 0 {
+			show = 9 // SW_RESTORE
+		}
+		showWindow.Call(w.hwnd, show)
+		return nil
+	}
 	if role == Minimize {
 		showWindow.Call(w.hwnd, 6) // SW_MINIMIZE
 	}
