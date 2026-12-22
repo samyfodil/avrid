@@ -20,6 +20,12 @@ type WindowOptions struct {
 	// MinWidth, MinHeight, MaxWidth and MaxHeight bound the size the user
 	// can give the window, px (0: no bound).
 	MinWidth, MinHeight, MaxWidth, MaxHeight int
+	// Frameless opens the window with no title bar or borders of the
+	// system's, the page filling all of it, as window.Options.Frameless
+	// has it: the page draws its own, whose mousedown listeners call
+	// StartMove and StartResize, as runtime.WindowStartMove and
+	// WindowStartResize do from scripts.
+	Frameless bool
 	// URL is the frontend's page the window shows: a path from the root
 	// of Origin, with its query, "/" if empty.
 	URL string
@@ -147,7 +153,7 @@ func (a *App) openWindow(w *Window) error {
 		w.gone()
 		return nil
 	}
-	win, err := a.openNative(w.opt.Title, w.opt.Width, w.opt.Height)
+	win, err := a.openNative(w.native())
 	if err != nil {
 		return err
 	}
@@ -180,8 +186,11 @@ func (a *App) openWindow(w *Window) error {
 }
 
 // nativeWindow opens a window of the system's.
-func nativeWindow(title string, width, height int) (browser.Window, error) {
-	return window.Open(title, width, height)
+func nativeWindow(opt window.Options) (browser.Window, error) { return window.OpenWith(opt) }
+
+// native is what the system's window for w opens with.
+func (w *Window) native() window.Options {
+	return window.Options{Title: w.opt.Title, Width: w.opt.Width, Height: w.opt.Height, Frameless: w.opt.Frameless}
 }
 
 // closeNative closes a window nativeWindow opened.
@@ -331,6 +340,37 @@ func (w *Window) Center() {
 // Minimize minimizes the window.
 func (w *Window) Minimize() {
 	w.do(func(s sizer) error { return s.Minimize() })
+}
+
+// ToggleMaximize maximizes the window, or gives it back the size and
+// place it had: macOS's zoom.
+func (w *Window) ToggleMaximize() {
+	w.do(func(s sizer) error { return s.ToggleMaximize() })
+}
+
+// Edge is the edges a window is resized from, one or a corner's two.
+type Edge = window.Edge
+
+const (
+	EdgeTop    = window.EdgeTop
+	EdgeBottom = window.EdgeBottom
+	EdgeLeft   = window.EdgeLeft
+	EdgeRight  = window.EdgeRight
+)
+
+// StartMove has the system move the window as the pointer moves until
+// the main mouse button is released, as dragging its title bar does: for
+// a frameless window's own title bar, called from the page's mousedown
+// listener there, the button still held, as window.Window.StartMove has
+// it. The page gets the button's mouseup at once.
+func (w *Window) StartMove() {
+	w.do(func(s sizer) error { return s.StartMove() })
+}
+
+// StartResize has the system resize the window from edge as the pointer
+// moves, as StartMove moves it.
+func (w *Window) StartResize(edge Edge) {
+	w.do(func(s sizer) error { return s.StartResize(edge) })
 }
 
 // do has the window do op once it next looks.

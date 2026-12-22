@@ -52,6 +52,9 @@ type Options struct {
 	// MinWidth, MinHeight, MaxWidth and MaxHeight bound the size the user
 	// can give the window, px (0: no bound).
 	MinWidth, MinHeight, MaxWidth, MaxHeight int
+	// Frameless opens the window with no title bar or borders of the
+	// system's, as WindowOptions.Frameless does.
+	Frameless bool
 	// Assets are the frontend's files, index.html at the root, served at
 	// Origin.
 	Assets fs.FS
@@ -122,7 +125,7 @@ type App struct {
 	// native is set while the app runs in a window of its own, and
 	// openNative opens the others.
 	native     bool
-	openNative func(title string, width, height int) (browser.Window, error)
+	openNative func(opt window.Options) (browser.Window, error)
 	// ws runs the windows, once Run runs.
 	ws *browser.Windows
 
@@ -175,7 +178,7 @@ func New(opt Options) (*App, error) {
 	a.events = newEvents(a.report)
 	a.main = a.newWindow(WindowOptions{Title: opt.Title, Width: opt.Width, Height: opt.Height,
 		MinWidth: opt.MinWidth, MinHeight: opt.MinHeight, MaxWidth: opt.MaxWidth, MaxHeight: opt.MaxHeight,
-		OnBeforeClose: opt.OnBeforeClose})
+		Frameless: opt.Frameless, OnBeforeClose: opt.OnBeforeClose})
 	menu := opt.Menu
 	if menu == nil {
 		menu = defaultMenu()
@@ -227,7 +230,7 @@ func Run(opt Options) error {
 // program's main goroutine, as macOS and Windows deliver a window's
 // events to the thread that made it.
 func (a *App) Run() error {
-	win, err := window.Open(a.opt.Title, a.opt.Width, a.opt.Height)
+	win, err := window.OpenWith(a.main.native())
 	if err != nil {
 		return err
 	}
@@ -376,6 +379,16 @@ func (a *App) Center() { a.main.Center() }
 
 // Minimize minimizes the first window.
 func (a *App) Minimize() { a.main.Minimize() }
+
+// ToggleMaximize maximizes the first window, or gives it back the size
+// and place it had.
+func (a *App) ToggleMaximize() { a.main.ToggleMaximize() }
+
+// StartMove and StartResize have the system move the first window, or
+// resize it from edge, as the pointer moves, as Window's do.
+func (a *App) StartMove() { a.main.StartMove() }
+
+func (a *App) StartResize(edge Edge) { a.main.StartResize(edge) }
 
 // SetTitle sets the first window's title.
 func (a *App) SetTitle(title string) { a.main.SetTitle(title) }

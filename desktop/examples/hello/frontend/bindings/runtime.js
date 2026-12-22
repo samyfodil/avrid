@@ -14,6 +14,9 @@ export const WindowSetPosition = (x, y) => window.runtime.WindowSetPosition(x, y
 export const WindowGetPosition = () => window.runtime.WindowGetPosition();
 export const WindowCenter = () => window.runtime.WindowCenter();
 export const WindowMinimize = () => window.runtime.WindowMinimize();
+export const WindowToggleMaximize = () => window.runtime.WindowToggleMaximize();
+export const WindowStartMove = () => window.runtime.WindowStartMove();
+export const WindowStartResize = edge => window.runtime.WindowStartResize(edge);
 export const WindowClose = () => window.runtime.WindowClose();
 export const OpenFileDialog = accept => window.runtime.OpenFileDialog(accept);
 export const OpenMultipleFilesDialog = accept => window.runtime.OpenMultipleFilesDialog(accept);

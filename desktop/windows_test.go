@@ -46,7 +46,7 @@ func TestWindows(t *testing.T) {
 	main := newFakeWindow()
 	// The windows wake one Poll, as a thread's do.
 	var opened []*closingWindow
-	a.openNative = func(title string, width, height int) (browser.Window, error) {
+	a.openNative = func(window.Options) (browser.Window, error) {
 		w := &closingWindow{fakeWindow: &fakeWindow{evs: make(chan window.Event, 16), wakes: main.wakes}}
 		mu.Lock()
 		opened = append(opened, w)

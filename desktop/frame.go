@@ -31,6 +31,9 @@ type sizer interface {
 	SetPosition(x, y int) error
 	Center() error
 	Minimize() error
+	ToggleMaximize() error
+	StartMove() error
+	StartResize(edge window.Edge) error
 }
 
 var _ sizer = (*window.Window)(nil)

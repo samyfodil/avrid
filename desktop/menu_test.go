@@ -54,7 +54,7 @@ func TestMenu(t *testing.T) {
 	main := &menuWindow{closingWindow: &closingWindow{fakeWindow: newFakeWindow()}}
 	var mu sync.Mutex
 	var opened []*menuWindow
-	a.openNative = func(string, int, int) (browser.Window, error) {
+	a.openNative = func(window.Options) (browser.Window, error) {
 		w := &menuWindow{closingWindow: &closingWindow{fakeWindow: &fakeWindow{evs: make(chan window.Event, 16), wakes: main.wakes}}}
 		mu.Lock()
 		opened = append(opened, w)

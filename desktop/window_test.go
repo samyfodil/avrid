@@ -51,6 +51,21 @@ func (w *sizedWindow) Minimize() error {
 	return nil
 }
 
+func (w *sizedWindow) ToggleMaximize() error {
+	w.calls <- "maximize"
+	return nil
+}
+
+func (w *sizedWindow) StartMove() error {
+	w.calls <- "start move"
+	return nil
+}
+
+func (w *sizedWindow) StartResize(edge window.Edge) error {
+	w.calls <- fmt.Sprint("start resize ", edge)
+	return nil
+}
+
 // TestWindow checks that the window does what the app asks of it, from
 // another goroutine, that the app knows its size and position, and that
 // OnBeforeClose keeps it open.
@@ -111,6 +126,12 @@ func TestWindow(t *testing.T) {
 	expect("center")
 	a.Minimize()
 	expect("minimize")
+	a.ToggleMaximize()
+	expect("maximize")
+	a.StartMove()
+	expect("start move")
+	a.StartResize(EdgeTop | EdgeLeft)
+	expect("start resize 5")
 	a.SetMaxSize(1000, 900)
 	expect("max 1000 900")
 
@@ -141,11 +162,14 @@ func TestWindow(t *testing.T) {
 		}
 	}
 	for src, want := range map[string]string{
-		`runtime.WindowSetPosition(7, 8)`: "move 7 8",
-		`runtime.WindowCenter()`:          "center",
-		`runtime.WindowMinimize()`:        "minimize",
-		`runtime.WindowSetMinSize(1, 2)`:  "min 1 2",
-		`runtime.WindowSetMaxSize(3, 4)`:  "max 3 4",
+		`runtime.WindowSetPosition(7, 8)`:           "move 7 8",
+		`runtime.WindowCenter()`:                    "center",
+		`runtime.WindowMinimize()`:                  "minimize",
+		`runtime.WindowToggleMaximize()`:            "maximize",
+		`runtime.WindowStartMove()`:                 "start move",
+		`runtime.WindowStartResize('bottom-right')`: "start resize 10",
+		`runtime.WindowSetMinSize(1, 2)`:            "min 1 2",
+		`runtime.WindowSetMaxSize(3, 4)`:            "max 3 4",
 	} {
 		eval(src)
 		expect(want)

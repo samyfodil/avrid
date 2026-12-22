@@ -6,7 +6,7 @@ const take = name => {
 	delete window[name];
 };
 for (const op of ['emit', 'ready', 'title', 'quit', 'close', 'size', 'minSize', 'maxSize', 'move', 'center', 'minimize', 'getSize', 'getPosition',
-	'openFile', 'openDirectory', 'saveFile', 'message', 'openURL'])
+	'toggleMaximize', 'startMove', 'startResize', 'openFile', 'openDirectory', 'saveFile', 'message', 'openURL'])
 	take(ops + op);
 for (const [path, types] of Object.entries(bindings))
 	for (const [type, methods] of Object.entries(types))
@@ -73,6 +73,9 @@ const runtime = {
 	WindowGetPosition: () => Promise.resolve(op('getPosition')()),
 	WindowCenter: () => { op('center')(); },
 	WindowMinimize: () => { op('minimize')(); },
+	WindowToggleMaximize: () => { op('toggleMaximize')(); },
+	WindowStartMove: () => { op('startMove')(); },
+	WindowStartResize: edge => { op('startResize')(String(edge)); },
 	WindowClose: () => { op('close')(); },
 	OpenFileDialog: accept => op('openFile')(String(accept ?? ''), false),
 	OpenMultipleFilesDialog: accept => op('openFile')(String(accept ?? ''), true),

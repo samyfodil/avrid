@@ -51,6 +51,14 @@ func jsString(s string) string {
 	return string(b)
 }
 
+// edgeNames are the edges runtime.WindowStartResize takes, named as the
+// CSS cursors for them are.
+var edgeNames = map[string]Edge{
+	"top": EdgeTop, "bottom": EdgeBottom, "left": EdgeLeft, "right": EdgeRight,
+	"top-left": EdgeTop | EdgeLeft, "top-right": EdgeTop | EdgeRight,
+	"bottom-left": EdgeBottom | EdgeLeft, "bottom-right": EdgeBottom | EdgeRight,
+}
+
 // own refuses a call from a document that is not the app's.
 func (a *App) own(c *js.Call) error {
 	if c.Origin != Origin {
@@ -134,6 +142,22 @@ func (a *App) bindings(w *Window) map[string]js.Func {
 		}),
 		opPrefix + "minimize": a.op(func(*js.Call) (any, error) {
 			w.Minimize()
+			return nil, nil
+		}),
+		opPrefix + "toggleMaximize": a.op(func(*js.Call) (any, error) {
+			w.ToggleMaximize()
+			return nil, nil
+		}),
+		opPrefix + "startMove": a.op(func(*js.Call) (any, error) {
+			w.StartMove()
+			return nil, nil
+		}),
+		opPrefix + "startResize": a.op(func(c *js.Call) (any, error) {
+			edge, ok := edgeNames[c.Arg(0).String()]
+			if !ok {
+				return nil, fmt.Errorf("desktop: no window edge %q", c.Arg(0).String())
+			}
+			w.StartResize(edge)
 			return nil, nil
 		}),
 		opPrefix + "getSize": a.op(func(*js.Call) (any, error) {

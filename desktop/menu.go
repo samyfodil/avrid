@@ -56,13 +56,16 @@ const (
 	CloseWindow
 	// Quit quits the app, once the first window's OnBeforeClose lets it.
 	Quit
+	// Maximize maximizes the window, or gives it back the size and place
+	// it had: macOS's Zoom.
+	Maximize
 )
 
 // windowRoles are the roles the window does.
 var windowRoles = map[Role]window.Role{
 	Undo: window.Undo, Redo: window.Redo, Cut: window.Cut, Copy: window.Copy, Paste: window.Paste,
 	SelectAll: window.SelectAll, Minimize: window.Minimize, Hide: window.Hide, HideOthers: window.HideOthers,
-	ShowAll: window.ShowAll,
+	ShowAll: window.ShowAll, Maximize: window.Maximize,
 }
 
 // AppMenu is macOS's application menu, which the system titles with the

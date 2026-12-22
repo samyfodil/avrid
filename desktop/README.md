@@ -72,6 +72,8 @@ It is a package of avrid's module, so an app requires `github.com/samyfodil/avri
 | `(*App).OpenURL(url)` | Opens an `http` or `https` URL in the person's default browser (macOS's `NSWorkspace`, Windows' `ShellExecute`, Linux's desktop portal or `xdg-open`); returns once the system took it. Other schemes are refused. |
 | `(*App).SetPosition(x, y)`, `Position() (x, y, ok)`, `Center()` | Move the window, its frame's top left corner from the main screen's; where it is. Wayland tells programs no positions and does not move them: `ok` is false there. |
 | `(*App).Minimize()` | Minimizes the window. |
+| `(*App).ToggleMaximize()` | Maximizes the window, or gives it back the size and place it had. |
+| `(*App).StartMove()`, `StartResize(edge)` | Called from a `mousedown` listener of the main button, on the title bar or border a `Frameless` window's page draws: the system moves the window, or resizes it from `edge` (`EdgeTop`, `EdgeBottom\|EdgeRight`, …), as the pointer moves, the button held. The page gets the button's `mouseup` at once. CSS `app-region` is not read. |
 | `(*App).SetMenu([]MenuItem)` | Gives the app's windows a menu bar, `nil` none; see [Menus](#menus). |
 | `(*App).NewTray(TrayOptions) *Tray`, `Tray() *Tray` | Shows an icon in the system's tray; the one `Options.Tray` shows. See [Tray](#tray). |
 | `(*App).Emit(name, data any)` | Sends an event with `data` to its listeners in the page and in Go. |
@@ -88,6 +90,7 @@ Every `App` method is safe to call from any goroutine.
 | --- | --- |
 | `Title`, `Width`, `Height` | The window (default 1024×768). |
 | `MinWidth`, `MinHeight`, `MaxWidth`, `MaxHeight` | Bound the size the user can give the window (0: no bound). |
+| `Frameless bool` | Opens the window with no title bar or borders of the system's, the page filling it: the page draws its own, which call `StartMove` and `StartResize`. macOS keeps the rounded corners, shadow and edge resizing; Windows the snapping and edge resizing, but no shadow or menu bar; on Linux it has what the window manager or compositor gives an undecorated window. `WindowOptions` has it too. |
 | `Assets fs.FS` | The frontend, `index.html` at its root. |
 | `Handler http.Handler` | Answers the requests to `Origin` that `Assets` has no file for, and those of methods other than GET and HEAD: an API of the app's own, generated files. |
 | `DevServer string` | The root URL of a frontend development server (Vite's, say), which serves the frontend in place of `Assets`, its WebSockets to `Origin` too; `AVRID_DEV_SERVER` if empty. |
@@ -104,7 +107,7 @@ Every `App` method is safe to call from any goroutine.
 `NewWindow` opens another window, which shows the frontend's page at `WindowOptions.URL` (a path,
 `/` if empty), with the same bound methods and runtime. A `*Window` has the `App`'s window methods:
 `SetTitle`, `Title`, `SetSize`, `Size`, `SetMinSize`, `SetMaxSize`, `SetPosition`, `Position`,
-`Center`, `Minimize`, `Do` and `DoJS`, and `Close`, which closes it without asking its `OnBeforeClose`. Closing a window
+`Center`, `Minimize`, `ToggleMaximize`, `StartMove`, `StartResize`, `Do` and `DoJS`, and `Close`, which closes it without asking its `OnBeforeClose`. Closing a window
 closes it alone; closing the first quits the app, closing the others. One asked for before `Run`
 opens once the first has, and one asked for once the app has quit opens none.
 
@@ -299,6 +302,8 @@ The page's runtime is at `window.runtime` (and in the generated `runtime.js`):
 | `WindowSetPosition(x, y)`, `WindowGetPosition()`, `WindowCenter()` | Move the window; a promise of `{x, y}`, `null` where it is not known. |
 | `WindowClose()` | Closes the page's window: the app's first quits the app. |
 | `WindowMinimize()` | Minimizes the page's window. |
+| `WindowToggleMaximize()` | Maximizes the page's window, or gives it back the size and place it had. |
+| `WindowStartMove()`, `WindowStartResize(edge)` | From a `mousedown` listener of the main button, on the title bar or border a frameless window draws itself, have the system move the window, or resize it from `edge` (`top`, `bottom-right` and the like), as the pointer moves. |
 | `OpenFileDialog(accept)`, `OpenMultipleFilesDialog(accept)`, `OpenDirectoryDialog()`, `SaveFileDialog(name)` | The system's dialogs, as the `App`'s: a promise of the path, `""` if the user chose none, or of the paths. |
 | `MessageDialog({type, title, message, cancel})` | A message, `type` `info`, `warning`, `error` or `question`: a promise of whether the user chose OK or Yes. |
 | `OpenURL(url)` | Opens an `http` or `https` URL in the person's browser, as the `App`'s: a promise settled once the system took it. |
@@ -371,7 +376,7 @@ desktop.Run(desktop.Options{
 
 A `Role` makes an item a standard one, which needs no `Action` and has the system's shortcut if it
 has no `Key`: `Undo`, `Redo`, `Cut`, `Copy`, `Paste` and `SelectAll` act on the page as their keys
-do; `Minimize`; `CloseWindow` and `Quit`, which ask `OnBeforeClose` as the close button does;
+do; `Minimize` and `Maximize` (macOS's Zoom); `CloseWindow` and `Quit`, which ask `OnBeforeClose` as the close button does;
 macOS's `Hide`, `HideOthers` and `ShowAll`. `AppMenu(items...)` is macOS's application menu, which
 the system titles with the app's name (put it first); `EditMenu()` and `WindowMenu()` are the
 standard Edit and Window menus.

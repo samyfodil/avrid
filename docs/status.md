@@ -390,7 +390,10 @@ I and U, undo and redo, copy, cut and paste, and drag and drop. A gap remains: a
 Linux shows no menu bar; the menus' shortcuts work there. The tray icon has not been checked by
 eye in a real panel: on Linux its D-Bus protocol is tested against a stand-in panel, and on
 Windows and macOS it has not been shown in a signed-in desktop session. Sizes and positions are
-not scaled for high-DPI screens, and Go cannot maximize a window.
+not scaled for high-DPI screens. A frameless window has no shadow on Windows, nor a menu bar
+there; its move from `StartMove` is tested on X11 and Wayland, but not on macOS, whose tests may
+post no pointer events, or Windows, whose test machines have no desktop; CSS `app-region` is not
+read, so a page's drag regions are its `mousedown` listeners calling `StartMove`.
 
 ### Memory and speed
 
