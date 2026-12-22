@@ -2132,7 +2132,14 @@ func (o *orderer) xform(ri uint32, from int, alpha uint32, op float32, fx, pos b
 		for _, r := range runs {
 			for i := r.Lo; i < r.Hi; i++ {
 				if br := o.e.bandRunAt(o.src, i); br != nil && br.hi <= r.Hi {
-					o.e.fillBands(o.src, br, o.frame)
+					if br.lazy {
+						// Empty when put cut them, they take the clip it
+						// cut their whole to.
+						o.e.fillBands(o.src, br, o.frame)
+						for k := br.lo; k < br.hi; k++ {
+							o.src[k].Clip = br.clip
+						}
+					}
 					i = br.hi - 1
 				}
 			}

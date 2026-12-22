@@ -112,7 +112,7 @@ func (e *engine) lowerXform(src []Cmd, runs []Run, ri uint32, m [6]float32, clip
 				for k := br.lo; k < br.hi; k++ {
 					src[k].Clip = kept
 				}
-				br.raw = kept
+				br.raw, br.clip = kept, kept
 				i = last
 				continue
 			}
@@ -292,10 +292,10 @@ func (e *engine) canLower(src []Cmd, runs []Run, ri uint32, m [6]float32, clips 
 			if whole, last, ok := e.bandAt(src, i, r.Hi); ok && i != ri {
 				br := e.bandRunAt(src, i)
 				rf := e.bandRefill(src, br)
-				// One too large to fill in its layer draws nothing there
-				// either.
-				huge := br.lazy && int64(whole.W)*int64(whole.H) > svgMaxArea
-				if whole.Draws() && (!inRounded(whole.Clip) && !e.clipsRun(src, runs, i, whole.Clip) || !moveOnly(&mm) && (rf == nil || rf.hair) ||
+				// One too large to fill whole that is only moved or
+				// turned is filled a part at a time, by fillRows.
+				huge := br.lazy && int64(whole.W)*int64(whole.H) > svgMaxArea && (moveOnly(&mm) || quarterTurn(&mm))
+				if whole.Draws() && (!inRounded(whole.Clip) && !e.clipsRun(src, runs, i, whole.Clip) || !moveOnly(&mm) && !quarterTurn(&mm) && (rf == nil || rf.hair) ||
 					!invertible(mm) || !huge && !fits(&mm, &whole, 1<<15, maxLowered)) {
 					return false
 				}
@@ -620,35 +620,43 @@ func (e *engine) lowerRefill(c *Cmd, r *svgRefill, m *[6]float32, frame *pagemem
 // paints, if lowering can fill it again whole, as liftedRefill has it, or
 // a hairline's, which only a move fills again.
 func (e *engine) bandRefill(src []Cmd, br *bandRun) *svgRefill {
-	for k := e.svgRefills.Len() - 1; k >= 0; k-- {
-		r := e.svgRefills.At(k)
-		if (r.bands == 0 || uint32(r.cmd-1) != br.lo) && (r.overCmd == 0 || uint32(r.overCmd-1) != br.lo) {
-			continue
-		}
-		if !r.plain || r.region != 0 || r.nv == 0 {
-			return nil
-		}
-		cl := r.clip
-		if cl[0] <= r.x-1 && cl[1] <= r.y-1 && cl[2] >= r.x+r.w+1 && cl[3] >= r.y+r.h+1 {
-			return r
-		}
-		if cr := e.clipRunOf(src, br.lo); cr != nil && cr.hasAA {
-			return r
-		}
+	r := e.runRefill(br)
+	if r == nil || !r.plain || r.region != 0 || r.nv == 0 {
 		return nil
 	}
+	cl := r.clip
+	if cl[0] <= r.x-1 && cl[1] <= r.y-1 && cl[2] >= r.x+r.w+1 && cl[3] >= r.y+r.h+1 {
+		return r
+	}
+	if cr := e.clipRunOf(src, br.lo); cr != nil && cr.hasAA {
+		return r
+	}
 	return nil
+}
+
+// runRefill is the record of the path the mask the run of bands br
+// paints was filled from, nil if none is kept.
+func (e *engine) runRefill(br *bandRun) *svgRefill {
+	if br.rec <= 0 || int(br.rec) > e.svgRefills.Len() {
+		return nil
+	}
+	r := e.svgRefills.At(int(br.rec - 1))
+	if (r.bands == 0 || uint32(r.cmd-1) != br.lo) && (r.overCmd == 0 || uint32(r.overCmd-1) != br.lo) {
+		return nil
+	}
+	return r
 }
 
 // lowerBands fills the mask that the run of bands br of src paints again
 // from its kept path r, if not nil, under m, as lowerRefill and moveMask
 // fill a whole mask, or else moves the mask the bands cut under m, which
-// only moves, as moveMask does, and cuts it anew into the run's bands.
+// only moves, as moveMask does, and cuts it anew into the run's bands. A
+// quarter turn turns each band as turnMask turns a mask.
 func (e *engine) lowerBands(src []Cmd, br *bandRun, r *svgRefill, m *[6]float32, frame *pagemem.Arena) {
 	run := src[br.lo:br.hi]
 	corner, bands := &run[0], run[1:]
 	kind := CmdMaskTwo
-	if moveOnly(m) {
+	if moveOnly(m) || quarterTurn(m) {
 		// Moved, its pixels are no longer those Skia blitted.
 		kind = CmdMask
 	}
@@ -671,7 +679,7 @@ func (e *engine) lowerBands(src []Cmd, br *bandRun, r *svgRefill, m *[6]float32,
 			r = nil
 		}
 	}
-	if br.lazy && (pixelMove(m) || r == nil) {
+	if br.lazy && (pixelMove(m) || quarterTurn(m) || r == nil) {
 		e.fillBands(src, br, frame)
 	}
 	br.lazy = false
@@ -682,35 +690,56 @@ func (e *engine) lowerBands(src []Cmd, br *bandRun, r *svgRefill, m *[6]float32,
 		}
 		return
 	}
-	tmp := e.svgTmpArena()
-	mark := tmp.Mark()
-	defer tmp.Release(mark)
-	var mask, marks []byte
+	if quarterTurn(m) {
+		for k := range bands {
+			e.turnMask(&bands[k], m, frame)
+		}
+		ex, ey := int32(m[4]), int32(m[5])
+		if m[1] == 1 {
+			corner.X, corner.Y = ex-c.Y-c.H, ey+c.X
+		} else {
+			corner.X, corner.Y = ex+c.Y, ey-c.X-c.W
+		}
+		br.box = [4]int32{0, 0, c.H, c.W}
+		return
+	}
 	const far = 1 << 30
 	switch {
 	case r == nil:
-		if c.W > 0 && c.H > 0 {
-			c.Mask = e.unband(tmp, bands, c.X, c.Y, c.W, c.H)
+		if c.W <= 0 || c.H <= 0 || int64(c.W)*int64(c.H) > svgMaxArea {
+			// Too large to move whole, it is dropped, as svgRasterPath
+			// drops a shape too large to fill.
+			e.cutBands(frame, bands, nil, nil, c.X, c.Y, 0, 0)
+			return
 		}
+		tmp := e.svgTmpArena()
+		mark := tmp.Mark()
+		defer tmp.Release(mark)
+		c.Mask = e.unband(tmp, bands, c.X, c.Y, c.W, c.H)
 		e.moveMask(&c, m, tmp)
 		x0, y0, w, h = c.X, c.Y, c.W, c.H
-		mask = e.mem.Slice(c.Mask, uint32(w*h))
-	case moveOnly(m):
+		e.cutBands(frame, bands, e.mem.Slice(c.Mask, uint32(w*h)), nil, x0, y0, w, h)
+	case moveOnly(m) && r.hair:
+		tmp := e.svgTmpArena()
+		mark := tmp.Mark()
+		defer tmp.Release(mark)
 		n := uint32(w * h)
 		ref := tmp.Alloc(2*n, 16)
-		mask = e.mem.Slice(ref, n)
-		p, rule := e.refillPath(r)
-		if r.hair {
-			p.ScaleTranslate(1, 1, tx-float32(r.x)-float32(x0), ty-float32(r.y)-float32(y0))
-			again := e.mem.Slice(ref+pagemem.Ref(n), n)
-			e.rast().fill.HairTiles(p, scan.Cap(r.cap), r.alpha, mask, again, int(w), int(h), int(w), int(x0), int(y0), -far, -far, far, far)
-			if uint32(r.overCmd-1) == br.lo {
-				mask = again
-			}
-		} else {
-			p.ScaleTranslate(1, 1, tx-float32(r.x), ty-float32(r.y))
-			e.fillClipped(p, rule, mask, w, h, x0, y0, [4]int32{-far, -far, far, far})
+		mask := e.mem.Slice(ref, n)
+		p, _ := e.refillPath(r)
+		p.ScaleTranslate(1, 1, tx-float32(r.x)-float32(x0), ty-float32(r.y)-float32(y0))
+		again := e.mem.Slice(ref+pagemem.Ref(n), n)
+		e.rast().fill.HairTiles(p, scan.Cap(r.cap), r.alpha, mask, again, int(w), int(h), int(w), int(x0), int(y0), -far, -far, far, far)
+		if uint32(r.overCmd-1) == br.lo {
+			mask = again
 		}
+		e.cutBands(frame, bands, mask, nil, x0, y0, w, h)
+	case moveOnly(m):
+		p, rule := e.refillPath(r)
+		p.ScaleTranslate(1, 1, tx-float32(r.x), ty-float32(r.y))
+		e.fillRows(frame, bands, x0, y0, w, h, false, func(mask, _ []byte, y, rows int32) {
+			e.fillClipped(p, rule, mask, w, rows, x0, y, [4]int32{-far, -far, far, far})
+		})
 	default:
 		p, rule := e.refillPath(r)
 		p.ScaleTranslate(1, 1, float32(c.X-r.x), float32(c.Y-r.y))
@@ -720,57 +749,84 @@ func (e *engine) lowerBands(src []Cmd, br *bandRun, r *svgRefill, m *[6]float32,
 		if !(bx1-bx0 < 1<<15 && by1-by0 < 1<<15 && bx0 > -1<<24 && by0 > -1<<24 && bx1 < 1<<24 && by1 < 1<<24 && w > 0 && h > 0 && int64(w)*int64(h) <= maxLowered) {
 			x0, y0, w, h = c.X, c.Y, 0, 0
 		}
-		if n := w * h; n > 0 {
-			ref := tmp.Alloc(uint32(2*n), 16)
-			mask = e.mem.Slice(ref, uint32(n))
-			e.fillMarked(p, rule, ref, w, h, x0, y0, true)
-			marks = e.mem.Slice(ref+pagemem.Ref(n), uint32(n))
-		}
+		e.fillRows(frame, bands, x0, y0, w, h, true, func(mask, marks []byte, y, rows int32) {
+			e.fillMarkedInto(p, rule, mask, marks, w, rows, x0, y)
+		})
 	}
 	corner.X, corner.Y = x0, y0
 	br.box = [4]int32{0, 0, w, h}
-	e.cutBands(frame, bands, mask, marks, x0, y0, w, h)
 }
 
 // fillBands fills the bands of run br of src, if they wait for it, from
 // the kept path of the mask they cut, as svgRasterPath fills it in a
-// transformed box, as large as it allows.
+// transformed box.
 func (e *engine) fillBands(src []Cmd, br *bandRun, frame *pagemem.Arena) {
 	if !br.lazy {
 		return
 	}
 	br.lazy = false
-	var r *svgRefill
-	for k := e.svgRefills.Len() - 1; k >= 0 && r == nil; k-- {
-		if q := e.svgRefills.At(k); q.bands != 0 && uint32(q.cmd-1) == br.lo {
-			r = q
-		}
-	}
+	r := e.runRefill(br)
 	corner := &src[br.lo]
 	x0, y0, w, h := corner.X+br.box[0], corner.Y+br.box[1], br.box[2]-br.box[0], br.box[3]-br.box[1]
-	if r == nil || w*h > svgMaxArea || w <= 0 || h <= 0 {
+	if r == nil || w <= 0 || h <= 0 {
 		return
 	}
-	n := w * h
-	tmp := e.svgTmpArena()
-	mark := tmp.Mark()
-	defer tmp.Release(mark)
-	ref := tmp.Alloc(uint32(2*n), 16)
-	mask := e.mem.Slice(ref, uint32(n))
-	var marks []byte
 	f := &e.rast().fill
-	if r.two {
-		marks = e.mem.Slice(ref+pagemem.Ref(n), uint32(n))
-		f.Mark(marks)
-	}
 	rle, low := f.RLE, e.lowClip
 	f.RLE, e.lowClip = false, nil
 	p, rule := e.refillPath(r)
 	p.ScaleTranslate(1, 1, float32(corner.X-r.x-x0), float32(corner.Y-r.y-y0))
-	f.Fill(p, rule, mask, int(w), int(h), int(w))
+	at := y0
+	e.fillRows(frame, src[br.lo+1:br.hi], x0, y0, w, h, r.two, func(mask, marks []byte, y, rows int32) {
+		p.ScaleTranslate(1, 1, 0, float32(at-y))
+		at = y
+		f.Mark(marks)
+		f.Fill(p, rule, mask, int(w), int(rows), int(w))
+		f.Mark(nil)
+	})
 	f.RLE, e.lowClip = rle, low
-	f.Mark(nil)
-	e.cutBands(frame, src[br.lo+1:br.hi], mask, marks, x0, y0, w, h)
+}
+
+// fillRows fills a mask w×h at (x, y), with its marks if two, into the
+// bands that paint it by fill(mask, marks, y0, rows) for the rows from
+// y0, as cutBands cuts the whole: whole if it is svgMaxArea pixels at
+// most, else a part of whole bands' rows at a time, each of at most
+// svgMaxArea pixels unless one band's rows are more. Its edges' coverage
+// in the rows either side of a part's edge can differ from the whole's,
+// which a mask that large has no whole to match.
+func (e *engine) fillRows(frame *pagemem.Arena, bands []Cmd, x, y, w, h int32, two bool, fill func(mask, marks []byte, y0, rows int32)) {
+	k := int32(len(bands))
+	per := bandRows(h, k)
+	if w <= 0 || h <= 0 || k == 0 || int64(w)*int64(per) > 4*svgMaxArea {
+		e.cutBands(frame, bands, nil, nil, x, y, 0, 0)
+		return
+	}
+	step := h
+	if int64(w)*int64(h) > svgMaxArea {
+		step = max(int32(svgMaxArea/(int64(w)*int64(per))), 1) * per
+	}
+	tmp := e.svgTmpArena()
+	b := int32(0)
+	for at := int32(0); at < h; at += step {
+		rows := min(step, h-at)
+		mark := tmp.Mark()
+		n := uint32(w * rows)
+		size := n
+		if two {
+			size = 2 * n
+		}
+		buf := e.mem.Slice(tmp.Alloc(size, 16), size)
+		var marks []byte
+		if two {
+			marks = buf[n:]
+		}
+		fill(buf[:n], marks, y+at, rows)
+		nb := min((rows+per-1)/per, k-b)
+		e.cutBands(frame, bands[b:b+nb], buf[:n], marks, x, y+at, w, rows)
+		b += nb
+		tmp.Release(mark)
+	}
+	e.cutBands(frame, bands[b:], nil, nil, x, y+h, 0, 0)
 }
 
 // unband is a new mask in arena, w×h at (x, y), of the coverage bands
@@ -1415,14 +1471,23 @@ func (e *engine) lowerMask(w, h int32, two bool, frame *pagemem.Arena) pagemem.R
 // it at the canvas's top and left.
 func (e *engine) fillMarked(p *scan.Path, rule scan.FillRule, ref pagemem.Ref, w, h, x0, y0 int32, two bool) {
 	n := uint32(w * h)
+	var marks []byte
+	if two {
+		marks = e.mem.Slice(ref+pagemem.Ref(n), n)
+	}
+	e.fillMarkedInto(p, rule, e.mem.Slice(ref, n), marks, w, h, x0, y0)
+}
+
+// fillMarkedInto is fillMarked into mask, with marks if not nil.
+func (e *engine) fillMarkedInto(p *scan.Path, rule scan.FillRule, mask, marks []byte, w, h, x0, y0 int32) {
 	clip := [4]int32{max(x0, int32(e.grid.X)), max(y0, int32(e.grid.Y)), x0 + w, y0 + h}
-	if !two {
-		e.fillClipped(p, rule, e.mem.Slice(ref, n), w, h, x0, y0, clip)
+	if marks == nil {
+		e.fillClipped(p, rule, mask, w, h, x0, y0, clip)
 		return
 	}
 	f := &e.rast().fill
-	f.Mark(e.mem.Slice(ref+pagemem.Ref(n), n))
-	e.fillClipped(p, rule, e.mem.Slice(ref, 2*n)[:n], w, h, x0, y0, clip)
+	f.Mark(marks)
+	e.fillClipped(p, rule, mask, w, h, x0, y0, clip)
 	f.Mark(nil)
 }
 

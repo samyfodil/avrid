@@ -574,11 +574,12 @@ type svgMask struct {
 	ref        pagemem.Ref
 	x, y, w, h int32
 	ok         bool
-	region     bool // a clip without antialiasing, which Skia keeps as a region
-	two        bool // marks after the mask the pixels blitAntiH2 drew
-	none       bool // stands for one that covers nothing, as svgNone makes
-	band       bool // filled into svgTmp, for svgMaskColor to keep in bands
-	lazy       bool // a band one left unfilled, for lowering to fill
+	region     bool  // a clip without antialiasing, which Skia keeps as a region
+	two        bool  // marks after the mask the pixels blitAntiH2 drew
+	none       bool  // stands for one that covers nothing, as svgNone makes
+	band       bool  // filled into svgTmp, for svgMaskColor to keep in bands
+	lazy       bool  // a band one left unfilled, for lowering to fill
+	rec        int32 // a lazy one's refill record's index, plus one
 }
 
 // svgHolds reports whether a fill or stroke of a shape that covers nothing
@@ -779,31 +780,40 @@ func (e *engine) svgBands(m svgMask, kind CmdKind, c uint32) {
 		}
 		e.cutBands(e.frame, e.list.Cmds.Slice()[first+1:hi], e.mem.Slice(m.ref, uint32(n)), marks, m.x, m.y, m.w, m.h)
 	}
-	e.addBandRun(uint32(first), uint32(hi), m)
+	br := e.addBandRun(uint32(first), uint32(hi), m)
+	at := func(i int) {
+		if br != nil {
+			br.rec = int32(i + 1)
+		}
+	}
+	if m.rec != 0 {
+		r := e.svgRefills.At(int(m.rec - 1))
+		r.tmp, r.cmd, r.bands = false, int32(first+1), int32(hi-first)
+		at(int(m.rec - 1))
+		return
+	}
 	for i := e.svgRefills.Len() - 1; i >= max(e.svgRefills.Len()-2, 0); i-- {
 		r := e.svgRefills.At(i)
 		if r.mask == m.ref && r.cmd == 0 && r.tmp {
 			r.mask, r.tmp = 0, false
 			r.cmd, r.bands = int32(first+1), int32(hi-first)
+			at(i)
 			return
 		}
 		if r.over == m.ref && r.overTmp {
 			r.over, r.overTmp, r.overCmd = 0, false, int32(first+1)
+			at(i)
 			return
 		}
 	}
 }
 
 // cutBands cuts mask src, w×h at (x, y) with its marks if any, into the
-// bands that paint it: each takes the next of the mask's rows, spread
-// evenly over the bands, and is cut to the rows it covers and the columns
-// they cover and a pixel either side and copied into frame, or emptied if
-// it covers nothing.
+// bands that paint it: each takes the next bandRows of the mask's rows,
+// and is cut to the rows it covers and the columns they cover and a pixel
+// either side and copied into frame, or emptied if it covers nothing.
 func (e *engine) cutBands(frame *pagemem.Arena, bands []Cmd, src, marks []byte, x, y, w, h int32) {
-	rows := h
-	if k := int32(len(bands)); k > 0 {
-		rows = max((h+k-1)/k, 1)
-	}
+	rows := bandRows(h, int32(len(bands)))
 	for i := range bands {
 		b := &bands[i]
 		y0 := min(y+int32(i)*rows, y+h)
@@ -856,6 +866,15 @@ func (e *engine) cutBands(frame *pagemem.Arena, bands []Cmd, src, marks []byte, 
 	}
 }
 
+// bandRows is how many of h rows each of k bands takes: svgBandRows, or
+// more if the bands need more to take them all.
+func bandRows(h, k int32) int32 {
+	if k <= 0 {
+		return h
+	}
+	return max((h+k-1)/k, svgBandRows)
+}
+
 // bandRun is commands [lo, hi), which paint one mask in bands: one draw
 // for Skia, over box, from the corner of command lo, as the whole mask
 // was, through clip raw. Ordering cuts the whole to its clip as the
@@ -865,14 +884,15 @@ type bandRun struct {
 	box       [4]int32
 	raw, clip uint32
 	gone      bool
-	lazy      bool // its bands are empty until fillBands or lowering fills them
+	lazy      bool  // its bands are empty until fillBands or lowering fills them
+	rec       int32 // the record of the path its mask was filled from, plus one, if kept
 }
 
 // addBandRun notes that commands [lo, hi) paint mask m in bands, dropping
 // the runs of commands a layout measuring boxes drew and took back.
-func (e *engine) addBandRun(lo, hi uint32, m svgMask) {
+func (e *engine) addBandRun(lo, hi uint32, m svgMask) *bandRun {
 	if e.dry || hi <= lo {
-		return
+		return nil
 	}
 	if e.svgBandRuns.Cap() == 0 {
 		e.svgBandRuns = pagemem.NewVec[bandRun](e.frame, 8)
@@ -884,6 +904,7 @@ func (e *engine) addBandRun(lo, hi uint32, m svgMask) {
 	e.svgBandRuns.Truncate(n)
 	c := e.list.Cmds.At(int(lo))
 	e.svgBandRuns.Push(bandRun{lo: lo, hi: hi, box: [4]int32{m.x - c.X, m.y - c.Y, m.x + m.w - c.X, m.y + m.h - c.Y}, raw: c.Clip, lazy: m.lazy})
+	return e.svgBandRuns.At(e.svgBandRuns.Len() - 1)
 }
 
 // bandRunAt is the run of bands that starts at command i of src, if
@@ -994,6 +1015,15 @@ func (e *engine) svgKeep(m svgMask, p *scan.Path, evenOdd bool, reg []byte) {
 // retile: the fill and stroke of a shape are kept before either is
 // painted.
 func (e *engine) svgPainted(m svgMask, cmd int) {
+	if m.rec != 0 {
+		if r := e.svgRefills.At(int(m.rec - 1)); r.cmd == 0 {
+			r.cmd = int32(cmd + 1)
+		}
+		return
+	}
+	if m.ref == 0 {
+		return
+	}
 	for i := e.svgRefills.Len() - 1; i >= max(e.svgRefills.Len()-2, 0); i-- {
 		if r := e.svgRefills.At(i); r.mask == m.ref && r.cmd == 0 {
 			r.cmd = int32(cmd + 1)
@@ -1164,7 +1194,7 @@ func (e *engine) svgPixelRect(t svgXform) (svgMask, bool) {
 		return svgMask{}, true
 	}
 	r := func(v float32) int32 { return int32(math.Round(float64(v))) }
-	return svgMask{0, r(x0), r(y0), r(x1) - r(x0), r(y1) - r(y0), true, false, false, false, false, false}, true
+	return svgMask{0, r(x0), r(y0), r(x1) - r(x0), r(y1) - r(y0), true, false, false, false, false, false, 0}, true
 }
 
 // svgAntiRect is the coverage of the <rect> being drawn under t as Skia's
@@ -1245,7 +1275,7 @@ func (e *engine) svgRasterPath(evenOdd bool) (m svgMask) {
 	// transform, which it can whole if the viewport cuts nothing of it:
 	// its bands wait for that.
 	cl := e.svgClipRect()
-	lazy := band && e.xformRec != 0 && e.svgKeepsMask() && h <= svgBandRows*svgMaxBands &&
+	lazy := band && e.xformRec != 0 && e.svgKeepsMask() && h <= svgBandRows*svgMaxBands && w*svgBandRows <= svgMaxArea &&
 		cl[0] <= int32(x0)-1 && cl[1] <= int32(y0)-1 && cl[2] >= int32(x1)+1 && cl[3] >= int32(y1)+1
 	if n > svgMaxArea && !lazy {
 		return m
@@ -1260,8 +1290,9 @@ func (e *engine) svgRasterPath(evenOdd bool) (m svgMask) {
 	}
 	two := e.svgTwo()
 	if lazy {
-		m = svgMask{0, int32(x0), int32(y0), int32(w), int32(h), true, false, two, false, true, true}
+		m = svgMask{0, int32(x0), int32(y0), int32(w), int32(h), true, false, two, false, true, true, 0}
 		e.svgKeep(m, p, evenOdd, nil)
+		m.rec = int32(e.svgRefills.Len())
 		return m
 	}
 	size := n
@@ -1278,7 +1309,7 @@ func (e *engine) svgRasterPath(evenOdd bool) (m svgMask) {
 	if evenOdd {
 		rule = scan.EvenOdd
 	}
-	m = svgMask{ref, int32(x0), int32(y0), int32(w), int32(h), true, false, two, false, band, false}
+	m = svgMask{ref, int32(x0), int32(y0), int32(w), int32(h), true, false, two, false, band, false, 0}
 	// Through a clip region, each tile cuts the shape's edges to the
 	// bounds of the region's part in it.
 	var reg []byte
@@ -1494,11 +1525,11 @@ func (e *engine) svgRasterHair(c scan.Cap, alpha uint8) (m, over svgMask) {
 	} else {
 		used = r.fill.HairTiles(p, c, alpha, out, again, w, h, w, int(x0), int(y0), cl[0], cl[1], cl[2], cl[3])
 	}
-	m = svgMask{ref, int32(x0), int32(y0), int32(w), int32(h), true, false, false, false, band, false}
+	m = svgMask{ref, int32(x0), int32(y0), int32(w), int32(h), true, false, false, false, band, false, 0}
 	if used {
 		ref2 := arena.Alloc(uint32(n), 16)
 		copy(e.mem.Slice(ref2, uint32(n)), again)
-		over = svgMask{ref2, int32(x0), int32(y0), int32(w), int32(h), true, false, false, false, band, false}
+		over = svgMask{ref2, int32(x0), int32(y0), int32(w), int32(h), true, false, false, false, band, false, 0}
 		if kept {
 			k := e.svgRefills.At(e.svgRefills.Len() - 1)
 			k.over, k.overTmp = ref2, band

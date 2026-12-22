@@ -311,6 +311,10 @@ I and U, undo and redo, copy, cut and paste, and drag and drop. A gap remains: a
 - A long SVG stroke in a scaled or turned box differs from Chrome's along its edges, by up to
   about 150 levels at some pixels for scales from 0.35 to 2, and one in a box moved by a
   fraction of a pixel, or moved and crossing Chrome's raster tiles, by a few levels.
+- An SVG fill or stroke whose box is over 4M pixels is not drawn in a box with no transform, or
+  one moved by whole pixels. In a box moved by a fraction of a pixel or turned, its bands are
+  filled a part of their rows at a time, and its edges in the rows either side of a part's edge
+  can differ by a few levels.
 - A curve drawn in a layer Chrome saves, as for `opacity` over a clip, draws a pixel or two at
   its left edge a few levels off.
 - An SVG with `overflow: visible` whose box sits at the very corner of the space it is drawn in,

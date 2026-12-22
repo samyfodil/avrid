@@ -2,9 +2,11 @@ package page
 
 import (
 	"fmt"
+	"image"
 	"image/png"
 	"math/rand/v2"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -102,5 +104,92 @@ func TestSVGStrokesChrome(t *testing.T) {
 	}
 	if n, at := unlikePixels(p.Image(), want); n > 0 {
 		t.Errorf("%d pixels unlike Chrome's, first at %v", n, at)
+	}
+}
+
+// TestTransformedSVGFillAndStroke draws shapes with a fill and a stroke,
+// each kept in bands, in scaled, moved and turned boxes, and checks that
+// they look as a shape with the fill alone under one with the stroke
+// alone does, not each painted from the other's path. The line's fill
+// covers nothing.
+func TestTransformedSVGFillAndStroke(t *testing.T) {
+	both := `<circle cx=200 cy=200 r=150 fill=red stroke=blue stroke-width=8 /><path d="M10 380 H390" stroke=green stroke-width=6 />`
+	apart := `<circle cx=200 cy=200 r=150 fill=red /><circle cx=200 cy=200 r=150 fill=none stroke=blue stroke-width=8 /><path d="M10 380 H390" fill=none stroke=green stroke-width=6 />`
+	page := func(shapes string) []byte {
+		var b strings.Builder
+		b.WriteString(`<!doctype html><style>body{margin:0}.c{position:absolute;width:400px;height:300px;overflow:hidden}.x{position:absolute;left:0;top:0;transform-origin:0 0}svg{position:absolute;left:0;top:0;overflow:visible}</style>`)
+		for i, xf := range []string{"scale(.5)", "translate(.5px,.25px)", "translate(400px,0) rotate(90deg) scale(.7)", "scale(.6) rotate(10deg)"} {
+			fmt.Fprintf(&b, `<div class=c style="left:%dpx;top:%dpx"><div class=x style="transform:%s"><svg width=400 height=400>%s</svg></div></div>`, i%2*400, i/2*300, xf, shapes)
+		}
+		return []byte(b.String())
+	}
+	var imgs [2]*image.RGBA
+	for i, s := range []string{both, apart} {
+		p, err := Load(page(s), Options{Width: 800, Height: 600, MinHeight: 600})
+		if err != nil {
+			t.Fatal(err)
+		}
+		img := p.Image()
+		imgs[i] = &image.RGBA{Pix: slices.Clone(img.Pix), Stride: img.Stride, Rect: img.Rect}
+		p.Close()
+	}
+	if n, at := unlikePixels(imgs[0], imgs[1]); n > 0 {
+		t.Errorf("%d pixels unlike, first at %v", n, at)
+	}
+	if c := imgs[0].RGBAAt(100, 100); c.R < 200 || c.B > 50 {
+		t.Errorf("fill at (100, 100) is %v, want red", c)
+	}
+}
+
+// TestMovedHugeSVGStrokes draws strokes far longer than the page in boxes
+// moved by a fraction of a pixel, one over 2^17 pixels wide, and checks
+// that they draw without taking page memory in proportion to their boxes,
+// which would take up to 1.4 GiB.
+func TestMovedHugeSVGStrokes(t *testing.T) {
+	for _, c := range []struct{ w, h int }{{30000, 16000}, {200000, 16000}} {
+		src := fmt.Sprintf(`<!doctype html><style>body{margin:0}</style><div style="position:absolute;width:400px;height:300px;overflow:hidden"><div style="transform:translate(.5px,0)"><svg width=%d height=%d style="overflow:visible"><path d="M0,0 L%d,%d" stroke=purple stroke-width=3 fill=none /></svg></div></div>`, c.w, c.h, c.w, c.h)
+		p, err := Load([]byte(src), Options{Width: 400, Height: 300, MaxMemory: 3<<29 + c.w<<4})
+		if err != nil {
+			t.Fatal(err)
+		}
+		img := p.Image()
+		if p.Stats.PageBytes > 64<<20 {
+			t.Errorf("%d×%d: %d MiB of page memory", c.w, c.h, p.Stats.PageBytes>>20)
+		}
+		y := 100 * c.h / c.w
+		if k := img.RGBAAt(100, y); k.G > 200 {
+			t.Errorf("%d×%d: stroke not drawn at (100, %d): %v", c.w, c.h, y, k)
+		}
+		p.Close()
+	}
+}
+
+// TestCutSVGStrokesInLayers draws long curves, some cut by their SVG's
+// viewport, in boxes scaled and moved, some of which are drawn in layers,
+// where curves whose bands were left for lowering are filled after the
+// clips were cut.
+func TestCutSVGStrokesInLayers(t *testing.T) {
+	var b strings.Builder
+	b.WriteString(`<!doctype html><style>body{margin:0}.c{position:absolute;width:400px;height:300px;overflow:hidden}.x{position:absolute;left:0;top:0;transform-origin:0 0}svg{position:absolute;left:0;top:0}</style>`)
+	r := rand.New(rand.NewPCG(3, 9))
+	for i, xf := range []string{"scale(.35)", "scale(.5)", "translate(-3.5px,-7.25px) scale(.7)", "translate(-120.3px,-80.6px)", "translate(-100px,-50px) scale(1.6)"} {
+		fmt.Fprintf(&b, `<div class=c style="left:%dpx;top:%dpx"><div class=x style="transform:%s"><svg width=1000 height=800 style="overflow:hidden">`, i%2*400, i/2*300, xf)
+		for range 60 {
+			x0, y0, x1, y1 := r.IntN(1200), r.IntN(900), r.IntN(1200), r.IntN(900)
+			fmt.Fprintf(&b, `<path d="M%d,%d C%d,%d %d,%d %d,%d" fill="none" stroke="teal" stroke-width="1.2"/>`, x0, y0, (x0+x1)/2, y0, (x0+x1)/2, y1, x1, y1)
+		}
+		b.WriteString(`</svg></div></div>`)
+	}
+	for _, live := range []bool{false, true} {
+		open := Load
+		if live {
+			open = Open
+		}
+		p, err := open([]byte(b.String()), Options{Width: 800, Height: 900})
+		if err != nil {
+			t.Fatal(err)
+		}
+		p.Image()
+		p.Close()
 	}
 }
