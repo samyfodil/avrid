@@ -336,7 +336,10 @@ type Runtime struct {
 
 	linked, imaged, mediaed, delayHook wjs.Value
 	rejections                         wjs.Value
-	sweep, loosen                      wjs.Value
+	// rejects is what the VM's promise reject callback was told of since
+	// rejected last ran, oldest first.
+	rejects       []rejection
+	sweep, loosen wjs.Value
 	// syntax is the SyntaxError being reported of a script that did not
 	// compile, and where its source is wrong.
 	syntax syntaxAt
@@ -925,7 +928,9 @@ func (r *Runtime) boot() (err error) {
 		LoadProgram: func(key string) (*wjs.Program, error) { return r.running().loadProgram(key) },
 		ImportMeta:  func(key string, meta wjs.Value) error { return r.running().importMeta(key, meta) },
 	})
-	vm.TrackPromiseRejections()
+	if err := vm.SetPromiseRejectCallback(r.onReject); err != nil {
+		return err
+	}
 	// Options.Timeout bounds the page's tasks, not the setup above.
 	vm.SetTimeout(opt.Timeout)
 	return nil
@@ -2302,28 +2307,54 @@ func reduceGoMemory() {
 	}()
 }
 
+// rejection is a promise rejected with no handler, or one given a handler
+// after it was.
+type rejection struct {
+	promise, reason wjs.Value
+	handled         bool
+}
+
+// onReject notes the VM's promise reject events for rejected, as Blink's
+// RejectedPromises queues them for its microtask checkpoint.
+func (r *Runtime) onReject(ev wjs.PromiseRejectEvent, p, v wjs.Value) error {
+	switch ev {
+	case wjs.PromiseRejectWithNoHandler:
+		r.rejects = append(r.rejects, rejection{promise: p.Keep(), reason: v.Keep()})
+	case wjs.PromiseHandlerAddedAfterReject:
+		r.rejects = append(r.rejects, rejection{promise: p.Keep(), handled: true})
+	}
+	return nil
+}
+
 // rejected tells the page of the promises rejected with no handler since
 // it last did that still have none, and of those it told of that have one
 // now, as a browser does once its microtasks have run.
 func (r *Runtime) rejected() {
-	rs, err := r.vm.PromiseRejections()
-	if err != nil {
-		r.report(err)
-		return
-	}
+	o := r.vmRuntime()
+	rs := o.rejects
 	if len(rs) == 0 {
 		return
 	}
-	o := r.vmRuntime()
+	o.rejects = nil
+	for i := range rs {
+		if rs[i].handled {
+			_, reason, _, err := o.vm.PromiseState(rs[i].promise)
+			if err != nil {
+				r.report(err)
+				return
+			}
+			rs[i].reason = reason
+		}
+	}
 	if len(o.guests) == 0 {
 		r.reportRejections(rs)
 		return
 	}
 	// Each window hears of the promises made in its realm, as Chrome
 	// reports a rejection to the promise's creation context.
-	by := map[*Runtime][]wjs.PromiseRejection{}
+	by := map[*Runtime][]rejection{}
 	for _, x := range rs {
-		w := o.promiseRealm(x.Promise, r)
+		w := o.promiseRealm(x.promise, r)
 		by[w] = append(by[w], x)
 	}
 	for _, w := range append([]*Runtime{o}, o.guests...) {
@@ -2342,10 +2373,10 @@ type syntaxAt struct {
 }
 
 // reportRejections has the page hear of rs.
-func (r *Runtime) reportRejections(rs []wjs.PromiseRejection) {
+func (r *Runtime) reportRejections(rs []rejection) {
 	args := make([]wjs.Value, 0, 3*len(rs))
 	for _, x := range rs {
-		args = append(args, x.Promise, x.Reason, r.val(x.Handled))
+		args = append(args, x.promise, x.reason, r.val(x.handled))
 	}
 	r.call(r.rejections, args...)
 }

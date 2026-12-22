@@ -9,8 +9,8 @@ require (
 	github.com/gogpu/wgpu v0.35.15
 	github.com/planetscale/vtprotobuf v0.6.1-0.20260702190614-8ae5a48058df
 	github.com/samyfodil/jit v0.2.0
-	github.com/samyfodil/warp v0.2.2
-	github.com/samyfodil/wazy v0.9.1
+	github.com/samyfodil/warp v0.3.0
+	github.com/samyfodil/wazy v0.10.0
 	golang.org/x/net v0.65.0
 	golang.org/x/sys v0.51.0
 	golang.org/x/tools v0.54.0
