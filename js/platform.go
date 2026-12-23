@@ -538,6 +538,7 @@ func (r *Runtime) webHost() wjs.Value {
 	r.cacheHost(set)
 	r.lockHost(set)
 	r.opfsHost(set)
+	r.pickHost(set)
 	p := r.page
 	set("url", func(wjs.FunctionCall) (wjs.Value, error) {
 		if u := p.DocumentURL(); u != "" {

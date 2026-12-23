@@ -66,8 +66,14 @@ func dialogFilters(d FileDialog) []dialogFilter {
 		}
 		out = append(out, dialogFilter{name, f.allExts()})
 	}
+	if d.NoAllFiles && len(out) > 0 {
+		return out
+	}
 	return append(out, dialogFilter{name: "All files"})
 }
+
+// allFiles reports whether filters fs are only that of all files.
+func allFiles(fs []dialogFilter) bool { return len(fs) == 1 && fs[0].exts == nil }
 
 // acceptDialog is the dialog a file input whose accept attribute is
 // accept shows, for one file or, if multiple, several.

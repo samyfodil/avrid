@@ -231,6 +231,11 @@ type Options struct {
 	// page goes on without waiting for the window to take its new size,
 	// as Chrome's renderer does once its browser has hidden its toolbar.
 	Fullscreen func(on bool)
+	// Pick shows the File System Access pickers a page's scripts ask for,
+	// calling done, on the page's goroutine, with the paths picked, none
+	// if the user cancelled, or ErrPickIntercepted. Nil cancels each at
+	// once, as headless Chrome does.
+	Pick func(p Pick, done func(paths []string, err error))
 	// Cookies is the jar the page, its frames and its workers read and
 	// write cookies in, for document.cookie and cookieStore; nil gives the
 	// page one of its own.
@@ -635,6 +640,7 @@ type Runtime struct {
 	locks *lockRuntime
 	// opfs is the runtime's private file system, once its scripts use it.
 	opfs *opfsRuntime
+	nfs  *nativeFS
 	// A worker's runtime has the one that started it, owner, its id
 	// there, self, and its name. Its script is loading until the owner
 	// has fetched it, then runs at its next Advance, if run: its source,
@@ -1218,6 +1224,7 @@ func (r *Runtime) close() error {
 	r.idbClose()
 	r.lockClose()
 	r.opfsClose()
+	r.nativeCloseAll()
 	r.storageClose()
 	r.bindingsClose()
 	r.cookieClose()

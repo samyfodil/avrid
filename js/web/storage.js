@@ -1,7 +1,8 @@
 // The Storage Standard's StorageManager, navigator.storage, and the origin
 // private file system its getDirectory gives, whose files the host keeps
 // (js/opfs.go) for the origin's pages, frames and workers, as Chrome has
-// them.
+// them; and the File System Access pickers, whose handles name files and
+// folders the user picked (js/fsaccess.go).
 (function (h, g, api, shared) {
 'use strict';
 const { DOMException, needs, illegal, setTimer } = api;
@@ -18,7 +19,8 @@ const invalid = () => new DOMException('The object can not be modified in this w
 const noModification = (iface, op, msg = 'An attempt was made to modify an object where modifications are not allowed.') =>
 	new DOMException(fail(iface, op) + msg, 'NoModificationAllowedError');
 // refused is the error of a host answer that is not "".
-const refused = (why, iface, op) => why === 'mismatch' ? mismatch() : why === 'invalid' ? invalid() : why === 'locked' ? noModification(iface, op) : notFound();
+const refused = (why, iface, op) => why === 'mismatch' ? mismatch() : why === 'invalid' ? invalid() : why === 'locked' ? noModification(iface, op)
+	: why === 'denied' ? new DOMException('The request is not allowed by the user agent or the platform in the current context.', 'NotAllowedError') : notFound();
 
 // dict reads WebIDL dictionary v of type, an argument of interface
 // iface's operation op, its members by name in turn.
@@ -98,13 +100,17 @@ if (!worker) Object.defineProperty(StorageManager.prototype, 'persist', { config
 // ── handles ─────────────────────────────────────────────────────────────
 
 // A handle names an entry of the file system by its path from the root,
-// which it keeps when the entry goes, and which moving it changes.
+// which it keeps when the entry goes, and which moving it changes. A file
+// or folder the user picked is a root of its own, its path's first name
+// a NUL and the id the host gave it, and name its own name.
 const handles = new WeakMap();
-const handle = (C, path) => {
+const handle = (C, path, name) => {
 	const o = Object.create(C.prototype);
-	handles.set(o, { kind: C === FileSystemDirectoryHandle ? 'directory' : 'file', path });
+	handles.set(o, { kind: C === FileSystemDirectoryHandle ? 'directory' : 'file', path, name });
 	return o;
 };
+const picked = s => s.path.length === 1 && s.path[0][0] === '\0';
+const nameOf = s => picked(s) ? s.name : s.path.at(-1) ?? '';
 const stateOf = (o, iface, op) => {
 	const s = handles.get(o);
 	if (s === undefined || iface === 'FileSystemDirectoryHandle' && s.kind !== 'directory' || iface === 'FileSystemFileHandle' && s.kind !== 'file')
@@ -113,17 +119,25 @@ const stateOf = (o, iface, op) => {
 };
 const joined = path => path.join('/');
 const allowed = name => name !== '' && name !== '.' && name !== '..' && !name.includes('/') && !name.includes('\\');
-const permission = (o, op, descriptor) => {
-	stateOf(o, 'FileSystemHandle', op);
+// permission is the state of the permission a handle's page has to read,
+// or write, what it names, asked for if request, as Chrome answers for
+// the private file system, and for what the user picked: reading granted,
+// writing granted to what they picked to save or to write in, else to be
+// asked for, which a page the user lately acted on gets.
+const permission = async (o, op, descriptor, request) => {
+	const s = stateOf(o, 'FileSystemHandle', op);
 	const d = dict(descriptor, 'FileSystemHandle', op, 'FileSystemHandlePermissionDescriptor');
-	if (d.mode !== undefined) oneOf(d.mode, ['read', 'readwrite'], 'FileSystemHandle', op, 'FileSystemHandlePermissionDescriptor', 'mode', 'FileSystemPermissionMode');
-	return 'granted';
+	const mode = d.mode === undefined ? 'read' : oneOf(d.mode, ['read', 'readwrite'], 'FileSystemHandle', op, 'FileSystemHandlePermissionDescriptor', 'mode', 'FileSystemPermissionMode');
+	await tick();
+	const state = h.fsPermission(joined(s.path), mode, request);
+	if (state === 'activation') throw new DOMException('User activation is required to request permissions.', 'SecurityError');
+	return state;
 };
 
 class FileSystemHandle {
 	constructor(key) { illegal('FileSystemHandle'); }
 	get kind() { return stateOf(this, 'FileSystemHandle', 'kind').kind; }
-	get name() { return stateOf(this, 'FileSystemHandle', 'name').path.at(-1) ?? ''; }
+	get name() { return nameOf(stateOf(this, 'FileSystemHandle', 'name')); }
 	async isSameEntry(other) {
 		const s = stateOf(this, 'FileSystemHandle', 'isSameEntry');
 		needs("'isSameEntry' on 'FileSystemHandle'", 1, arguments.length, true);
@@ -131,7 +145,7 @@ class FileSystemHandle {
 		if (o === undefined) throw new TypeError(fail('FileSystemHandle', 'isSameEntry') + "parameter 1 is not of type 'FileSystemHandle'.");
 		return s.kind === o.kind && joined(s.path) === joined(o.path);
 	}
-	async queryPermission(descriptor = undefined) { return permission(this, 'queryPermission', descriptor); }
+	queryPermission(descriptor = undefined) { return permission(this, 'queryPermission', descriptor, false); }
 	async remove(options = undefined) {
 		const s = stateOf(this, 'FileSystemHandle', 'remove');
 		const o = dict(options, 'FileSystemHandle', 'remove', 'FileSystemRemoveOptions');
@@ -140,7 +154,7 @@ class FileSystemHandle {
 		const why = h.opfsRemove(joined(s.path), recursive);
 		if (why) throw refused(why, 'FileSystemHandle', 'remove');
 	}
-	async requestPermission(descriptor = undefined) { return permission(this, 'requestPermission', descriptor); }
+	requestPermission(descriptor = undefined) { return permission(this, 'requestPermission', descriptor, true); }
 }
 
 // typeOf is the MIME type Chrome gives a file of the private file
@@ -189,7 +203,7 @@ class FileSystemFileHandle extends FileSystemHandle {
 		await tick();
 		const got = h.opfsFile(joined(s.path));
 		if (typeof got === 'string') throw refused(got);
-		const name = s.path.at(-1);
+		const name = nameOf(s);
 		return new g.File([got[0]], name, { type: typeOf(name), lastModified: got[1] });
 	}
 	async move(destination, name = undefined) {
@@ -199,15 +213,17 @@ class FileSystemFileHandle extends FileSystemHandle {
 		let dir = s.path.slice(0, -1);
 		if (d?.kind === 'directory') {
 			dir = d.path;
-			name = name === undefined ? s.path.at(-1) : String(name);
+			name = name === undefined ? nameOf(s) : String(name);
 		} else name = String(destination);
 		if (!allowed(name)) throw new TypeError("Failed to execute 'move' on 'FileSystemFileHandle'");
 		await tick();
 		const why = h.opfsMove(joined(s.path), joined(dir), name);
 		if (why === 'locked')
-			throw noModification('FileSystemFileHandle', 'move', `Failed to move ${s.path.at(-1)}. A FileSystemHandle cannot be moved while it is locked.`);
+			throw noModification('FileSystemFileHandle', 'move', `Failed to move ${nameOf(s)}. A FileSystemHandle cannot be moved while it is locked.`);
 		if (why) throw refused(why);
-		s.path = [...dir, name];
+		// A file picked, renamed where it is, keeps its id.
+		if (picked(s) && !dir.length) s.name = name;
+		else s.path = [...dir, name];
 	}
 }
 api.shape('FileSystemFileHandle', FileSystemFileHandle);
@@ -498,11 +514,111 @@ exported.deprecatedQuota = Object.create(quotaProto);
 
 shared.serializable(o => {
 	const s = handles.get(o);
-	return s && [s.kind === 'directory' ? 'FileSystemDirectoryHandle' : 'FileSystemFileHandle', [...s.path]];
+	return s && [s.kind === 'directory' ? 'FileSystemDirectoryHandle' : 'FileSystemFileHandle', [[...s.path], s.name]];
 }, {
-	FileSystemFileHandle: path => handle(FileSystemFileHandle, path),
-	FileSystemDirectoryHandle: path => handle(FileSystemDirectoryHandle, path),
+	FileSystemFileHandle: ([path, name]) => handle(FileSystemFileHandle, path, name),
+	FileSystemDirectoryHandle: ([path, name]) => handle(FileSystemDirectoryHandle, path, name),
 });
+
+// ── pickers ─────────────────────────────────────────────────────────────
+
+// pick shows the picker op names, showOpenFilePicker, showSaveFilePicker
+// or showDirectoryPicker, for options, as Chrome 143's
+// GlobalFileSystemAccess takes them, and is the handles of what the user
+// picked.
+const httpToken = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;
+const wellKnown = ['desktop', 'documents', 'downloads', 'music', 'pictures', 'videos'];
+exported.pick = async (op, options) => {
+	const pre = fail('Window', op);
+	const kind = op === 'showSaveFilePicker' ? 'save' : op === 'showDirectoryPicker' ? 'directory' : 'open';
+	const type = kind === 'save' ? 'SaveFilePickerOptions' : kind === 'directory' ? 'DirectoryPickerOptions' : 'OpenFilePickerOptions';
+	if (options !== undefined && options !== null && typeof options !== 'object' && typeof options !== 'function')
+		throw new TypeError(`${pre}The provided value is not of type '${type}'.`);
+	const o = options ?? {};
+	const base = kind === 'directory' ? 'DirectoryPickerOptions' : 'FilePickerOptions';
+	const member = (key, of = base) => `${pre}Failed to read the '${key}' property from '${of}': `;
+	const req = { kind, types: [] };
+	if (kind !== 'directory') req.noAllFiles = !!o.excludeAcceptAllOption;
+	const id = o.id === undefined ? undefined : String(o.id);
+	let startIn;
+	if (o.startIn !== undefined) {
+		const sh = handles.get(o.startIn);
+		if (sh) startIn = sh;
+		else {
+			const v = String(o.startIn);
+			if (!wellKnown.includes(v)) throw new TypeError(`${member('startIn')}The provided value '${v}' is not a valid enum value of type WellKnownDirectory.`);
+			startIn = v;
+		}
+	}
+	let types = [];
+	if (kind !== 'directory' && o.types !== undefined) {
+		const t = o.types;
+		if (t === null || typeof t !== 'object' && typeof t !== 'function' || typeof t[Symbol.iterator] !== 'function')
+			throw new TypeError(`${member('types')}The provided value cannot be converted to a sequence.`);
+		for (const e of t) {
+			if (e !== undefined && e !== null && typeof e !== 'object' && typeof e !== 'function')
+				throw new TypeError(`${member('types')}The provided value is not of type 'FilePickerAcceptType'.`);
+			const accept = e?.accept;
+			let record;
+			if (accept !== undefined) {
+				if (accept === null || typeof accept !== 'object' && typeof accept !== 'function')
+					throw new TypeError(`${member('types')}Failed to read the 'accept' property from 'FilePickerAcceptType': Only objects can be converted to record<K,V> types`);
+				record = Object.keys(accept).map(k => {
+					const v = accept[k];
+					return [k, v !== null && typeof v === 'object' && typeof v[Symbol.iterator] === 'function' ? [...v].map(String) : String(v)];
+				});
+			}
+			types.push({ description: e?.description === undefined ? '' : String(e.description), record });
+		}
+	}
+	if (kind === 'open') req.multiple = !!o.multiple;
+	if (kind === 'save') req.name = o.suggestedName === undefined || o.suggestedName === null ? '' : String(o.suggestedName);
+	if (kind === 'directory')
+		req.write = (o.mode === undefined ? 'read' : oneOf(o.mode, ['read', 'readwrite'], 'Window', op, 'DirectoryPickerOptions', 'mode', 'FileSystemPermissionMode')) === 'readwrite';
+	for (const t of types) {
+		if (!t.record) continue;
+		const accept = [];
+		for (const [k, v] of t.record) {
+			const m = k.replace(/^[ \t\n\r]+|[ \t\n\r]+$/g, '');
+			const parts = m.split('/');
+			if (!m || parts.length !== 2 || !httpToken.test(parts[0]) || !httpToken.test(parts[1])) throw new TypeError(`${pre}Invalid type: ${k}`);
+			accept.push(m);
+			for (const ext of typeof v === 'string' ? [v] : v) {
+				if (!ext.startsWith('.')) throw new TypeError(`${pre}Extension '${ext}' must start with '.'.`);
+				if (!/^[A-Za-z0-9+.]*$/.test(ext)) throw new TypeError(`${pre}Extension '${ext}' contains invalid characters.`);
+				if (ext.endsWith('.')) throw new TypeError(`${pre}Extension '${ext}' must not end with '.'.`);
+				if (ext.length > 16) throw new TypeError(`${pre}Extension '${ext}' cannot be longer than 16 characters.`);
+				accept.push(ext);
+			}
+		}
+		req.types.push({ Description: t.description, Accept: accept });
+	}
+	if (req.noAllFiles && !req.types.length) throw new TypeError(`${pre}Need at least one accepted type`);
+	if (id !== undefined) {
+		if (!/^[A-Za-z0-9_-]*$/.test(id)) throw new TypeError(`${pre}ID '${id}' contains invalid characters.`);
+		if (id.length > 32) throw new TypeError(`${pre}ID '${id}' cannot be longer than 32 characters.`);
+		req.id = id;
+	}
+	if (typeof startIn === 'string') req.startIn = startIn;
+	else if (startIn) req.handle = joined(startIn.path);
+	if (g.origin === 'null')
+		throw new DOMException(pre + (sandboxed ? "Sandboxed documents aren't allowed to show a file picker." : "This document isn't allowed to show a file picker."), 'SecurityError');
+	if (h.fsCrossOrigin()) throw new DOMException(`${pre}Cross origin sub frames aren't allowed to show a file picker.`, 'SecurityError');
+	if (!h.activation()[1]) throw new DOMException(`${pre}Must be handling a user gesture to show a file picker.`, 'SecurityError');
+	// The browser is asked after, which takes the activation.
+	await tick();
+	const got = await new Promise(resolve => h.fsPick(JSON.stringify({ Kind: kind, Multiple: !!req.multiple, Write: !!req.write, Types: req.types,
+		NoAllFiles: !!req.noAllFiles, Name: req.name ?? '', ID: req.id ?? '', StartIn: req.startIn ?? '', Handle: req.handle ?? '' }), resolve));
+	switch (got) {
+	case 'abort': throw new DOMException(`${pre}The user aborted a request.`, 'AbortError');
+	case 'intercepted': throw new DOMException(`${pre}Intercepted by Page.setInterceptFileChooserDialog().`, 'AbortError');
+	case 'activation': throw new DOMException(`${pre}User activation is required to show a file picker.`, 'NotAllowedError');
+	case 'active': throw new DOMException(`${pre}File picker already active.`, 'NotAllowedError');
+	case 'failed': throw new DOMException(`${pre}Failed to create or truncate file`, 'AbortError');
+	}
+	const made = JSON.parse(got).map(([id, name, dir]) => handle(dir ? FileSystemDirectoryHandle : FileSystemFileHandle, ['\0' + id], name));
+	return kind === 'open' ? made : made[0];
+};
 
 return exported;
 })

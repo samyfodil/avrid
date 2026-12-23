@@ -10,8 +10,9 @@ type FileDialog struct {
 	// Name is the name a save dialog suggests.
 	Name string
 	// Filters are the kinds of files the dialog offers, the first chosen,
-	// all files after them.
-	Filters []FileFilter
+	// all files after them unless NoAllFiles, or there are none.
+	Filters    []FileFilter
+	NoAllFiles bool
 	// Multiple lets the user pick more than one.
 	Multiple bool
 	// Directory picks folders in place of files.

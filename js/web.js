@@ -1788,8 +1788,16 @@ if (secure) {
 	if (h.workerScope() === null) Object.defineProperty(g, 'cookieStore', accessors({ get cookieStore() { return load('cookiestore').store; } }));
 	else for (const k of ['CookieStore', 'CookieChangeEvent']) delete g[k];
 	Object.defineProperty(Navigator.prototype, 'storage', accessors({ get storage() { return load('storage').manager; } }));
-	// Access handles are dedicated workers' only.
-	if (h.workerScope() === null) delete g.FileSystemSyncAccessHandle;
+	// Access handles are dedicated workers' only; the pickers windows'.
+	if (h.workerScope() === null) {
+		delete g.FileSystemSyncAccessHandle;
+		const pickers = {
+			showOpenFilePicker(options = undefined) { return load('storage').pick('showOpenFilePicker', options); },
+			showSaveFilePicker(options = undefined) { return load('storage').pick('showSaveFilePicker', options); },
+			showDirectoryPicker(options = undefined) { return load('storage').pick('showDirectoryPicker', options); },
+		};
+		for (const k in pickers) Object.defineProperty(g, k, { configurable: true, enumerable: true, writable: true, value: native(pickers[k]) });
+	}
 } else {
 	// The Cache API, Web Locks, StorageManager, the file system and the
 	// Cookie Store API are secure contexts' only.
