@@ -1811,8 +1811,10 @@ func (n Node) local(x, y float64) (lx, ly float64, turned, ok bool) {
 func (p *Page) MouseMove(x, y float64, m Mods) {
 	p.inputBegins()
 	defer p.inputEnds()
-	if p.events.drag != nil {
-		p.dragUpdate(x, y, m)
+	if d := p.events.drag; d != nil {
+		if !d.out {
+			p.dragUpdate(x, y, m)
+		}
 		return
 	}
 	if p.barMouse(x, y, false, false) {
@@ -2221,7 +2223,9 @@ func (p *Page) MouseUp(x, y float64, button int, m Mods) {
 			p.setState(&p.doc.Active, Node{})
 			p.events.selecting, p.events.down, p.events.noMouse = Node{}, Node{}, false
 			p.events.docSelecting = false
-			p.dragEnd(x, y, m, true)
+			if !p.events.drag.out {
+				p.dragEnd(x, y, m, true)
+			}
 		}
 		return
 	}
@@ -2551,7 +2555,7 @@ func (p *Page) KeyDown(key, code string, m Mods) {
 		p.userActed()
 	}
 	if d := p.events.drag; d != nil {
-		if key == "Escape" {
+		if key == "Escape" && !d.out {
 			p.dragEnd(d.x, d.y, m, false)
 		}
 		return

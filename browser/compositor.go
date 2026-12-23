@@ -191,6 +191,19 @@ func (m *mainLoop) wakeWindow() {
 	}
 }
 
+// StartDrag hands the page's drag to the window system on the window's
+// goroutine, as its window does it.
+func (r *relay) StartDrag(d window.DragData, allowed string) error {
+	dw, ok := r.Window.(windowDragger)
+	if !ok {
+		return errNoDrag
+	}
+	var err error
+	r.m.show(func() { err = dw.StartDrag(d, allowed) })
+	<-r.m.shown
+	return err
+}
+
 func (r *relay) Handle() (window.Handle, error) {
 	if hw, ok := r.Window.(interface{ Handle() (window.Handle, error) }); ok {
 		return hw.Handle()

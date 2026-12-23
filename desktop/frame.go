@@ -142,6 +142,17 @@ func (f *frame) Handle() (host.Handle, error) {
 	return host.Handle{}, host.ErrUnsupported
 }
 
+// StartDrag hands the page's drag the mouse takes out of the window to
+// the window system, as host.Window.StartDrag does.
+func (f *frame) StartDrag(d host.DragData, allowed string) error {
+	if dw, ok := f.Window.(interface {
+		StartDrag(host.DragData, string) error
+	}); ok {
+		return dw.StartDrag(d, allowed)
+	}
+	return host.ErrUnsupported
+}
+
 func (f *frame) SetFullscreen(on bool) error {
 	if fw, ok := f.Window.(interface{ SetFullscreen(bool) error }); ok {
 		return fw.SetFullscreen(on)

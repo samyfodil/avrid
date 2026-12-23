@@ -55,6 +55,9 @@ const (
 	// Menu is the user choosing the item of the window's menu whose ID
 	// is Item, from the menu or with its shortcut.
 	Menu
+	// DragEnd is the end of a drag the program started out of the
+	// window, Effect what the drop did with it.
+	DragEnd
 )
 
 // Event is input to the window, or a change to it.
@@ -82,6 +85,9 @@ type Event struct {
 	Paths []string
 	// Item is the ID of the menu item a Menu event chose.
 	Item int
+	// Effect is what the drop a DragEnd ends with did with the data:
+	// "copy", "move" or "link", or "none" where nothing took it.
+	Effect string
 }
 
 // A DragItem is data a drag carries, of a type a page's dataTransfer

@@ -56,6 +56,7 @@ type x11Window struct {
 	evMu     sync.Mutex
 	evClosed bool
 	dnd      xdnd
+	out      xdndOut
 	clip     xclip
 	// replies takes the reply (or error) to the request the caller waits
 	// on, waiting 1<<16 and its sequence number, the event reader passing
@@ -155,7 +156,8 @@ func dialX11() (*x11Window, error) {
 		return nil, fmt.Errorf("window: connecting to %s: %w", disp, err)
 	}
 	w := &x11Window{conn: c, events: make(chan Event, 256), wakes: make(chan struct{}, 1), replies: make(chan []byte, 1),
-		atoms: map[string]uint32{}, cursors: map[string]uint32{}, dnd: xdnd{msgs: make(chan [32]byte, 64)}}
+		atoms: map[string]uint32{}, cursors: map[string]uint32{}, dnd: xdnd{msgs: make(chan [32]byte, 64)},
+		out: xdndOut{msgs: make(chan [32]byte, 256)}}
 	if err := w.setup(host, num); err != nil {
 		c.Close()
 		return nil, err
@@ -987,6 +989,9 @@ func (w *x11Window) read() {
 		if w.dnd.msgs != nil {
 			close(w.dnd.msgs)
 		}
+		if w.out.msgs != nil {
+			close(w.out.msgs)
+		}
 		if w.clip.asked != nil {
 			close(w.clip.asked)
 		}
@@ -1000,6 +1005,9 @@ func (w *x11Window) read() {
 		}
 		if _, err := io.ReadFull(w.conn, pkt); err != nil {
 			return
+		}
+		if pkt[0]&0x7f >= 2 && w.outMessage(pkt) {
+			continue
 		}
 		switch code := pkt[0] & 0x7f; code {
 		case 0:

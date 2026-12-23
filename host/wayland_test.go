@@ -971,3 +971,95 @@ func TestWaylandIcon(t *testing.T) {
 		off += 4 * s * s
 	}
 }
+
+// TestWaylandDragOut drags data out of the window with a data source,
+// against a fake compositor: the source offers what Chrome's provider
+// does, writes each type asked of it, and the drag ends with the effect
+// of the action the compositor picked.
+func TestWaylandDragOut(t *testing.T) {
+	fds, err := unix.Socketpair(unix.AF_UNIX, unix.SOCK_STREAM|unix.SOCK_CLOEXEC, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer unix.Close(fds[1])
+	f := os.NewFile(uintptr(fds[0]), "wayland")
+	c, err := net.FileConn(f)
+	f.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	w := &wlWindow{conn: c.(*net.UnixConn), events: make(chan Event, 16), surface: 3, dataManager: 8, press: 77}
+	w.dnd.device, w.dnd.version = 9, 3
+	w.ids.Store(0xff000000)
+	o := offerOf(DragData{Items: []DragItem{{Type: "text/plain", Data: "hi"}, {Type: "text/uri-list", Data: "https://a.test/"}, {Type: "text/html", Data: "<b>hi</b>"}}})
+	if err := w.dragOut(o, opCopy|opMove); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.dragOut(o, opCopy); err == nil {
+		t.Error("a second drag out started")
+	}
+	src := w.out.source
+	ev := func(op uint16, a []byte, fds []int) []Event {
+		w.mu.Lock()
+		defer w.mu.Unlock()
+		out, _ := w.outEvent(op, a, fds, nil)
+		return out
+	}
+	str := func(s string) []byte {
+		b := le.AppendUint32(nil, uint32(len(s)+1))
+		b = append(append(b, s...), 0)
+		for len(b)%4 != 0 {
+			b = append(b, 0)
+		}
+		return b
+	}
+	got := map[string]string{}
+	for _, mime := range []string{"text/x-moz-url", "text/html", "text/plain;charset=utf-8"} {
+		var p [2]int
+		if err := unix.Pipe2(p[:], unix.O_CLOEXEC); err != nil {
+			t.Fatal(err)
+		}
+		ev(1, str(mime), []int{p[1]})
+		r := os.NewFile(uintptr(p[0]), "read")
+		b, _ := io.ReadAll(r)
+		r.Close()
+		got[mime] = string(b)
+	}
+	if want := map[string]string{"text/x-moz-url": "https://a.test/", "text/html": "<b>hi</b>", "text/plain;charset=utf-8": "hi"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("sent %q, want %q", got, want)
+	}
+	ev(5, le.AppendUint32(nil, wlActionMove), nil)
+	ev(3, nil, nil)
+	if out := ev(4, nil, nil); !reflect.DeepEqual(out, []Event{{Kind: DragEnd, Effect: "move"}}) {
+		t.Errorf("finished with %+v, want a move", out)
+	}
+	if w.out.source != 0 {
+		t.Error("the drag is still out")
+	}
+	// create_data_source, its offers and actions, start_drag with the
+	// press's serial, and the source destroyed at the end.
+	time.Sleep(50 * time.Millisecond)
+	buf := make([]byte, 4096)
+	n, err := unix.Read(fds[1], buf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var reqs []string
+	for b := buf[:n]; len(b) >= 8; b = b[le.Uint32(b[4:])>>16:] {
+		r := fmt.Sprintf("%d/%d", le.Uint32(b), le.Uint32(b[4:])&0xffff)
+		switch {
+		case le.Uint32(b) == src && le.Uint32(b[4:])&0xffff == 0:
+			r += " " + string(b[12:12+le.Uint32(b[8:])-1])
+		case le.Uint32(b) == 9:
+			r += fmt.Sprintf(" %d %d %d %d", le.Uint32(b[8:]), le.Uint32(b[12:]), le.Uint32(b[16:]), le.Uint32(b[20:]))
+		}
+		reqs = append(reqs, r)
+	}
+	s := fmt.Sprint(src)
+	want := []string{"8/0", s + "/0 text/x-moz-url", s + "/0 text/html", s + "/0 text/plain;charset=utf-8", s + "/0 text/plain", s + "/2",
+		"9/0 " + s + " 3 0 77", s + "/1"}
+	if !slices.Equal(reqs, want) {
+		t.Errorf("requests %q, want %q", reqs, want)
+	}
+}

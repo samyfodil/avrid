@@ -20,6 +20,7 @@ import (
 
 	browserv1 "github.com/samyfodil/avrid/gen/avrid/browser/v1"
 	"github.com/samyfodil/avrid/gen/avrid/browser/v1/browserv1connect"
+	"github.com/samyfodil/avrid/window"
 )
 
 // ErrProcessEnded is the error of the calls on a context whose process
@@ -137,7 +138,7 @@ func (ch *child) open() error {
 	req := &browserv1.OpenRequest{Width: int32(o.Width), Height: int32(o.Height), UserAgent: o.UserAgent, Languages: o.Languages,
 		Dark: o.Dark, MaxMemory: int64(o.MaxMemory), ScriptTimeout: int64(o.ScriptTimeout), Files: int32(o.Files),
 		CjkRegular: o.CJKFonts[0], CjkBold: o.CJKFonts[1], EmojiFont: o.EmojiFont, Navigation: o.Navigation != nil, Fetch: o.Fetch != nil,
-		NavigationTimeout: int64(o.NavigationTimeout), ActionTimeout: int64(o.ActionTimeout), HangMargin: int64(hangMargin),
+		Drag: o.Drag != nil, NavigationTimeout: int64(o.NavigationTimeout), ActionTimeout: int64(o.ActionTimeout), HangMargin: int64(hangMargin),
 		TestIdAttribute: o.TestIDAttribute, StorageState: stateWire(o.StorageState), Permissions: o.Permissions}
 	if c := o.HTTPCredentials; c != nil {
 		req.HttpCredentials = &browserv1.HTTPCredentials{Username: c.Username, Password: c.Password, Origin: c.Origin}
@@ -251,6 +252,21 @@ func (ch *child) handle(p *Page, ev *browserv1.EventsResponse) {
 				ch.mu.Unlock()
 			}
 			ch.answer(&browserv1.EventsRequest{QuestionId: ev.QuestionId, Answer: &browserv1.EventsRequest_Navigation{Navigation: a}})
+		}()
+	case *browserv1.EventsResponse_DragOut:
+		go func() {
+			d := window.DragData{Files: e.DragOut.Files}
+			for _, it := range e.DragOut.Items {
+				d.Items = append(d.Items, window.DragItem{Type: it.Type, Data: it.Data})
+			}
+			a := &browserv1.DragOutAnswer{}
+			effect, err := ch.opt.Drag.StartDrag(context.Background(), d, e.DragOut.Allowed)
+			if err != nil {
+				a.Effect, a.Error = "none", err.Error()
+			} else {
+				a.Effect = effect
+			}
+			ch.answer(&browserv1.EventsRequest{QuestionId: ev.QuestionId, Answer: &browserv1.EventsRequest_DragOut{DragOut: a}})
 		}()
 	case *browserv1.EventsResponse_Route:
 		go ch.routed(p, ev, e.Route)

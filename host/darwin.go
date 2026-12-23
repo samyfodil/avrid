@@ -289,6 +289,9 @@ type cocoaWindow struct {
 	// frameless is the window opened so, and moving it made movable for
 	// a move, until the button is released.
 	frameless, moving bool
+	// outOps are the operations the drag out of the window allows, while
+	// one is under way.
+	outOps uint64
 }
 
 // cocoaSizing is a resize from edge, which the pointer started at mouse,

@@ -11,6 +11,8 @@ import (
 // menuBackend is a backend whose poll returns what is queued, keeping the
 // menu it was given and the roles it was asked to do.
 type menuBackend struct {
+	offers []offer
+	ops    []int
 	queued []Event
 	items  []MenuItem
 	done   []Role
@@ -38,6 +40,11 @@ func (b *menuBackend) wake()                               {}
 func (b *menuBackend) setMenu(items []MenuItem) error      { b.items = items; return nil }
 func (b *menuBackend) do(r Role) error                     { b.done = append(b.done, r); return nil }
 func (b *menuBackend) drag(e Edge) error                   { b.drags = append(b.drags, e); return nil }
+func (b *menuBackend) dragOut(o offer, ops int) error {
+	b.offers = append(b.offers, o)
+	b.ops = append(b.ops, ops)
+	return nil
+}
 
 func TestParseKey(t *testing.T) {
 	cmd := Mods{Ctrl: true}

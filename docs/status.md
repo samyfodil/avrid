@@ -396,7 +396,13 @@ post no pointer events, or Windows, whose test machines have no desktop; CSS `ap
 read, so a page's drag regions are its `mousedown` listeners calling `StartMove`.
 Data dragged in from another program reaches the page as Chrome 143 reads it on each platform
 (text, a link, HTML and files); dropping a link on a page that does not take it does not
-navigate to it, as Chrome does, and nothing is dragged out of a window yet.
+navigate to it, as Chrome does. A page's drag the mouse takes out of the window goes to the
+window system with the data Chrome 143 offers on each platform: as XDND's source on X11, a
+data source on Wayland, a dragging session on macOS and OLE's drag loop on Windows, and the
+page's `dragend` gets the effect of the drop. The drag shows no image; the window does not
+draw while OLE's loop runs on Windows; and only the X11 source is tested against a real
+window system, the others against a fake compositor, a session with no button held, and
+the data object read back.
 
 ### Memory and speed
 

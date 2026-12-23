@@ -59,3 +59,36 @@ func TestStartDrag(t *testing.T) {
 		t.Errorf("ToggleMaximize did %v, %v", b.done, err)
 	}
 }
+
+// TestStartDragOut checks that StartDrag hands the window system what a
+// page drags out, as Chrome puts it to its exchange data, only while the
+// main button is held, and gives the press's MouseUp at once.
+func TestStartDragOut(t *testing.T) {
+	b := &menuBackend{}
+	w := &Window{b: b}
+	d := DragData{Items: []DragItem{{Type: "text/uri-list", Data: "#c\nnot a url\nhttps://a.test/x\nhttps://b.test/"}, {Type: "text/html", Data: "<a>x</a>"}},
+		Files: []string{"rel.txt", "/abs/f.txt"}}
+	if err := w.StartDrag(d, "copyMove"); err == nil {
+		t.Error("a drag out with no press")
+	}
+	b.queued = []Event{{Kind: MouseDown, X: 3, Y: 4}}
+	w.Poll(0)
+	if err := w.StartDrag(d, "copyMove"); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.StartDrag(d, "all"); err == nil {
+		t.Error("a second drag out of the press")
+	}
+	want := offer{text: "https://a.test/x", url: "https://a.test/x", hasText: true, html: "<a>x</a>", hasHTML: true, files: []string{"/abs/f.txt"}}
+	if !reflect.DeepEqual(b.offers, []offer{want}) || !slices.Equal(b.ops, []int{opCopy | opMove}) {
+		t.Errorf("offered %+v %v, want %+v copy and move", b.offers, b.ops, want)
+	}
+	if got := w.Poll(0); !reflect.DeepEqual(got, []Event{{Kind: MouseUp, X: 3, Y: 4}}) {
+		t.Errorf("after the drag started: %+v", got)
+	}
+	for v, want := range map[string]int{"": 7, "uninitialized": 7, "none": 0, "link": opLink, "copyLink": opCopy | opLink, "linkMove": opLink | opMove} {
+		if got := opsAllowed(v); got != want {
+			t.Errorf("opsAllowed(%q) = %d, want %d", v, got, want)
+		}
+	}
+}

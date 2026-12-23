@@ -258,6 +258,8 @@ type dragging struct {
 	data     DataTransfer
 	// x and y are where the mouse last moved it to.
 	x, y float64
+	// out is set once DragOut handed the drag to the window system.
+	out bool
 }
 
 // dragThreshold is how far, px, the mouse moves pressed before what it
@@ -594,7 +596,10 @@ func (p *Page) DragIn(x, y float64, items []DragItem, files []File, m Mods) {
 	p.inputBegins()
 	defer p.inputEnds()
 	ev := &p.events
-	if ev.drag != nil && !ev.drag.src.IsZero() {
+	if d := ev.drag; d != nil && !d.src.IsZero() {
+		if d.out {
+			p.dragUpdate(x, y, m)
+		}
 		return
 	}
 	if ev.drag == nil {
@@ -625,6 +630,17 @@ func (p *Page) DropIn(x, y float64, items []DragItem, files []File, m Mods) {
 	p.DragIn(x, y, items, files, m)
 	ev := &p.events
 	d := ev.drag
+	if d != nil && d.out {
+		if t := d.target; !t.IsZero() {
+			if d.op != "none" {
+				p.dropAt(d, t, x, y, ev.held, m)
+			} else {
+				t.Dispatch(p.dragEvent("dragleave", x, y, 0, ev.held, m, Node{}))
+			}
+		}
+		d.target, d.op, d.edit = Node{}, "none", false
+		return
+	}
 	if d == nil || !d.src.IsZero() {
 		return
 	}
@@ -652,12 +668,74 @@ func (p *Page) DragInLeave() {
 	defer p.inputEnds()
 	ev := &p.events
 	d := ev.drag
-	if d == nil || !d.src.IsZero() {
+	if d == nil || !d.src.IsZero() && !d.out {
 		return
 	}
 	if t := d.target; !t.IsZero() {
 		t.Dispatch(p.dragEvent("dragleave", d.x, d.y, 0, ev.held, Mods{}, Node{}))
 	}
+	if d.out {
+		d.target, d.op, d.edit = Node{}, "none", false
+		return
+	}
+	ev.drag = nil
+}
+
+// DragOut hands the drag of the page's content the mouse is making to
+// the window system, as it leaves the window for other programs': start
+// gets what it carries, as a target outside the page does, its text,
+// URL and markup in that order and the paths of its files that have
+// them, and the operations its source allows, as effectAllowed names
+// them. If start takes it, without an error, the drag fires dragleave
+// where it was over and takes no more mouse input: drags over the
+// window, DragIn and DropIn, move it as they come back from the window
+// system, until DragOutEnd ends it. It reports whether start took it;
+// with no drag of the page's own, or one already out, it is not called.
+func (p *Page) DragOut(start func(items []DragItem, paths []string, allowed string) error) bool {
+	p.inputBegins()
+	defer p.inputEnds()
+	d := p.events.drag
+	if d == nil || d.src.IsZero() || d.out {
+		return false
+	}
+	var items []DragItem
+	for _, t := range []string{"text/plain", "text/uri-list", "text/html"} {
+		if i := slices.Index(d.data.types, t); i >= 0 {
+			items = append(items, DragItem{Type: t, Data: d.data.values[i]})
+		}
+	}
+	var paths []string
+	for _, f := range d.data.files {
+		if f.Path != "" {
+			paths = append(paths, f.Path)
+		}
+	}
+	if start(items, paths, d.data.allowed) != nil {
+		return false
+	}
+	if t := d.target; !t.IsZero() {
+		t.Dispatch(p.dragEvent("dragleave", d.x, d.y, 0, p.events.held, Mods{}, Node{}))
+	}
+	d.target, d.op, d.edit, d.out = Node{}, "none", false, true
+	return true
+}
+
+// DragOutEnd ends the drag DragOut handed out, the drop that ended it
+// having done effect with it, "copy", "move", "link" or "none": dragend
+// at its source, its dropEffect effect.
+func (p *Page) DragOutEnd(effect string) {
+	p.inputBegins()
+	defer p.inputEnds()
+	ev := &p.events
+	d := ev.drag
+	if d == nil || !d.out {
+		return
+	}
+	if opsOf(effect) == 0 || effect == "uninitialized" || effect == "all" {
+		effect = "none"
+	}
+	d.data.mode, d.data.effect = transferProtected, effect
+	d.src.Dispatch(p.dragEvent("dragend", d.x, d.y, 0, ev.held, Mods{}, Node{}))
 	ev.drag = nil
 }
 
@@ -666,6 +744,20 @@ func (p *Page) DragInLeave() {
 func (p *Page) DragFiles(x, y float64, files []File, m Mods) { p.DragIn(x, y, nil, files, m) }
 func (p *Page) DropFiles(x, y float64, files []File, m Mods) { p.DropIn(x, y, nil, files, m) }
 func (p *Page) DragFilesLeave()                              { p.DragInLeave() }
+
+// dropAt drops drag d on its target t at (x, y): drop, then, if that was
+// not canceled, its editable content takes it.
+func (p *Page) dropAt(d *dragging, t Node, x, y float64, held int, m Mods) {
+	op := d.op
+	d.data.mode, d.data.effect, d.data.effectSet = transferReadOnly, "none", false
+	if t.Dispatch(p.dragEvent("drop", x, y, 0, held, m, Node{})) && d.edit {
+		d.data.atTarget = true
+		p.dropEdit(d, t, x, y, op == "move")
+	}
+	if !d.src.IsConnected() && !d.host.IsZero() {
+		d.src = d.host
+	}
+}
 
 // dragEnd ends the drag at (x, y) as the main button is released: drop
 // where it is over if that took it, else dragleave there, then dragend
@@ -677,14 +769,7 @@ func (p *Page) dragEnd(x, y float64, m Mods, dropped bool) {
 	if t := d.target; !t.IsZero() {
 		if dropped && d.op != "none" {
 			op = d.op
-			d.data.mode, d.data.effect, d.data.effectSet = transferReadOnly, "none", false
-			if t.Dispatch(p.dragEvent("drop", x, y, 0, ev.held|1, m, Node{})) && d.edit {
-				d.data.atTarget = true
-				p.dropEdit(d, t, x, y, op == "move")
-			}
-			if !d.src.IsConnected() && !d.host.IsZero() {
-				d.src = d.host
-			}
+			p.dropAt(d, t, x, y, ev.held|1, m)
 		} else {
 			t.Dispatch(p.dragEvent("dragleave", x, y, 0, ev.held|1, m, Node{}))
 		}

@@ -658,3 +658,64 @@ func TestCocoaIcon(t *testing.T) {
 		}
 	})
 }
+
+// TestCocoaDragOut begins a dragging session out of the window from a
+// press of the main button: its pasteboard has what Chrome's provider
+// writes, and the session, with no button held, ends with no drop.
+func TestCocoaDragOut(t *testing.T) {
+	if os.Getenv("AVRID_COCOA_TEST") == "" {
+		t.Skip("set AVRID_COCOA_TEST to open a window")
+	}
+	onMain(func() { testCocoaDragOut(t) })
+}
+
+func testCocoaDragOut(t *testing.T) {
+	w, err := openCocoa(Options{Title: "avrid drag test", Width: 64, Height: 48})
+	if err != nil {
+		t.Error(err)
+		return
+	}
+	defer w.close()
+	w.poll(50*time.Millisecond, nil)
+	pool := send(class("NSAutoreleasePool"), "new")
+	defer send(pool, "drain")
+	const leftMouseDown = 1
+	e := cocoa.sendMouseEvent(class("NSEvent"), sel("mouseEventWithType:location:modifierFlags:timestamp:windowNumber:context:eventNumber:clickCount:pressure:"),
+		leftMouseDown, point{10, 10}, 0, 0, uint64(send(w.win, "windowNumber")), 0, 0, 1, 1)
+	w.down = send(e, "retain")
+	o := offerOf(DragData{Items: []DragItem{{Type: "text/plain", Data: "hi"}, {Type: "text/uri-list", Data: "https://a.test/"}, {Type: "text/html", Data: "<b>hi</b>"}}, Files: []string{"/usr/bin/true"}})
+	s := w.beginDrag(o, opCopy|opMove)
+	if s == 0 {
+		t.Error("no dragging session")
+		return
+	}
+	if got := dragOutOps(w.view, 0, 0, 0); got != nsDragCopy|nsDragMove {
+		t.Errorf("operations %d, want copy and move", got)
+	}
+	pb := send(s, "draggingPasteboard")
+	all := send(pb, "pasteboardItems")
+	var got []string
+	for i := range send(all, "count") {
+		item := send(all, "objectAtIndex:", i)
+		for _, typ := range []string{textType, urlType, htmlType, fileURLType} {
+			if v := send(item, "stringForType:", nsString(typ)); v != 0 {
+				got = append(got, fmt.Sprintf("%d %s %s", i, typ, goString(v)))
+			}
+		}
+	}
+	want := []string{"0 " + textType + " hi", "0 " + urlType + " https://a.test/", "0 " + htmlType + " <b>hi</b>", "1 " + fileURLType + " file:///usr/bin/true"}
+	if !slices.Equal(got, want) {
+		t.Errorf("pasteboard %q, want %q", got, want)
+	}
+	for end := time.Now().Add(5 * time.Second); time.Now().Before(end); {
+		for _, e := range w.poll(50*time.Millisecond, nil) {
+			if e.Kind == DragEnd {
+				if e.Effect != "none" {
+					t.Errorf("ended with %q, want none", e.Effect)
+				}
+				return
+			}
+		}
+	}
+	t.Error("the session did not end")
+}

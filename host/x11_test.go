@@ -761,3 +761,85 @@ func TestX11Icon(t *testing.T) {
 		t.Errorf("_NET_WM_ICON still has type %d after SetIcon(nil)", typ)
 	}
 }
+
+// TestXdndDragOut drags data out of one window over another, both the
+// package's, which takes it as XDND's target: the target gets it as
+// Chrome's provider offers it, and the source the effect of the drop.
+func TestXdndDragOut(t *testing.T) {
+	if os.Getenv("AVRID_X11_TEST") == "" {
+		t.Skip("set AVRID_X11_TEST to open a window")
+	}
+	src, err := openX11(Options{Title: "avrid drag source", Width: 100, Height: 100})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer src.close()
+	dst, err := openX11(Options{Title: "avrid drag target", Width: 100, Height: 100})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer dst.close()
+	if err := dst.setPosition(300, 0); err != nil {
+		t.Fatal(err)
+	}
+	if err := src.setPosition(0, 0); err != nil {
+		t.Fatal(err)
+	}
+	// WarpPointer, then a round trip for the server to have done it.
+	if err := src.send(request(41, 0, u32s(0, src.root), make([]byte, 8), []byte{0x5e, 0x01, 50, 0})); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(200 * time.Millisecond)
+	if _, err := src.call(request(38, 0, u32s(src.root))); err != nil {
+		t.Fatal(err)
+	}
+	o := offerOf(DragData{Items: []DragItem{{Type: "text/plain", Data: "hi"}, {Type: "text/uri-list", Data: "https://a.test/x"}, {Type: "text/html", Data: "<b>hi</b>"}}})
+	if err := src.dragOut(o, opCopy|opMove); err != nil {
+		t.Fatal(err)
+	}
+	if err := src.dragOut(o, opCopy); err == nil {
+		t.Error("a second drag out started")
+	}
+	var at [32]byte
+	at[0] = 6
+	le.PutUint16(at[20:], 350)
+	le.PutUint16(at[22:], 50)
+	src.out.msgs <- at
+	// Where the target is, under a window manager's frame or not.
+	rep, err := dst.call(request(40, 0, u32s(dst.root, dst.win), []byte{0x5e, 0x01, 50, 0})) // TranslateCoordinates
+	if err != nil {
+		t.Fatal(err)
+	}
+	wx, wy := float64(int16(le.Uint16(rep[12:]))), float64(int16(le.Uint16(rep[14:])))
+	want := Event{Kind: DragOver, X: wx, Y: wy, Items: []DragItem{{Type: "text/plain", Data: "hi"}, {Type: "text/uri-list", Data: "https://a.test/x"}, {Type: "text/html", Data: "<b>hi</b>"}}}
+	next := func(w *x11Window, kind Kind) Event {
+		t.Helper()
+		timeout := time.After(10 * time.Second)
+		for {
+			select {
+			case e := <-w.events:
+				if e.Kind == kind {
+					return e
+				}
+			case <-timeout:
+				t.Fatalf("no %v", kind)
+			}
+		}
+	}
+	if got := next(dst, DragOver); !reflect.DeepEqual(got, want) {
+		t.Errorf("target got %+v, want %+v", got, want)
+	}
+	var up [32]byte
+	up[0], up[1] = 5, 1
+	src.out.msgs <- up
+	want.Kind = Drop
+	if got := next(dst, Drop); !reflect.DeepEqual(got, want) {
+		t.Errorf("target got %+v, want %+v", got, want)
+	}
+	if got := next(src, DragEnd); got.Effect != "copy" {
+		t.Errorf("source ended with %+v, want copy", got)
+	}
+	if src.out.phase.Load() != 0 {
+		t.Error("the drag is still out")
+	}
+}

@@ -721,3 +721,40 @@ func TestWin32Icon(t *testing.T) {
 		}
 	})
 }
+
+// TestDragOutData builds the data object a drag out of a window offers
+// and reads it back as a drop target reads what is dragged over it.
+func TestDragOutData(t *testing.T) {
+	if os.Getenv("AVRID_WIN32_TEST") == "" {
+		t.Skip("set AVRID_WIN32_TEST to use OLE")
+	}
+	onMain(func() {
+		if r, _, _ := oleInitialize.Call(0); int32(r) < 0 {
+			t.Errorf("OleInitialize: %#x", r)
+			return
+		}
+		defer oleUninitialize.Call()
+		exe, err := os.Executable()
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		o := offerOf(DragData{Items: []DragItem{{Type: "text/plain", Data: "hé"}, {Type: "text/uri-list", Data: "https://a.test/"}, {Type: "text/html", Data: "<b>hi</b>"}}, Files: []string{exe}})
+		obj, err := dataObject(winOffer(o))
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		defer syscall.SyscallN(obj.vtbl[2], uintptr(unsafe.Pointer(obj)))
+		got := draggedData(obj).event(Event{})
+		want := Event{Items: []DragItem{{Type: "text/plain", Data: "hé"}, {Type: "text/uri-list", Data: "https://a.test/"}, {Type: "text/html", Data: "<b>hi</b>"}}, Paths: []string{exe}}
+		if !reflect.DeepEqual(got, want) {
+			t.Errorf("read back %+v, want %+v", got, want)
+		}
+		// Without the button held, a drag out does nothing.
+		w := &win32Window{}
+		if err := w.dragOut(o, opCopy); err != errNotHeld || len(w.queue) != 0 {
+			t.Errorf("drag out with no button held: %v, %+v", err, w.queue)
+		}
+	})
+}

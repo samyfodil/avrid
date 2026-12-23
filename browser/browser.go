@@ -114,6 +114,11 @@ type Options struct {
 	// their paths, none if the user picked none. Nil leaves file inputs
 	// without files.
 	PickFiles func(accept string, multiple bool) ([]string, error)
+	// Drag takes the drags the mouse takes out of the page, as a window
+	// system takes them to other programs; nil hands them to the window,
+	// where it takes them, as host.Window does, and keeps them in the
+	// page where it does not.
+	Drag Dragger
 	// Files is which pages may load file: URLs.
 	Files FileAccess
 	// Languages are the user's languages, most preferred first, which
@@ -1304,12 +1309,17 @@ func (b *Tab) handle(e window.Event) bool {
 			b.chrome.Page().MouseMove(e.X, e.Y, m)
 		} else {
 			p.MouseMove(px, py, m)
+			if e.X < 0 || e.Y < float64(b.barH()) || e.X >= float64(b.w) || e.Y >= float64(b.h) {
+				b.dragOut(p)
+			}
 		}
 		b.setCursor()
 	case window.MouseLeave:
 		if b.pressed == nowhere {
 			b.hover(nowhere)
 		}
+	case window.DragEnd:
+		p.DragOutEnd(e.Effect)
 	case window.MouseDown:
 		if (e.Button == 3 || e.Button == 4) && b.chrome != nil && b.chrome.Shortcut(e) {
 			return true

@@ -3,10 +3,12 @@ package js
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"os"
 	"path"
+	"reflect"
 	"regexp"
 	"runtime"
 	"strconv"
@@ -398,6 +400,71 @@ b click PointerEvent 1 0 0 170 false`
 	got := strings.ReplaceAll(strings.Join(l.out, "\n"), "log: ", "")
 	if got != want {
 		t.Fatalf("events:\n%s\nwant\n%s", got, want)
+	}
+}
+
+// TestDragOut hands a drag of the page's out of its window, as it leaves
+// for another program: dragleave where it was over, no mouse input
+// while out, the window system's drags over the window moving it again,
+// and dragend with the effect the drop that ended it took.
+func TestDragOut(t *testing.T) {
+	r, l := open(t, `<body style="margin:0"><div id=s draggable=true style="width:100px;height:50px;background:red">drag</div><div id=t style="width:100px;height:100px;background:blue"></div><script>
+for (const id of ['s', 't']) for (const ty of ['mouseup', 'click', 'dragstart', 'dragenter', 'dragleave', 'dragover', 'drop', 'dragend']) document.getElementById(id).addEventListener(ty, e => {
+	const d = e.dataTransfer;
+	console.log(id, e.type, d ? [d.effectAllowed, d.dropEffect, d.types.join('+')].join(' ') : '');
+	if (e.type === 'dragstart') { d.setData('text/plain', 'hello'); d.setData('text/uri-list', 'https://a.test/'); d.setData('x-custom', 'c'); d.effectAllowed = 'copyMove'; }
+	if (id === 't' && (e.type === 'dragover' || e.type === 'dragenter')) e.preventDefault();
+});
+</script></body>`)
+	if err := r.Frame(); err != nil {
+		t.Fatal(err)
+	}
+	p, m := r.Page(), page.Mods{}
+	p.MouseMove(50, 25, m)
+	p.MouseDown(50, 25, 0, 1, m)
+	p.MouseMove(50, 40, m)
+	p.MouseMove(50, 80, m)
+	var items []page.DragItem
+	var allowed string
+	if p.DragOut(func(its []page.DragItem, _ []string, a string) error { return errors.New("no") }) {
+		t.Fatal("a drag the window system refused is out")
+	}
+	if !p.DragOut(func(its []page.DragItem, _ []string, a string) error { items, allowed = its, a; return nil }) {
+		t.Fatal("the drag was not handed out")
+	}
+	if p.DragOut(func([]page.DragItem, []string, string) error { return nil }) {
+		t.Fatal("a drag out was handed out again")
+	}
+	if want := []page.DragItem{{Type: "text/plain", Data: "hello"}, {Type: "text/uri-list", Data: "https://a.test/"}}; !reflect.DeepEqual(items, want) || allowed != "copyMove" {
+		t.Errorf("handed out %v %s", items, allowed)
+	}
+	p.MouseMove(50, 90, m)
+	p.MouseUp(50, 90, 0, m)
+	p.DragIn(50, 70, nil, nil, m)
+	p.DragIn(50, 75, nil, nil, m)
+	p.DropIn(50, 75, nil, nil, m)
+	p.DragIn(50, 75, nil, nil, m)
+	p.DragInLeave()
+	p.DragOutEnd("copy")
+	p.DragOutEnd("move")
+	r.Advance(10 * time.Millisecond)
+	want := []string{
+		"log: s dragstart uninitialized none ",
+		"log: s dragenter copyMove none text/plain+text/uri-list+x-custom",
+		"log: s dragover copyMove none text/plain+text/uri-list+x-custom",
+		"log: t dragenter copyMove none text/plain+text/uri-list+x-custom",
+		"log: s dragleave copyMove none text/plain+text/uri-list+x-custom",
+		"log: t dragleave copyMove none text/plain+text/uri-list+x-custom",
+		"log: t dragenter copyMove none text/plain+text/uri-list+x-custom",
+		"log: t dragover copyMove none text/plain+text/uri-list+x-custom",
+		"log: t dragover copyMove none text/plain+text/uri-list+x-custom",
+		"log: t drop copyMove none text/plain+text/uri-list+x-custom",
+		"log: t dragenter copyMove none text/plain+text/uri-list+x-custom",
+		"log: t dragleave copyMove none text/plain+text/uri-list+x-custom",
+		"log: s dragend copyMove copy text/plain+text/uri-list+x-custom",
+	}
+	if got := strings.Join(l.out, "\n"); got != strings.Join(want, "\n") {
+		t.Fatalf("console:\n%s\nwant\n%s", got, strings.Join(want, "\n"))
 	}
 }
 

@@ -133,6 +133,9 @@ type ContextOptions struct {
 	// document, and each redirect of one, as Options.Navigation is. A call
 	// that started one it refuses returns its error.
 	Navigation func(Navigation) error
+	// Drag takes the drags the mouse takes out of the pages, as
+	// Options.Drag does: nil keeps them in the page.
+	Drag Dragger
 	// Fetch, if not nil, answers the pages' requests in place of the
 	// network, as Options.Fetch does.
 	Fetch func(*Request) ([]byte, error)
@@ -272,7 +275,7 @@ func (c *Context) tabOptions(p *Page) Options {
 	o := c.opt
 	return Options{Fetch: o.Fetch, UserAgent: o.UserAgent, Languages: o.Languages, Dark: o.Dark, MaxMemory: o.MaxMemory,
 		ScriptTimeout: o.ScriptTimeout, Files: o.Files, CJKFonts: o.CJKFonts, EmojiFont: o.EmojiFont, Navigation: o.Navigation,
-		Console: p.consoled, Error: p.failed, Dialog: p.asked, InitScripts: slices.Clone(c.inits),
+		Drag: o.Drag, Console: p.consoled, Error: p.failed, Dialog: p.asked, InitScripts: slices.Clone(c.inits),
 		HTTPCredentials: o.HTTPCredentials, Proxy: o.Proxy, intercept: p.intercept, routed: p.routed, socketsRouted: p.socketsRouted, socketRoute: p.socketRoute, observe: p.observe, watched: p.watched, chooser: p.fileChooser, download: p.downloaded, clock: c.startClock,
 		httpCache: c.cache, preflights: c.preflights, missingIcons: c.b.icons, Clipboard: c.clip, Permissions: o.Permissions, blankEntry: true}
 }

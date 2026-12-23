@@ -129,13 +129,15 @@ type winPlacement struct {
 type win32Window struct {
 	hwnd uintptr
 	// wakeTo is hwnd for wake, which other goroutines call.
-	wakeTo  atomic.Uintptr
-	w, h    int
-	queue   []Event
-	inside  bool
-	hidden  bool
-	buttons int
-	cursor  uintptr
+	wakeTo atomic.Uintptr
+	w, h   int
+	queue  []Event
+	// dragging is set while OLE's loop runs a drag out of the window.
+	dragging bool
+	inside   bool
+	hidden   bool
+	buttons  int
+	cursor   uintptr
 	// keys are the key values of the keys held, by scan code, for their
 	// key up.
 	keys   map[uint32]string
