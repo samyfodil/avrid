@@ -7,24 +7,7 @@ import (
 
 	browserv1 "github.com/samyfodil/avrid/gen/avrid/browser/v1"
 	"github.com/samyfodil/avrid/js"
-	"github.com/samyfodil/avrid/window"
 )
-
-// SystemClipboard is the system's clipboard, window.Clipboard's, for
-// Options.Clipboard: the text pages copy goes to other programs, and what
-// those copy pastes in the pages.
-func SystemClipboard() *js.Clipboard { return js.NewSystemClipboard(systemClipboard{}) }
-
-type systemClipboard struct{}
-
-func (systemClipboard) ReadText() (string, string, error) {
-	clip, err := window.Clipboard()
-	return clip.Text, clip.HTML, err
-}
-
-func (systemClipboard) WriteText(text, html string) error {
-	return window.SetClipboard(window.Clip{Text: text, HTML: html})
-}
 
 // A ClipboardItem is data of a type on a context's clipboard: text/plain,
 // text/html, image/png, image/svg+xml, a type a script set on a copy, or

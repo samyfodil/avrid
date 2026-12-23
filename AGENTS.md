@@ -30,10 +30,11 @@ before changing anything, [docs/testing.md](docs/testing.md) before writing a te
 | `page` | One document end to end: render, input, focus, scrolling, frames, timing. |
 | `js` | The script runtime: `prelude.js` (the DOM), `web.js` and `web/*.js` (the other APIs), Go host functions. |
 | `decimal` | Decimal arithmetic for form controls, as Blink does it. |
-| `browser`, `cookies`, `websocket`, `window` | The browser, its network and its native windows. |
-| `viewer` | A page in a window with a toolbar, on the Page API. |
+| `browser`, `cookies`, `websocket`, `window` | The browser, its network, and the input and handles of the window it shows a page in. |
 | `proto`, `gen` | The service of a browser context's child process, and the Go `buf generate` makes of it. |
-| `cmd/avrid`, `cmd/avrid-render` | The viewer, and HTML to PNG. |
+| `cmd/avrid-render` | HTML to PNG. |
+| `host` (own module) | Native windows, dialogs, clipboard, menus and tray; `host/viewer` and `host/cmd/avrid`, the viewer. |
+| `desktop` (own module) | Desktop apps on `host`. |
 | `testdata` | html5lib-tests, web-platform-tests, render pages and their golden images, image corpora. |
 
 ## Rules

@@ -4,8 +4,8 @@ import (
 	"context"
 	"runtime"
 
+	"github.com/samyfodil/avrid/host"
 	"github.com/samyfodil/avrid/page"
-	"github.com/samyfodil/avrid/window"
 )
 
 // A MenuItem is an item of the app's menu bar: a command, a submenu, or a
@@ -62,10 +62,10 @@ const (
 )
 
 // windowRoles are the roles the window does.
-var windowRoles = map[Role]window.Role{
-	Undo: window.Undo, Redo: window.Redo, Cut: window.Cut, Copy: window.Copy, Paste: window.Paste,
-	SelectAll: window.SelectAll, Minimize: window.Minimize, Hide: window.Hide, HideOthers: window.HideOthers,
-	ShowAll: window.ShowAll, Maximize: window.Maximize,
+var windowRoles = map[Role]host.Role{
+	Undo: host.Undo, Redo: host.Redo, Cut: host.Cut, Copy: host.Copy, Paste: host.Paste,
+	SelectAll: host.SelectAll, Minimize: host.Minimize, Hide: host.Hide, HideOthers: host.HideOthers,
+	ShowAll: host.ShowAll, Maximize: host.Maximize,
 }
 
 // AppMenu is macOS's application menu, which the system titles with the
@@ -134,16 +134,16 @@ func (a *App) SetMenu(items []MenuItem) {
 
 // windowMenu is items as the window package has them, each command's ID
 // its index in chosen.
-func windowMenu(items []MenuItem) ([]window.MenuItem, []MenuItem) {
+func windowMenu(items []MenuItem) ([]host.MenuItem, []MenuItem) {
 	var chosen []MenuItem
-	var conv func([]MenuItem) []window.MenuItem
-	conv = func(items []MenuItem) []window.MenuItem {
+	var conv func([]MenuItem) []host.MenuItem
+	conv = func(items []MenuItem) []host.MenuItem {
 		if items == nil {
 			return nil
 		}
-		out := make([]window.MenuItem, len(items))
+		out := make([]host.MenuItem, len(items))
 		for i, it := range items {
-			o := window.MenuItem{Label: it.Label, Key: it.Key, Separator: it.Separator, Disabled: it.Disabled,
+			o := host.MenuItem{Label: it.Label, Key: it.Key, Separator: it.Separator, Disabled: it.Disabled,
 				Checked: it.Checked, Role: windowRoles[it.Role], ID: -1, Items: conv(it.Items)}
 			if o.Key == "" {
 				switch it.Role {
@@ -153,7 +153,7 @@ func windowMenu(items []MenuItem) ([]window.MenuItem, []MenuItem) {
 					o.Key = "CmdOrCtrl+Q"
 				}
 			}
-			if len(it.Items) == 0 && !it.Separator && o.Role == window.NoRole {
+			if len(it.Items) == 0 && !it.Separator && o.Role == host.NoRole {
 				o.ID = len(chosen)
 				chosen = append(chosen, it)
 			}
@@ -164,12 +164,12 @@ func windowMenu(items []MenuItem) ([]window.MenuItem, []MenuItem) {
 	return conv(items), chosen
 }
 
-// menuSetter is a window that shows a menu, as a *window.Window does.
+// menuSetter is a window that shows a menu, as a *host.Window does.
 type menuSetter interface {
-	SetMenu(items []window.MenuItem) error
+	SetMenu(items []host.MenuItem) error
 }
 
-var _ menuSetter = (*window.Window)(nil)
+var _ menuSetter = (*host.Window)(nil)
 
 // remenu gives the window the app's menu, if it changed since it last
 // did.

@@ -1,7 +1,7 @@
 # Automation
 
 avrid is a headless engine first: a program drives its pages, as Playwright drives Chrome's. The
-window in `cmd/avrid` is there to review what it renders, and drives its page through the same
+window in `host/cmd/avrid` is there to review what it renders, and drives its page through the same
 calls ([In a window](#in-a-window)).
 
 ```go

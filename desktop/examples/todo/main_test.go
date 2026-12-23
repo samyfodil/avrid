@@ -7,15 +7,15 @@ import (
 	"time"
 
 	"github.com/samyfodil/avrid/desktop"
+	"github.com/samyfodil/avrid/host"
 	"github.com/samyfodil/avrid/page"
-	"github.com/samyfodil/avrid/window"
 )
 
 // unseen is a window no one sees, which waits for nothing but Wake and
 // Close.
 type unseen struct{ wake, closed chan struct{} }
 
-func (w *unseen) Poll(timeout time.Duration) []window.Event {
+func (w *unseen) Poll(timeout time.Duration) []host.Event {
 	var wait <-chan time.Time
 	if timeout >= 0 {
 		t := time.NewTimer(timeout)
@@ -24,7 +24,7 @@ func (w *unseen) Poll(timeout time.Duration) []window.Event {
 	}
 	select {
 	case <-w.closed:
-		return []window.Event{{Kind: window.Close}}
+		return []host.Event{{Kind: host.Close}}
 	case <-w.wake:
 	case <-wait:
 	}

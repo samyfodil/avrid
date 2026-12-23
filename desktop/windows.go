@@ -6,8 +6,8 @@ import (
 	"strings"
 
 	"github.com/samyfodil/avrid/browser"
+	"github.com/samyfodil/avrid/host"
 	"github.com/samyfodil/avrid/page"
-	"github.com/samyfodil/avrid/window"
 	wjs "github.com/samyfodil/warp/js"
 )
 
@@ -21,7 +21,7 @@ type WindowOptions struct {
 	// can give the window, px (0: no bound).
 	MinWidth, MinHeight, MaxWidth, MaxHeight int
 	// Frameless opens the window with no title bar or borders of the
-	// system's, the page filling all of it, as window.Options.Frameless
+	// system's, the page filling all of it, as host.Options.Frameless
 	// has it: the page draws its own, whose mousedown listeners call
 	// StartMove and StartResize, as runtime.WindowStartMove and
 	// WindowStartResize do from scripts.
@@ -187,11 +187,11 @@ func (a *App) openWindow(w *Window) error {
 }
 
 // nativeWindow opens a window of the system's.
-func nativeWindow(opt window.Options) (browser.Window, error) { return window.OpenWith(opt) }
+func nativeWindow(opt host.Options) (browser.Window, error) { return host.OpenWith(opt) }
 
 // native is what the system's window for w opens with.
-func (w *Window) native() window.Options {
-	return window.Options{Title: w.opt.Title, Width: w.opt.Width, Height: w.opt.Height, Frameless: w.opt.Frameless}
+func (w *Window) native() host.Options {
+	return host.Options{Title: w.opt.Title, Width: w.opt.Width, Height: w.opt.Height, Frameless: w.opt.Frameless}
 }
 
 // closeNative closes a window nativeWindow opened.
@@ -350,19 +350,19 @@ func (w *Window) ToggleMaximize() {
 }
 
 // Edge is the edges a window is resized from, one or a corner's two.
-type Edge = window.Edge
+type Edge = host.Edge
 
 const (
-	EdgeTop    = window.EdgeTop
-	EdgeBottom = window.EdgeBottom
-	EdgeLeft   = window.EdgeLeft
-	EdgeRight  = window.EdgeRight
+	EdgeTop    = host.EdgeTop
+	EdgeBottom = host.EdgeBottom
+	EdgeLeft   = host.EdgeLeft
+	EdgeRight  = host.EdgeRight
 )
 
 // StartMove has the system move the window as the pointer moves until
 // the main mouse button is released, as dragging its title bar does: for
 // a frameless window's own title bar, called from the page's mousedown
-// listener there, the button still held, as window.Window.StartMove has
+// listener there, the button still held, as host.Window.StartMove has
 // it. The page gets the button's mouseup at once.
 func (w *Window) StartMove() {
 	w.do(func(s sizer) error { return s.StartMove() })

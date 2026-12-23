@@ -3,19 +3,19 @@ package desktop
 import (
 	"fmt"
 
+	"github.com/samyfodil/avrid/host"
 	"github.com/samyfodil/avrid/js"
-	"github.com/samyfodil/avrid/window"
 )
 
 // MessageKind is what a MessageDialog tells, which its icon shows, and
 // for a QuestionMessage its buttons.
-type MessageKind = window.MessageKind
+type MessageKind = host.MessageKind
 
 const (
-	InfoMessage     = window.InfoMessage
-	WarningMessage  = window.WarningMessage
-	ErrorMessage    = window.ErrorMessage
-	QuestionMessage = window.QuestionMessage
+	InfoMessage     = host.InfoMessage
+	WarningMessage  = host.WarningMessage
+	ErrorMessage    = host.ErrorMessage
+	QuestionMessage = host.QuestionMessage
 )
 
 // OpenFileDialog shows the system's dialog for the user to pick a file of
@@ -26,7 +26,7 @@ const (
 // wait for them, the window too: show them from a goroutine of the
 // program's, or from the page with the runtime's.
 func (a *App) OpenFileDialog(accept string) (string, error) {
-	paths, err := window.PickFiles(accept, false)
+	paths, err := host.PickFiles(accept, false)
 	if len(paths) == 0 {
 		return "", err
 	}
@@ -35,28 +35,28 @@ func (a *App) OpenFileDialog(accept string) (string, error) {
 
 // OpenMultipleFilesDialog is OpenFileDialog for any number of files.
 func (a *App) OpenMultipleFilesDialog(accept string) ([]string, error) {
-	return window.PickFiles(accept, true)
+	return host.PickFiles(accept, true)
 }
 
 // OpenDirectoryDialog has the user pick a folder and returns its path,
 // "" if they picked none.
-func (a *App) OpenDirectoryDialog() (string, error) { return window.PickFolder() }
+func (a *App) OpenDirectoryDialog() (string, error) { return host.PickFolder() }
 
 // SaveFileDialog has the user choose where to save a file, suggesting
 // name, and returns the path, "" if they chose none; the user agreed to
 // replace a file there.
-func (a *App) SaveFileDialog(name string) (string, error) { return window.SaveFile(name) }
+func (a *App) SaveFileDialog(name string) (string, error) { return host.SaveFile(name) }
 
 // MessageDialog tells the user text, titled title, with an OK button, OK
 // and Cancel if cancel, or Yes and No for a QuestionMessage, and returns
 // whether they chose OK or Yes.
 func (a *App) MessageDialog(kind MessageKind, title, text string, cancel bool) (bool, error) {
-	return window.Message(kind, title, text, cancel)
+	return host.Message(kind, title, text, cancel)
 }
 
 // OpenURL opens u, an http or https URL, in the person's default browser,
 // and returns once the system took it; other schemes are refused.
-func (a *App) OpenURL(u string) error { return window.OpenURL(u) }
+func (a *App) OpenURL(u string) error { return host.OpenURL(u) }
 
 // showDialog has the app's dialog goroutine show a dialog for the page,
 // which waits for it as a promise, settled with what show gives: one
@@ -98,7 +98,7 @@ func (a *App) dialogOps() map[string]js.Func {
 		opPrefix + "openFile": func(c *js.Call) (any, error) {
 			accept, multiple := c.Arg(0).String(), c.Arg(1).Bool()
 			return a.showDialog(c, func() (any, error) {
-				paths, err := window.PickFiles(accept, multiple)
+				paths, err := host.PickFiles(accept, multiple)
 				switch {
 				case err != nil:
 					return nil, err
@@ -111,11 +111,11 @@ func (a *App) dialogOps() map[string]js.Func {
 			}), nil
 		},
 		opPrefix + "openDirectory": func(c *js.Call) (any, error) {
-			return a.showDialog(c, func() (any, error) { return window.PickFolder() }), nil
+			return a.showDialog(c, func() (any, error) { return host.PickFolder() }), nil
 		},
 		opPrefix + "saveFile": func(c *js.Call) (any, error) {
 			name := c.Arg(0).String()
-			return a.showDialog(c, func() (any, error) { return window.SaveFile(name) }), nil
+			return a.showDialog(c, func() (any, error) { return host.SaveFile(name) }), nil
 		},
 		opPrefix + "message": func(c *js.Call) (any, error) {
 			kind, ok := map[string]MessageKind{"info": InfoMessage, "warning": WarningMessage, "error": ErrorMessage, "question": QuestionMessage}[c.Arg(0).String()]
@@ -125,12 +125,12 @@ func (a *App) dialogOps() map[string]js.Func {
 				return p, nil
 			}
 			title, text, cancel := c.Arg(1).String(), c.Arg(2).String(), c.Arg(3).Bool()
-			return a.showDialog(c, func() (any, error) { return window.Message(kind, title, text, cancel) }), nil
+			return a.showDialog(c, func() (any, error) { return host.Message(kind, title, text, cancel) }), nil
 		},
 		opPrefix + "openURL": func(c *js.Call) (any, error) {
 			u, p := c.Arg(0).String(), c.Pending()
 			go func() {
-				if err := window.OpenURL(u); err != nil {
+				if err := host.OpenURL(u); err != nil {
 					p.Reject(err)
 					return
 				}
@@ -149,14 +149,14 @@ func (w *Window) pageDialog(kind, message, text string) (string, bool) {
 	var err error
 	switch kind {
 	case "alert":
-		_, err = window.Message(InfoMessage, title, message, false)
+		_, err = host.Message(InfoMessage, title, message, false)
 		ok = true
 	case "confirm":
-		ok, err = window.Message(InfoMessage, title, message, true)
+		ok, err = host.Message(InfoMessage, title, message, true)
 	case "prompt":
-		text, ok, err = window.Prompt(title, message, text)
+		text, ok, err = host.Prompt(title, message, text)
 	case "beforeunload":
-		ok, err = window.Message(WarningMessage, "Leave site?", "Changes that you made may not be saved.", true)
+		ok, err = host.Message(WarningMessage, "Leave site?", "Changes that you made may not be saved.", true)
 	}
 	if err != nil {
 		a.report(fmt.Errorf("desktop: %s dialog: %w", kind, err))

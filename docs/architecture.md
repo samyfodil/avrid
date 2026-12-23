@@ -62,13 +62,12 @@ own; none of them keeps per-page data on the Go heap.
 | `js` | Scripts: the DOM and the web platform's APIs over a page, on warp ([scripts.md](scripts.md)). |
 | `cookies` | The cookie jar, as Chrome keeps it. |
 | `websocket` | The WebSocket protocol and permessage-deflate. |
-| `window` | Native windows and input with no cgo: X11 and Wayland, AppKit, Win32. |
+| `window` | The input events and native handles of a window that shows a page, with no native code: what a `browser.Window` reports. |
 | `browser` | The browser: contexts and pages that programs drive, in process or each context in a child process ([automation.md](automation.md)), navigation, the network, history, and the window's event loop, with what a tab shows above its page left to a `Chrome` ([browser.md](browser.md)). |
-| `viewer` | A page in a window with a toolbar, driven through the Page API, for a person to review what avrid renders. |
 | `proto`, `gen` | The service a context's child process serves (`proto/avrid/browser/v1`), and the Go `buf generate` makes of it with protoc-gen-go, vtprotobuf and connect-go. |
-| `cmd/avrid` | The viewer: a page in a window, with a toolbar. |
 | `cmd/avrid-render` | An HTML file to a PNG. |
-| `desktop` | Desktop apps of a Go program and a web frontend in a window, with `cmd/avrid-desktop` to generate their glue, run them against a development server and build them ([desktop/README.md](../desktop/README.md)). |
+| `host` (module `github.com/samyfodil/avrid/host`) | The native host, with no cgo: windows and input on X11 and Wayland, AppKit and Win32, the system's dialogs, clipboard, menus and tray; `host/viewer`, a page in a window with a toolbar, driven through the Page API, for a person to review what avrid renders; and `host/cmd/avrid`, which runs it. A program that never opens a native window, an agent's, uses the core module alone and links none of it. |
+| `desktop` (module `github.com/samyfodil/avrid/desktop`) | Desktop apps of a Go program and a web frontend in a window, with `cmd/avrid-desktop` to generate their glue, run them against a development server and build them ([desktop/README.md](../desktop/README.md)). |
 
 ## Three ways to use a page
 

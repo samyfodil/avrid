@@ -9,8 +9,8 @@ import (
 	_ "image/jpeg"
 	_ "image/png"
 
+	"github.com/samyfodil/avrid/host"
 	"github.com/samyfodil/avrid/page"
-	"github.com/samyfodil/avrid/window"
 )
 
 // TrayOptions configure an icon of the app's in the system's tray.
@@ -51,17 +51,17 @@ type Tray struct {
 	closing bool
 }
 
-// trayNative is a tray icon of the system's, as a *window.Tray is.
+// trayNative is a tray icon of the system's, as a *host.Tray is.
 type trayNative interface {
 	SetIcon(image.Image) error
 	SetTooltip(string) error
-	SetMenu([]window.MenuItem) error
+	SetMenu([]host.MenuItem) error
 	Close() error
 }
 
-var _ trayNative = (*window.Tray)(nil)
+var _ trayNative = (*host.Tray)(nil)
 
-func nativeTray(opt window.TrayOptions) (trayNative, error) { return window.NewTray(opt) }
+func nativeTray(opt host.TrayOptions) (trayNative, error) { return host.NewTray(opt) }
 
 // NewTray shows an icon in the system's tray, as the app next looks if it
 // runs, else once Run has opened the first window; Options.Tray shows
@@ -185,7 +185,7 @@ func (a *App) lookTrays() {
 func (t *Tray) show() error {
 	a := t.app
 	native, chosen := windowMenu(t.opt.Menu)
-	n, err := a.openTray(window.TrayOptions{
+	n, err := a.openTray(host.TrayOptions{
 		Icon: decodeIcon(a, "tray icon", t.opt.Icon), Tooltip: t.opt.Tooltip, Menu: native,
 		OnClick: t.clicked, OnMenu: t.choose,
 	})

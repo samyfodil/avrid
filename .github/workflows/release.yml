@@ -35,9 +35,8 @@ jobs:
             ext=
             if [ "$os" = windows ]; then ext=.exe; fi
             mkdir -p "$dir"
-            for cmd in avrid avrid-render; do
-              GOOS=$os GOARCH=$arch go build -trimpath -ldflags='-s -w' -o "$dir/$cmd$ext" ./cmd/$cmd
-            done
+            GOOS=$os GOARCH=$arch go build -trimpath -ldflags='-s -w' -o "$dir/avrid-render$ext" ./cmd/avrid-render
+            (cd host && GOOS=$os GOARCH=$arch go build -trimpath -ldflags='-s -w' -o "$dir/avrid$ext" ./cmd/avrid)
             cp LICENSE COPYRIGHT THIRD_PARTY.md README.md "$dir/"
             if [ "$os" = windows ]; then
               (cd "$RUNNER_TEMP" && zip -qr "$dist/$name.zip" "$name")

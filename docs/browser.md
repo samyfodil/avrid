@@ -4,12 +4,13 @@ Package `browser` is a web browser built on avrid's pages: the page a tab shows,
 history, the network, and the window's input. What a tab shows above its page, as a browser's
 toolbar, is its `Chrome`: a page of its own that the tab draws above the page, gives the mouse
 over it and the keys while it has the keyboard, tells where the page is (`Location`), and offers
-the keys it acts on whatever has the keyboard (`Shortcut`). Package `viewer` is avrid's: back,
+the keys it acts on whatever has the keyboard (`Shortcut`). Package `host/viewer` is avrid's: back,
 forward and reload buttons and an address field, which drive the page through the Page API as
-any program does ([automation.md](automation.md)), and Chrome's keys for them. `cmd/avrid` runs
-it in a native window from package `window`.
+any program does ([automation.md](automation.md)), and Chrome's keys for them. `host/cmd/avrid` runs
+it in a native window from package `host`, in a module of its own.
 
 ```sh
+cd host
 go run ./cmd/avrid https://example.com/
 go run ./cmd/avrid -h        # flags: window size, page memory limit, user agent, GPU, color scheme
 ```
@@ -143,7 +144,7 @@ device node a GPU draws through (a DRM render node, NVIDIA's, WSL's, Mali's or A
 
 ## Windows
 
-Package `window` opens a native window with no cgo: on Linux the X11 or Wayland protocol over the
+Package `host` opens a native window with no cgo: on Linux the X11 or Wayland protocol over the
 server's socket (Wayland when the session has no X server, or when `AVRID_WINDOW=wayland`;
 `AVRID_WINDOW=x11` forces X11), with libxkbcommon loaded for Wayland's keyboard layouts; on macOS
 AppKit and Core Graphics through the Objective-C runtime; on Windows the Win32 API. `Wake` ends a
@@ -222,7 +223,7 @@ GLFW's and fyne's are:
   message-only window on a thread of its own, so that another program copying never waits on the
   program's main thread.
 
-`browser.SystemClipboard` makes it a tab's (`Options.Clipboard`), through `js.NewSystemClipboard`:
+`host.SystemClipboard` makes it a tab's (`Options.Clipboard`), through `js.NewSystemClipboard`:
 the text and HTML the pages copy go to the system, and they paste what other programs copy, while
 the data of other types, an image, stays with the clipboard for as long as the system holds the
 text copied with it. `desktop` gives its windows the system's.

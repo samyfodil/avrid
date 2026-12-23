@@ -33,9 +33,9 @@ import (
 
 	"github.com/samyfodil/avrid/browser"
 	"github.com/samyfodil/avrid/desktop/glue"
+	"github.com/samyfodil/avrid/host"
 	"github.com/samyfodil/avrid/js"
 	"github.com/samyfodil/avrid/page"
-	"github.com/samyfodil/avrid/window"
 	wjs "github.com/samyfodil/warp/js"
 )
 
@@ -134,7 +134,7 @@ type App struct {
 	// native is set while the app runs in a window of its own, and
 	// openNative opens the others.
 	native     bool
-	openNative func(opt window.Options) (browser.Window, error)
+	openNative func(opt host.Options) (browser.Window, error)
 	// ws runs the windows, once Run runs.
 	ws *browser.Windows
 
@@ -147,14 +147,14 @@ type App struct {
 	quitting bool
 	// menu is the windows' menu bar, its commands chosen, and menuGen
 	// counts the menus SetMenu set.
-	menu    []window.MenuItem
+	menu    []host.MenuItem
 	chosen  []MenuItem
 	menuGen int
 	// trays are the app's tray icons, tray the one Options.Tray shows,
 	// and openTray shows one.
 	trays    []*Tray
 	tray     *Tray
-	openTray func(window.TrayOptions) (trayNative, error)
+	openTray func(host.TrayOptions) (trayNative, error)
 	// dialogJobs are the dialogs the page asked for, which one goroutine
 	// shows, started as the first is.
 	dialogJobs chan func()
@@ -240,7 +240,7 @@ func Run(opt Options) error {
 // program's main goroutine, as macOS and Windows deliver a window's
 // events to the thread that made it.
 func (a *App) Run() error {
-	win, err := window.OpenWith(a.main.native())
+	win, err := host.OpenWith(a.main.native())
 	if err != nil {
 		return err
 	}
@@ -268,8 +268,8 @@ func (a *App) run(win browser.Window, own bool) error {
 	f.start()
 	opt := a.tabOptions(w)
 	// The app's windows share the system's clipboard.
-	if _, ok := win.(*window.Window); ok && own && opt.Clipboard == nil {
-		opt.Clipboard = browser.SystemClipboard()
+	if _, ok := win.(*host.Window); ok && own && opt.Clipboard == nil {
+		opt.Clipboard = host.SystemClipboard()
 	}
 	b, err := browser.New(f, opt)
 	if err != nil {
@@ -342,7 +342,7 @@ func (a *App) tabOptions(w *Window) browser.Options {
 		opt.Navigation = stayHome
 	}
 	if a.native && opt.PickFiles == nil {
-		opt.PickFiles = window.PickFiles
+		opt.PickFiles = host.PickFiles
 	}
 	if a.native && opt.Dialog == nil {
 		opt.Dialog = w.pageDialog

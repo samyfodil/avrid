@@ -9,7 +9,7 @@ import (
 	"time"
 
 	"github.com/samyfodil/avrid/browser"
-	"github.com/samyfodil/avrid/window"
+	"github.com/samyfodil/avrid/host"
 )
 
 // menuWindow is a closingWindow that shows a menu, keeping the last it
@@ -17,17 +17,17 @@ import (
 type menuWindow struct {
 	*closingWindow
 	mu   sync.Mutex
-	menu []window.MenuItem
+	menu []host.MenuItem
 }
 
-func (w *menuWindow) SetMenu(items []window.MenuItem) error {
+func (w *menuWindow) SetMenu(items []host.MenuItem) error {
 	w.mu.Lock()
 	w.menu = items
 	w.mu.Unlock()
 	return nil
 }
 
-func (w *menuWindow) items() []window.MenuItem {
+func (w *menuWindow) items() []host.MenuItem {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	return w.menu
@@ -54,8 +54,8 @@ func TestMenu(t *testing.T) {
 	main := &menuWindow{closingWindow: &closingWindow{fakeWindow: newFakeWindow()}}
 	var mu sync.Mutex
 	var opened []*menuWindow
-	a.openNative = func(window.Options) (browser.Window, error) {
-		w := &menuWindow{closingWindow: &closingWindow{fakeWindow: &fakeWindow{evs: make(chan window.Event, 16), wakes: main.wakes}}}
+	a.openNative = func(host.Options) (browser.Window, error) {
+		w := &menuWindow{closingWindow: &closingWindow{fakeWindow: &fakeWindow{evs: make(chan host.Event, 16), wakes: main.wakes}}}
 		mu.Lock()
 		opened = append(opened, w)
 		mu.Unlock()
@@ -81,14 +81,14 @@ func TestMenu(t *testing.T) {
 	if file.Label != "&Save" || file.Key != "CmdOrCtrl+S" || file.ID < 0 {
 		t.Errorf("Save is %+v", file)
 	}
-	if m[2].Items[4].Role != window.Copy || m[2].Items[4].ID != -1 {
+	if m[2].Items[4].Role != host.Copy || m[2].Items[4].ID != -1 {
 		t.Errorf("Copy is %+v", m[2].Items[4])
 	}
-	if quit.Key != "CmdOrCtrl+Q" || closeItem.Key != "CmdOrCtrl+W" || quit.Role != window.NoRole {
+	if quit.Key != "CmdOrCtrl+Q" || closeItem.Key != "CmdOrCtrl+W" || quit.Role != host.NoRole {
 		t.Errorf("Quit is %+v, Close %+v", quit, closeItem)
 	}
 	choose := func(w *fakeWindow, id int) {
-		w.evs <- window.Event{Kind: window.Menu, Item: id}
+		w.evs <- host.Event{Kind: host.Menu, Item: id}
 		w.Wake()
 	}
 	choose(main.fakeWindow, file.ID)
