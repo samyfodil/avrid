@@ -58,8 +58,8 @@ service ContextService {
   rpc SetExtraHTTPHeaders(SetExtraHTTPHeadersRequest) returns (SetExtraHTTPHeadersResponse);
   rpc WatchRequests(WatchRequestsRequest) returns (WatchRequestsResponse);
   rpc SetInputFiles(SetInputFilesRequest) returns (SetInputFilesResponse);
-  // DropFiles drags files from outside the page onto the element target
-  // is and drops them there.
+  // DropFiles drags data and files from outside the page onto the
+  // element target is and drops them there.
   rpc DropFiles(DropFilesRequest) returns (DropFilesResponse);
   // Clipboard is what the context's clipboard holds.
   rpc Clipboard(ClipboardRequest) returns (ClipboardResponse);
@@ -880,11 +880,19 @@ message SetInputFilesRequest {
 
 message SetInputFilesResponse {}
 
-// DropFilesRequest drops files on the element target is.
+// DropFilesRequest drops data and files on the element target is.
 message DropFilesRequest {
   uint64 page_id = 1;
   Target target = 2;
   repeated InputFile files = 3;
+  repeated DragItem items = 4;
+}
+
+// DragItem is data of a type a drag carries, as a page's dataTransfer
+// has it.
+message DragItem {
+  string type = 1;
+  string data = 2;
 }
 
 message DropFilesResponse {}

@@ -96,6 +96,8 @@ func (f *frame) look(evs []host.Event) []host.Event {
 		case host.Menu:
 			w.choose(e.Item)
 			continue
+		case host.Drop:
+			w.dropped(e)
 		case host.Resize:
 			mu.Lock()
 			w.size = [2]int{e.Width, e.Height}

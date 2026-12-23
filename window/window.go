@@ -37,9 +37,9 @@ const (
 	// system tells, covered; Visible is it seen again.
 	Hidden
 	Visible
-	// DragOver is files from another program dragged over the window to
-	// (X, Y), Paths their paths; DragLeave is them dragged out of it,
-	// and Drop them dropped at (X, Y).
+	// DragOver is data from another program dragged over the window to
+	// (X, Y), Items and Paths what it carries; DragLeave is it dragged
+	// out of the window, and Drop it dropped at (X, Y).
 	DragOver
 	DragLeave
 	Drop
@@ -76,9 +76,26 @@ type Event struct {
 	Width, Height int
 	Key, Code     string
 	Mods          Mods
-	Paths         []string
+	// Items and Paths are what a drag carries: data of the types a
+	// page's dataTransfer has it as, and the paths of local files.
+	Items []DragItem
+	Paths []string
 	// Item is the ID of the menu item a Menu event chose.
 	Item int
+}
+
+// A DragItem is data a drag carries, of a type a page's dataTransfer
+// has it as: text/plain, text/uri-list or text/html, in that order, as
+// Chrome passes a drag from another program to a page.
+type DragItem struct {
+	Type string
+	Data string
+}
+
+// DragData is what a drag carries: data of types, and local files.
+type DragData struct {
+	Items []DragItem
+	Files []string
 }
 
 // Mods are the modifier keys held.

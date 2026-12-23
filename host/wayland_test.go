@@ -315,7 +315,12 @@ func TestWaylandDrop(t *testing.T) {
 				if le.Uint32(b[4:])&0xffff == 1 && oobn > 0 {
 					msgs, _ := unix.ParseSocketControlMessage(oob[:oobn])
 					pipe, _ := unix.ParseUnixRights(&msgs[0])
-					unix.Write(pipe[0], []byte("file:///tmp/x.png\r\nfile:///home/u/a%20b.txt\r\n"))
+					mime := string(b[12 : 12+le.Uint32(b[8:])-1])
+					unix.Write(pipe[0], []byte(map[string]string{
+						"text/uri-list": "file:///tmp/x.png\r\nfile:///home/u/a%20b.txt\r\n",
+						"text/plain":    "file:///tmp/x.png",
+						"text/html":     "<i>x</i>",
+					}[mime]))
 					unix.Close(pipe[0])
 				}
 				if le.Uint32(b[4:])&0xffff == 3 {
@@ -328,6 +333,7 @@ func TestWaylandDrop(t *testing.T) {
 	ev(9, 0, le.AppendUint32(nil, offer))
 	ev(offer, 0, str(nil, "text/plain"))
 	ev(offer, 0, str(nil, "text/uri-list"))
+	ev(offer, 0, str(nil, "text/html"))
 	ev(9, 1, le.AppendUint32(fixed(fixed(le.AppendUint32(le.AppendUint32(nil, 7), 3), 10.5), 20), offer))
 	next := func() Event {
 		select {
@@ -338,16 +344,19 @@ func TestWaylandDrop(t *testing.T) {
 		}
 		return Event{}
 	}
+	// A file manager's text is the files' URI, which Chrome takes as
+	// the drag's URL, though not as its text.
 	paths := []string{"/tmp/x.png", "/home/u/a b.txt"}
-	if got, want := next(), (Event{Kind: DragOver, X: 10.5, Y: 20, Paths: paths}); !reflect.DeepEqual(got, want) {
+	items := []DragItem{{Type: "text/uri-list", Data: "file:///tmp/x.png"}, {Type: "text/html", Data: "<i>x</i>"}}
+	if got, want := next(), (Event{Kind: DragOver, X: 10.5, Y: 20, Items: items, Paths: paths}); !reflect.DeepEqual(got, want) {
 		t.Fatalf("enter: %+v, want %+v", got, want)
 	}
 	ev(9, 3, fixed(fixed(le.AppendUint32(nil, 0), 30), 40))
-	if got, want := next(), (Event{Kind: DragOver, X: 30, Y: 40, Paths: paths}); !reflect.DeepEqual(got, want) {
+	if got, want := next(), (Event{Kind: DragOver, X: 30, Y: 40, Items: items, Paths: paths}); !reflect.DeepEqual(got, want) {
 		t.Fatalf("motion: %+v, want %+v", got, want)
 	}
 	ev(9, 4, nil)
-	if got, want := next(), (Event{Kind: Drop, X: 30, Y: 40, Paths: paths}); !reflect.DeepEqual(got, want) {
+	if got, want := next(), (Event{Kind: Drop, X: 30, Y: 40, Items: items, Paths: paths}); !reflect.DeepEqual(got, want) {
 		t.Fatalf("drop: %+v, want %+v", got, want)
 	}
 	ev(9, 2, nil)
@@ -356,8 +365,8 @@ func TestWaylandDrop(t *testing.T) {
 		t.Errorf("after the drop: %+v", e)
 	case <-served:
 	}
-	// accept, set_actions, receive, finish.
-	if want := []string{"0xff000001/0", "0xff000001/4", "0xff000001/1", "0xff000001/3"}; !slices.Equal(requests, want) {
+	// accept, set_actions, receive of each type, finish.
+	if want := []string{"0xff000001/0", "0xff000001/4", "0xff000001/1", "0xff000001/1", "0xff000001/1", "0xff000001/3"}; !slices.Equal(requests, want) {
 		t.Errorf("requests %v, want %v", requests, want)
 	}
 }

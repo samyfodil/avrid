@@ -39,7 +39,7 @@ png, _ := p.Screenshot(ctx)
 | `Content`, `SetContent` | The document's markup, its doctype then its root element's, as Playwright's `content` gives it; and HTML put in the document in place of what it holds, as `document.open`, `write` and `close` put it, the document keeping its URL, its window and the window's globals, then waiting as `Goto` does. `TestDocumentOpenChrome` checks both, and scripts opening, writing and closing a loaded document, against Chrome 143 through Playwright 1.58. |
 | `Snapshot` | The accessibility tree as text: a line per node that matters, with its role, name, states and a ref (`e12`) that names the element to the calls that act on one, its text after a colon and a link's URL under it. Elements with no role of their own stand aside for what they hold, unless they can be focused, are named or show the pointer. |
 | `Text` | `innerText` of the document, or of the element a ref names. |
-| `Click`, `DblClick`, `Hover`, `Fill`, `Press`, `SelectOption`, `Check`, `Uncheck`, `ScrollIntoView`, `SetInputFiles`, `DropFiles` | Act on the element a ref names once it is ready, as described under [Actions](#actions). |
+| `Click`, `DblClick`, `Hover`, `Fill`, `Press`, `SelectOption`, `Check`, `Uncheck`, `ScrollIntoView`, `SetInputFiles`, `DropFiles`, `Drop` | Act on the element a ref names once it is ready, as described under [Actions](#actions). |
 | `OnFileChooser`, `ExpectFileChooser` | Take the file pickers a page opens, as described under [Files](#files). |
 | `OnPopup`, `ExpectPopup`, `Opener`, `OnClose`, `IsClosed`; `Pages`, `OnPage`, `ExpectPage` (on a `Context`) | Popups: a page a script opens, by `window.open` or a link or form whose target is `_blank` or a name no window has, is a new page of the context, told of once it shows its first page, as Playwright's `popup` and `page` events are. The popup and its opener post each other messages, find each other by name, set each other's `location` and close each other; `_blank` links and forms, `noopener` and `noreferrer` give it no `opener`, as in Chrome, though `Opener` still names the page that opened it. A window closes by script only if a script opened it. Each page runs on its own goroutine, so a popup's window is to its opener what a window of another origin is, even of the same origin: no synchronous access to its document. `TestPopupChrome` checks this against Chrome. |
 | `OnDownload`, `ExpectDownload` | Downloads: a link with a `download` attribute to its own origin or to a `blob:` or `data:` URL, and a navigation answered with an attachment or with a type Chrome does not show, give a `Download` and leave the page as it was; `Goto` to one fails with `ErrDownloadStarting`, as Playwright's goto does. `SuggestedFilename` is Chrome's name for it, from `Content-Disposition`, the attribute or the URL. A download is told of as its response starts; `Path`, `SaveAs` and `Failure` wait for it to end, and `Cancel` stops one under way, which then fails with `ErrDownloadCanceled` ("canceled"). `Path` and `SaveAs` write the file, held in memory until then, to a directory of the context that is removed when the context closes. `ContextOptions.RefuseDownloads` makes downloads fail. A link's download is the download manager's: no route sees it and no network event tells of it. A navigation that becomes a download is a request the routes see, whose response is told of and which then fails with `net::ERR_ABORTED`. `TestDownloadChrome`, `TestDownloadCancelChrome` and `TestDownloadRequestsChrome` check this against Chrome. |
@@ -88,7 +88,7 @@ after each step of the page, and fails once its timeout passes, naming what it w
 | `Fill` | visible, enabled, editable | focuses the field, selects all of it and commits the value as an input method commits text (`beforeinput`, then `input`), or for an empty value presses Delete. A date, time, color or range input it sets the value of, then fires `input` and `change`, as Playwright does. Editable content it selects, then focuses, as Playwright does, and edits as described under [Editing](#editing). |
 | `SelectOption` | visible, enabled, with an option of each value or label | selects those options as a user's choice does: `input` and `change` fire if that changed the selection. |
 | `SetInputFiles` | (no checks) | gives a file input files, as described under [Files](#files). |
-| `DropFiles` | visible, stable, not covered | drags files in from outside the page and drops them there, as described under [Files](#files). |
+| `DropFiles`, `Drop` | visible, stable, not covered | drags files, or data, in from outside the page and drops them there, as described under [Files](#files). |
 | `Press` | (no checks) | focuses the element, then presses the key with the modifiers held: `Enter`, `a`, `KeyA`, `Control+A`, `Shift+ArrowLeft`, `ControlOrMeta+C`. A `Locator`'s `PressSequentially` types text there instead, as `Keyboard.Type` does. |
 | `ScrollIntoView` | stable | scrolls it into view if it is not all in view. |
 
@@ -147,6 +147,11 @@ it has, unless `drop` is canceled; one that is disabled, or without `multiple` f
 file, gets `dragleave` in place of `drop`, and `accept` keeps no file out. Content that does not
 take them gets no `drop`. The `InputFile`s are those of `SetInputFiles`. `TestDropFilesChrome`
 checks this against Chrome 143 with files its DevTools protocol drags in.
+
+`Drop` drags data in the same way, with or without files: `DragItem`s of `text/plain`,
+`text/uri-list` and `text/html`, which the page's `dataTransfer` lists in that order before
+`Files`, as Chrome does. A text field, or content the page edits, that the drop is not canceled
+on takes the text where it is dropped, as `insertFromDrop`.
 
 ## Input
 

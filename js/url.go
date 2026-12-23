@@ -1079,3 +1079,13 @@ func formEncode(pairs []string) string {
 	}
 	return b.String()
 }
+
+// CanonicalURL is s parsed as an absolute URL, serialized as the URL
+// Standard has it, and whether s is one.
+func CanonicalURL(s string) (string, bool) {
+	u, ok := parseURL(s, nil, nil, stNone)
+	if !ok {
+		return "", false
+	}
+	return u.String(), true
+}

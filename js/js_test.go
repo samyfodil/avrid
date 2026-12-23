@@ -869,6 +869,43 @@ for (const t of ['dragenter', 'dragover', 'dragleave', 'drop', 'drag', 'dragstar
 	}
 }
 
+// TestDropData drops data from another program, a link with its text
+// and HTML, on content that takes it, and text on a textarea, which puts
+// it at the point; as Chrome 143 logs drags given it through
+// Input.dispatchDragEvent.
+func TestDropData(t *testing.T) {
+	r, l := open(t, `<style>body { margin: 0 } #z { width: 200px; height: 100px; background: #ccc } textarea { display: block; width: 200px; height: 50px; margin: 0; border: 0; padding: 0 }</style>
+<div id=z></div><textarea id=t></textarea><script>
+const show = e => { const d = e.dataTransfer; return [e.type, e.target.id, JSON.stringify(d.types), d.files.length, d.items.length, [...d.items].map(i => i.kind + '/' + i.type).join(','), d.effectAllowed, d.dropEffect, JSON.stringify(d.getData('text/plain')), JSON.stringify(d.getData('text/uri-list')), JSON.stringify(d.getData('URL')), JSON.stringify(d.getData('text/html'))].join(' '); };
+for (const t of ['dragenter', 'dragover', 'drop', 'dragleave']) document.addEventListener(t, e => { console.log(show(e)); if (e.target.id === 'z' && t !== 'dragleave') e.preventDefault(); });
+document.getElementById('t').addEventListener('input', e => console.log('input', e.inputType, JSON.stringify(e.target.value)));
+</script>`)
+	p := r.Page()
+	link := []page.DragItem{{Type: "text/plain", Data: "Example"}, {Type: "text/uri-list", Data: "https://example.com/"}, {Type: "text/html", Data: "<a href=x>Example</a>"}}
+	p.DragIn(50, 50, link, nil, page.Mods{})
+	p.DragIn(60, 60, link, nil, page.Mods{})
+	p.DropIn(60, 60, link, nil, page.Mods{})
+	text := []page.DragItem{{Type: "text/plain", Data: "typed"}}
+	p.DragIn(50, 120, text, nil, page.Mods{})
+	p.DragIn(50, 125, text, nil, page.Mods{})
+	p.DropIn(50, 125, text, nil, page.Mods{})
+	r.Advance(10 * time.Millisecond)
+	want := []string{
+		`log: dragenter z ["text/plain","text/uri-list","text/html"] 0 3 string/text/plain,string/text/uri-list,string/text/html copy none "" "" "" ""`,
+		`log: dragover z ["text/plain","text/uri-list","text/html"] 0 3 string/text/plain,string/text/uri-list,string/text/html copy none "" "" "" ""`,
+		`log: dragover z ["text/plain","text/uri-list","text/html"] 0 3 string/text/plain,string/text/uri-list,string/text/html copy none "" "" "" ""`,
+		`log: drop z ["text/plain","text/uri-list","text/html"] 0 3 string/text/plain,string/text/uri-list,string/text/html copy none "Example" "https://example.com/" "https://example.com/" "<a href=x>Example</a>"`,
+		`log: dragenter t ["text/plain"] 0 1 string/text/plain copy none "" "" "" ""`,
+		`log: dragover t ["text/plain"] 0 1 string/text/plain copy none "" "" "" ""`,
+		`log: dragover t ["text/plain"] 0 1 string/text/plain copy none "" "" "" ""`,
+		`log: drop t ["text/plain"] 0 1 string/text/plain copy none "typed" "" "" ""`,
+		`log: input insertFromDrop "typed"`,
+	}
+	if got := strings.Join(l.out, "\n"); got != strings.Join(want, "\n") {
+		t.Fatalf("console:\n%s\nwant\n%s", got, strings.Join(want, "\n"))
+	}
+}
+
 // TestDropFilesInput drops files from outside on file inputs: one that
 // takes them all gets them, as files picked for it, firing input and
 // change, or cancel for the same files; one disabled or without multiple

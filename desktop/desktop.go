@@ -100,6 +100,12 @@ type Options struct {
 	// it. It runs on the page's goroutine, as OnDomReady does, the window
 	// going on meanwhile. Quit closes the window without asking.
 	OnBeforeClose func(ctx context.Context) (prevent bool)
+	// OnDrop is called as the user drops data from another program on
+	// the window, at (x, y) in it: the paths of the files dropped, and
+	// the text, link and HTML, as the page's dataTransfer has them. It
+	// runs on the page's goroutine, as OnBeforeClose does, as well as
+	// the page getting the drop, and runtime.OnDrop's callbacks.
+	OnDrop func(ctx context.Context, x, y float64, data DragData)
 	// Menu is the menu bar of the app's windows: nil gives macOS's App,
 	// Edit and Window menus there, which a Mac app has, and none
 	// elsewhere; an empty one none. On macOS its first menu is the
@@ -188,7 +194,7 @@ func New(opt Options) (*App, error) {
 	a.icon = decodeIcon(a, "icon", opt.Icon)
 	a.main = a.newWindow(WindowOptions{Title: opt.Title, Width: opt.Width, Height: opt.Height,
 		MinWidth: opt.MinWidth, MinHeight: opt.MinHeight, MaxWidth: opt.MaxWidth, MaxHeight: opt.MaxHeight,
-		Frameless: opt.Frameless, OnBeforeClose: opt.OnBeforeClose})
+		Frameless: opt.Frameless, OnBeforeClose: opt.OnBeforeClose, OnDrop: opt.OnDrop})
 	menu := opt.Menu
 	if menu == nil {
 		menu = defaultMenu()

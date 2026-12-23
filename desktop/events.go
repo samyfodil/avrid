@@ -120,6 +120,23 @@ func (e *events) emit(name string, data, page any, from *sink) {
 	e.notify(name, data)
 }
 
+// send queues the event for this page alone, with its data as the page
+// takes it, as emit does for all.
+func (s *sink) send(name string, page any) {
+	e := s.e
+	e.mu.Lock()
+	s.queue = append(s.queue, event{name, page})
+	if n := len(s.queue) - maxQueued; n > 0 {
+		s.queue = append(s.queue[:0], s.queue[n:]...)
+	}
+	flush := s.do != nil && !s.flushing
+	s.flushing = s.flushing || flush
+	e.mu.Unlock()
+	if flush {
+		s.do(s.flush)
+	}
+}
+
 // started has do run the page's goroutine's work from now on.
 func (s *sink) started(do func(func())) {
 	s.e.mu.Lock()

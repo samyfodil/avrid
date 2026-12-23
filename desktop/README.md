@@ -99,6 +99,7 @@ Every `App` method is safe to call from any goroutine.
 | `OnStartup`, `OnShutdown func(ctx)` | Called once the window is open (before the frontend loads), and once it has closed. The context is the app's, done after `OnShutdown`. |
 | `OnDomReady func(ctx, *page.Page)` | Called on the page's goroutine as each of the app's documents has been parsed, before its deferred scripts and `DOMContentLoaded`, with the document to read, change and add listeners to. |
 | `OnBeforeClose func(ctx) (prevent bool)` | Called on the page's goroutine as the user asks to close the first window, with its close button, the system's shortcut or the menus' Close or Quit, the window going on meanwhile; the window stays open if it returns true. `Quit` closes it without asking. |
+| `OnDrop func(ctx, x, y, DragData)` | Called on the page's goroutine as the user drops data from another program on the first window, at (x, y) in it: the paths of the files, and the text, link and HTML as the page's `dataTransfer` has them. The page gets the drop as well; `WindowOptions.OnDrop` is the same for other windows. |
 | `Menu []MenuItem` | The windows' menu bar: `nil` gives macOS's App, Edit and Window menus there and none elsewhere, an empty one none. |
 | `Tray *TrayOptions` | An icon to show in the system's tray as the app starts. |
 | `Browser browser.Options` | The options of the browser tab that shows the frontend (`Console`, `Error`, `Dialog`, `GPU`, `Dark`, `MaxMemory`, `UserAgent`, `Navigation`, …), but for `Fetch`, which is the app's. Its `Bindings`, `InitScripts` and `Parsed` come after the app's own. |
@@ -308,6 +309,7 @@ The page's runtime is at `window.runtime` (and in the generated `runtime.js`):
 | `OpenFileDialog(accept)`, `OpenMultipleFilesDialog(accept)`, `OpenDirectoryDialog()`, `SaveFileDialog(name)` | The system's dialogs, as the `App`'s: a promise of the path, `""` if the user chose none, or of the paths. |
 | `MessageDialog({type, title, message, cancel})` | A message, `type` `info`, `warning`, `error` or `question`: a promise of whether the user chose OK or Yes. |
 | `OpenURL(url)` | Opens an `http` or `https` URL in the person's browser, as the `App`'s: a promise settled once the system took it. |
+| `OnDrop(callback)` | Calls `callback({x, y, items, files})` as the user drops data from another program on the window: `files` the paths of the files, `items` the `{type, data}` of the text, link and HTML. Returns the function that stops it. |
 | `Quit()` | Closes the app's windows. |
 
 Events are one bus: an event reaches every listener of its name, in the pages and in Go, whichever

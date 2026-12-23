@@ -394,6 +394,9 @@ not scaled for high-DPI screens. A frameless window has no shadow on Windows, no
 there; its move from `StartMove` is tested on X11 and Wayland, but not on macOS, whose tests may
 post no pointer events, or Windows, whose test machines have no desktop; CSS `app-region` is not
 read, so a page's drag regions are its `mousedown` listeners calling `StartMove`.
+Data dragged in from another program reaches the page as Chrome 143 reads it on each platform
+(text, a link, HTML and files); dropping a link on a page that does not take it does not
+navigate to it, as Chrome does, and nothing is dragged out of a window yet.
 
 ### Memory and speed
 

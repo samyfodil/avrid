@@ -171,7 +171,7 @@ func TestXdndDrop(t *testing.T) {
 		return request(25, 0, u32s(w.win, 0), ev)
 	}
 	if err := src.send(request(1, 0, u32s(sw, w.root), geom, u32s(0, 0)), request(22, 0, u32s(sw, d.selection, 0)),
-		msg(d.enter, sw, xdndVersion<<24, d.uriList, 0, 0), msg(d.position, sw, 0, 10<<16|20, 0, d.actionCopy)); err != nil {
+		msg(d.enter, sw, xdndVersion<<24, d.types["text/uri-list"], d.types["text/html"], d.types["UTF8_STRING"]), msg(d.position, sw, 0, 10<<16|20, 0, d.actionCopy)); err != nil {
 		t.Fatal(err)
 	}
 	// The source answers the window's request for what it drags, and
@@ -185,12 +185,16 @@ func TestXdndDrop(t *testing.T) {
 			}
 			switch pkt[0] & 0x7f {
 			case 30:
-				req, prop := le.Uint32(pkt[12:]), le.Uint32(pkt[24:])
-				list := []byte("# dropped\r\nfile:///tmp/a%20b.txt\r\nhttp://example.com/\r\nfile://localhost/etc/hostname\r\n")
+				req, target, prop := le.Uint32(pkt[12:]), le.Uint32(pkt[20:]), le.Uint32(pkt[24:])
+				data := map[uint32][]byte{
+					d.types["text/uri-list"]: []byte("# dropped\r\nfile:///tmp/a%20b.txt\r\nhttp://Example.com\r\nfile://localhost/etc/hostname\r\n"),
+					d.types["text/html"]:     []byte("<b>hi</b>"),
+					d.types["UTF8_STRING"]:   []byte("file:///tmp/a%20b.txt"),
+				}[target]
 				notify := make([]byte, 32)
 				notify[0] = 31
-				copy(notify[4:], u32s(le.Uint32(pkt[4:]), req, le.Uint32(pkt[16:]), le.Uint32(pkt[20:]), prop))
-				src.send(request(18, 0, u32s(req, prop, d.uriList, 8, uint32(len(list))), list), request(25, 0, u32s(req, 0), notify))
+				copy(notify[4:], u32s(le.Uint32(pkt[4:]), req, le.Uint32(pkt[16:]), target, prop))
+				src.send(request(18, 0, u32s(req, prop, target, 8, uint32(len(data))), data), request(25, 0, u32s(req, 0), notify))
 			case 33:
 				switch typ := le.Uint32(pkt[8:]); typ {
 				case d.status:
@@ -213,7 +217,8 @@ func TestXdndDrop(t *testing.T) {
 		}
 	}
 	paths := []string{"/tmp/a b.txt", "/etc/hostname"}
-	want := []Event{{Kind: DragOver, X: 10, Y: 20, Paths: paths}, {Kind: Drop, X: 10, Y: 20, Paths: paths}}
+	items := []DragItem{{Type: "text/uri-list", Data: "http://example.com/"}, {Type: "text/html", Data: "<b>hi</b>"}}
+	want := []Event{{Kind: DragOver, X: 10, Y: 20, Items: items, Paths: paths}, {Kind: Drop, X: 10, Y: 20, Items: items, Paths: paths}}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("events %+v, want %+v", got, want)
 	}
