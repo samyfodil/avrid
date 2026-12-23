@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -68,9 +69,13 @@ avrid.Probe.Report(['ready']);
 	w.evs <- host.Event{Kind: host.Drop, X: 11, Y: 21, Items: items, Paths: []string{file}}
 	lines := report(t, p)
 	sort.Strings(lines)
+	quoted, err := json.Marshal(file)
+	if err != nil {
+		t.Fatal(err)
+	}
 	compare(t, lines, []string{
 		`dom ["text/uri-list","Files"] https://example.com/ a.txt`,
-		`runtime {"files":["` + file + `"],"items":[{"data":"https://example.com/","type":"text/uri-list"}],"x":11,"y":21}`,
+		`runtime {"files":[` + string(quoted) + `],"items":[{"data":"https://example.com/","type":"text/uri-list"}],"x":11,"y":21}`,
 	})
 	mu.Lock()
 	defer mu.Unlock()
