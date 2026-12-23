@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/samyfodil/avrid/window"
+	"github.com/samyfodil/avrid/host"
 )
 
 // sizedWindow is a fakeWindow that sizes and moves, saying so on calls
@@ -19,7 +19,7 @@ type sizedWindow struct {
 
 func (w *sizedWindow) SetSize(width, height int) error {
 	w.calls <- fmt.Sprint("size ", width, " ", height)
-	w.evs <- window.Event{Kind: window.Resize, Width: width, Height: height}
+	w.evs <- host.Event{Kind: host.Resize, Width: width, Height: height}
 	return nil
 }
 
@@ -37,13 +37,13 @@ func (w *sizedWindow) Position() (int, int, error) { return 10, 20, nil }
 
 func (w *sizedWindow) SetPosition(x, y int) error {
 	w.calls <- fmt.Sprint("move ", x, " ", y)
-	w.evs <- window.Event{Kind: window.Move, X: float64(x), Y: float64(y)}
+	w.evs <- host.Event{Kind: host.Move, X: float64(x), Y: float64(y)}
 	return nil
 }
 
 func (w *sizedWindow) Center() error {
 	w.calls <- "center"
-	return window.ErrUnsupported
+	return host.ErrUnsupported
 }
 
 func (w *sizedWindow) Minimize() error {
@@ -61,7 +61,7 @@ func (w *sizedWindow) StartMove() error {
 	return nil
 }
 
-func (w *sizedWindow) StartResize(edge window.Edge) error {
+func (w *sizedWindow) StartResize(edge host.Edge) error {
 	w.calls <- fmt.Sprint("start resize ", edge)
 	return nil
 }
@@ -175,14 +175,14 @@ func TestWindow(t *testing.T) {
 		expect(want)
 	}
 
-	w.evs <- window.Event{Kind: window.Close}
+	w.evs <- host.Event{Kind: host.Close}
 	until("OnBeforeClose was not asked", func() bool { return asked.Load() == 1 })
 	select {
 	case err := <-done:
 		t.Fatalf("the window closed though OnBeforeClose kept it open: %v", err)
 	case <-time.After(200 * time.Millisecond):
 	}
-	w.evs <- window.Event{Kind: window.Close}
+	w.evs <- host.Event{Kind: host.Close}
 	select {
 	case err := <-done:
 		if err != nil {

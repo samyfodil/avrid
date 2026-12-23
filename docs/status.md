@@ -42,7 +42,7 @@ of its own.
   `contenteditable`, console messages and dialogs, popups that `window.open`, links and forms
   open, with their openers, messages, names and closing as Chrome has them, downloads, in
   process or each context in a child process over ConnectRPC, and pages in a window under a
-  chrome of the program's, as `viewer` and `cmd/avrid` are ([automation.md](automation.md)).
+  chrome of the program's, as `host/viewer` and `host/cmd/avrid` are ([automation.md](automation.md)).
 - **Desktop apps.** A Go program and a web frontend in native windows, the page calling bound Go
   methods through generated glue with typed modules, events both ways, a development server
   with hot module replacement, more windows, menus, a tray icon and the system's dialogs, on

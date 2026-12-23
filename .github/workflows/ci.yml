@@ -32,17 +32,24 @@ jobs:
             echo "$files"
             exit 1
           fi
+      # The repository holds three modules: the core, the native host, and desktop apps.
       - name: go vet
-        run: go vet ./...
+        run: for m in . host desktop; do (cd $m && go vet ./...); done
       - name: go vet on the other platforms
         run: |
           for p in linux/arm64 linux/riscv64 darwin/amd64 darwin/arm64 windows/amd64 windows/arm64; do
             echo "::group::$p"
-            GOOS=${p%/*} GOARCH=${p#*/} go vet ./...
+            for m in . host desktop; do (cd $m && GOOS=${p%/*} GOARCH=${p#*/} go vet ./...); done
             echo "::endgroup::"
           done
       - name: go.mod and go.sum are tidy
-        run: go mod tidy -diff
+        run: for m in . host desktop; do (cd $m && go mod tidy -diff); done
+      - name: the core links no native host
+        run: |
+          if go list -deps ./... | grep -E '^github.com/samyfodil/(jit|avrid/host)'; then
+            echo "The core module imports the native host."
+            exit 1
+          fi
 
   test:
     name: Test (${{ matrix.os }})
@@ -70,6 +77,10 @@ jobs:
       # runner one may run late, so a failed test runs again, alone, and is
       # reported as flaky if it then passes.
       - run: gotestsum --format pkgname-and-test-fails --rerun-fails --packages ./... -- -timeout 60m
+      - run: gotestsum --format pkgname-and-test-fails --rerun-fails --packages ./... -- -timeout 30m
+        working-directory: host
+      - run: gotestsum --format pkgname-and-test-fails --rerun-fails --packages ./... -- -timeout 30m
+        working-directory: desktop
 
   race:
     name: Race detector (${{ matrix.name }})

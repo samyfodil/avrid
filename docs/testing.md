@@ -2,6 +2,8 @@
 
 ```sh
 go test ./...                     # everything that needs no display
+(cd host && go test ./...)        # the native host and the viewer, a module of their own
+(cd desktop && go test ./...)     # desktop apps, a module of their own
 go test ./page -run TestWPT -v    # the CSS and MathML reftests
 go test ./html -run HTML5Lib -v   # the HTML parsing conformance suites
 ```
@@ -68,9 +70,9 @@ Pixel comparisons use Chrome on Linux, whose default fonts are the ones avrid bu
 | Golden renders | `page`, `testdata/render` | Exact pixels; `-update` rewrites them. |
 | Script behaviour | `js`, `js/testdata` | Pages run on the runtime's clock, compared with Chrome's `.want`. |
 | Browser behaviour | `browser`, `browser/testdata` | The network, headers, cookies, navigation and timing, against local servers. |
-| The viewer | `viewer` | The toolbar driven with a fake window's input, end to end through the Page API; its state is read on the page's goroutine from a console handler, which runs there. |
+| The viewer | `host/viewer` | The toolbar driven with a fake window's input, end to end through the Page API; its state is read on the page's goroutine from a console handler, which runs there. |
 | Fuzzing | parsers, decoders, kernels | `go test ./font -fuzz FuzzParse`; inputs that fail are kept under `testdata/fuzz` as regression cases. |
-| Windows | `window` | Open real windows only when asked: `AVRID_X11_TEST`, `AVRID_WAYLAND_TEST`, `AVRID_COCOA_TEST`, `AVRID_WIN32_TEST`. |
+| Windows | `host` | Open real windows only when asked: `AVRID_X11_TEST`, `AVRID_WAYLAND_TEST`, `AVRID_COCOA_TEST`, `AVRID_WIN32_TEST`. |
 | Races | every package with goroutines | `go test -race ./browser ./js ./page ./paint ./panics` finds no race and passes. Under the detector's slowdown the tests that compare timings with Chrome's (`TestLCP`, `TestLongTasks`, `TestEventTiming` and the like) check only that the page ran and reported, the pages that wait for something wait longer (`TestWorkers`, `TestFullscreen`, `TestFrameHistoryChrome`, `TestReferrerPolicyChrome`), and the one that counts allocations is skipped. |
 | Crashes | `panics`, `browser/panic_test.go`, depth tests | A panic `recover` can catch, on any of avrid's goroutines, becomes an error or a crash page; parsers keep to Chrome's depth limits (`TestParserDepth`) and take time in proportion to their input however deep it nests (`TestDeepNesting`). |
 | Child processes | `browser/child_test.go` | `TestInChild` runs the automation tests again with each context in a child process (the test binary run again, through `TestMain`); `TestChildCrashes` and `TestChildHangs` make a child die of a fatal error and stop answering, and check the parent carries on. |

@@ -13,8 +13,8 @@ import (
 	"time"
 
 	"github.com/samyfodil/avrid/browser"
+	"github.com/samyfodil/avrid/host"
 	"github.com/samyfodil/avrid/page"
-	"github.com/samyfodil/avrid/window"
 )
 
 // closingWindow is a fakeWindow the app opens for NewWindow, which says
@@ -49,8 +49,8 @@ func TestWindows(t *testing.T) {
 	main := newFakeWindow()
 	// The windows wake one Poll, as a thread's do.
 	var opened []*closingWindow
-	a.openNative = func(window.Options) (browser.Window, error) {
-		w := &closingWindow{fakeWindow: &fakeWindow{evs: make(chan window.Event, 16), wakes: main.wakes}}
+	a.openNative = func(host.Options) (browser.Window, error) {
+		w := &closingWindow{fakeWindow: &fakeWindow{evs: make(chan host.Event, 16), wakes: main.wakes}}
 		mu.Lock()
 		opened = append(opened, w)
 		mu.Unlock()
@@ -140,7 +140,7 @@ func TestWindows(t *testing.T) {
 
 	// OnBeforeClose keeps it open once; then it closes alone.
 	ask := func(w *fakeWindow) {
-		w.evs <- window.Event{Kind: window.Close}
+		w.evs <- host.Event{Kind: host.Close}
 		w.Wake()
 	}
 	ask(opened[0].fakeWindow)
@@ -213,8 +213,8 @@ func TestWindowIcons(t *testing.T) {
 		t.Fatal(err)
 	}
 	main := &iconWindow{fakeWindow: newFakeWindow(), icons: make(chan image.Image, 1)}
-	second := &iconWindow{fakeWindow: &fakeWindow{evs: make(chan window.Event, 16), wakes: main.wakes}, icons: make(chan image.Image, 1)}
-	a.openNative = func(window.Options) (browser.Window, error) { return second, nil }
+	second := &iconWindow{fakeWindow: &fakeWindow{evs: make(chan host.Event, 16), wakes: main.wakes}, icons: make(chan image.Image, 1)}
+	a.openNative = func(host.Options) (browser.Window, error) { return second, nil }
 	a.NewWindow(WindowOptions{Title: "Second"})
 	done := make(chan error, 1)
 	go func() { done <- a.run(main, false) }()

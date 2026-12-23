@@ -6,7 +6,7 @@ import (
 	"time"
 
 	"github.com/samyfodil/avrid/browser"
-	"github.com/samyfodil/avrid/window"
+	"github.com/samyfodil/avrid/host"
 )
 
 // frame is a window of the app as its browser sees it: titled, sized and
@@ -21,7 +21,7 @@ type frame struct {
 }
 
 // sizer is what the app asks of its window besides what the browser
-// does, as a *window.Window does it. A window that is not one, as a
+// does, as a *host.Window does it. A window that is not one, as a
 // test's, does none of it.
 type sizer interface {
 	SetSize(width, height int) error
@@ -33,10 +33,10 @@ type sizer interface {
 	Minimize() error
 	ToggleMaximize() error
 	StartMove() error
-	StartResize(edge window.Edge) error
+	StartResize(edge host.Edge) error
 }
 
-var _ sizer = (*window.Window)(nil)
+var _ sizer = (*host.Window)(nil)
 
 // start notes the window's size and position as it opens.
 func (f *frame) start() {
@@ -52,7 +52,7 @@ func (f *frame) start() {
 	}
 }
 
-func (f *frame) Poll(timeout time.Duration) []window.Event {
+func (f *frame) Poll(timeout time.Duration) []host.Event {
 	f.w.app.open()
 	f.w.app.lookTrays()
 	f.remenu()
@@ -76,7 +76,7 @@ func (f *frame) apply() {
 		return
 	}
 	for _, op := range ops {
-		if err := op(s); err != nil && !errors.Is(err, window.ErrUnsupported) {
+		if err := op(s); err != nil && !errors.Is(err, host.ErrUnsupported) {
 			w.app.report(fmt.Errorf("desktop: window: %w", err))
 		}
 	}
@@ -84,23 +84,23 @@ func (f *frame) apply() {
 
 // look notes the window's new size and position and asks OnBeforeClose
 // whether it closes as the user asks, leaving out the Close if not.
-func (f *frame) look(evs []window.Event) []window.Event {
+func (f *frame) look(evs []host.Event) []host.Event {
 	w := f.w
 	mu := &w.app.mu
 	out := evs[:0]
 	for _, e := range evs {
 		switch e.Kind {
-		case window.Close:
+		case host.Close:
 			w.ask()
 			continue
-		case window.Menu:
+		case host.Menu:
 			w.choose(e.Item)
 			continue
-		case window.Resize:
+		case host.Resize:
 			mu.Lock()
 			w.size = [2]int{e.Width, e.Height}
 			mu.Unlock()
-		case window.Move:
+		case host.Move:
 			mu.Lock()
 			w.at, w.atKnown = [2]int{int(e.X), int(e.Y)}, true
 			mu.Unlock()
@@ -133,16 +133,16 @@ func (f *frame) Wake() {
 	}
 }
 
-func (f *frame) Handle() (window.Handle, error) {
-	if hw, ok := f.Window.(interface{ Handle() (window.Handle, error) }); ok {
+func (f *frame) Handle() (host.Handle, error) {
+	if hw, ok := f.Window.(interface{ Handle() (host.Handle, error) }); ok {
 		return hw.Handle()
 	}
-	return window.Handle{}, window.ErrUnsupported
+	return host.Handle{}, host.ErrUnsupported
 }
 
 func (f *frame) SetFullscreen(on bool) error {
 	if fw, ok := f.Window.(interface{ SetFullscreen(bool) error }); ok {
 		return fw.SetFullscreen(on)
 	}
-	return window.ErrUnsupported
+	return host.ErrUnsupported
 }

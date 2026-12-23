@@ -14,7 +14,7 @@ import (
 func init() {
 	js.Encode(avridOut1)
 	js.Encode(avridOut15)
-	glue.Bind("desktop", "Calc", func(x *Calc) []glue.Method {
+	glue.Bind("", "Calc", func(x *Calc) []glue.Method {
 		return []glue.Method{
 			{Name: "Add", Func: func(ctx context.Context, c *js.Call) (any, error) {
 				a0, err := glue.Int[int](c.Arg(0))
@@ -60,7 +60,7 @@ func init() {
 			}},
 		}
 	})
-	glue.Bind("desktop", "Doc", func(x *Doc) []glue.Method {
+	glue.Bind("", "Doc", func(x *Doc) []glue.Method {
 		return []glue.Method{
 			{Name: "Each", Func: func(ctx context.Context, c *js.Call) (any, error) {
 				a0, err := avridIn2(c.Arg(0))
@@ -96,7 +96,7 @@ func init() {
 			}},
 		}
 	})
-	glue.Bind("desktop", "Folks", func(x *Folks) []glue.Method {
+	glue.Bind("", "Folks", func(x *Folks) []glue.Method {
 		return []glue.Method{
 			{Name: "One", Func: func(ctx context.Context, c *js.Call) (any, error) {
 				r := x.One()
@@ -112,7 +112,7 @@ func init() {
 			}},
 		}
 	})
-	glue.Bind("desktop", "Probe", func(x *Probe) []glue.Method {
+	glue.Bind("", "Probe", func(x *Probe) []glue.Method {
 		return []glue.Method{
 			{Name: "Report", Func: func(ctx context.Context, c *js.Call) (any, error) {
 				a0, err := avridIn16(c.Arg(0))
@@ -124,7 +124,7 @@ func init() {
 			}},
 		}
 	})
-	glue.Bind("desktop/internal/testbind", "Box", func(x *testbind.Box) []glue.Method {
+	glue.Bind("internal/testbind", "Box", func(x *testbind.Box) []glue.Method {
 		return []glue.Method{
 			{Name: "Open", Func: func(ctx context.Context, c *js.Call) (any, error) {
 				a0, err := glue.Int[int](c.Arg(0))

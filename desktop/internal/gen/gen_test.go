@@ -127,31 +127,31 @@ func TestDynamic(t *testing.T) {
 }
 
 // TestModules checks the JavaScript modules and TypeScript declarations
-// of the desktop package's tests' bound types, at desktop in the module.
+// of the desktop package's tests' bound types, at the module's root.
 func TestModules(t *testing.T) {
 	g, err := Generate(Options{Dir: "../..", Tests: true})
 	if err != nil {
 		t.Fatal(err)
 	}
 	want := map[string]string{
-		"desktop/Calc.js": Header + `
+		"Calc.js": Header + `
 export function Add(a, b) {
-	return window.avrid["desktop"]["Calc"]["Add"](a, b);
+	return window.avrid["Calc"]["Add"](a, b);
 }
 
 export function Crash() {
-	return window.avrid["desktop"]["Calc"]["Crash"]();
+	return window.avrid["Calc"]["Crash"]();
 }
 
 export function Div(a, b) {
-	return window.avrid["desktop"]["Calc"]["Div"](a, b);
+	return window.avrid["Calc"]["Div"](a, b);
 }
 
 export function Sum(terms) {
-	return window.avrid["desktop"]["Calc"]["Sum"](terms);
+	return window.avrid["Calc"]["Sum"](terms);
 }
 `,
-		"desktop/Calc.d.ts": Header + `import type {Sum} from './models';
+		"Calc.d.ts": Header + `import type {Sum} from './models';
 
 export function Add(a: number, b: number): number;
 
@@ -161,14 +161,14 @@ export function Div(a: number, b: number): number;
 
 export function Sum(terms: number[] | null): Sum | null;
 `,
-		"desktop/Doc.d.ts": Header + `
+		"Doc.d.ts": Header + `
 export function Each(ns: number[] | null, fn: ((arg1: number) => void) | null): void;
 
 export function Later(n: number): Promise<any>;
 
 export function Mark(el: Node | null, text: string): Node | null;
 `,
-		"desktop/models.d.ts": Header + `
+		"models.d.ts": Header + `
 export interface Person { id: number; name: string; nick?: string; Age: number; color: string; friends: (Person | null)[] | null; ` +
 			`tags: Record<string, boolean> | null; byYear: Record<string, string[] | null> | null; avatar: Uint8Array | null; born: Date; extra: Uint8Array | null; any: any; ` +
 			`point: { X: number; Y: number; }; created: number; "-": number; "with space": number; }

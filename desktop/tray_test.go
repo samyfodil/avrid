@@ -11,16 +11,16 @@ import (
 	"testing/fstest"
 	"time"
 
-	"github.com/samyfodil/avrid/window"
+	"github.com/samyfodil/avrid/host"
 )
 
 // fakeTray is a tray icon that keeps what it was given.
 type fakeTray struct {
-	opt     window.TrayOptions
+	opt     host.TrayOptions
 	mu      sync.Mutex
 	icon    image.Image
 	tooltip string
-	menu    []window.MenuItem
+	menu    []host.MenuItem
 	closed  bool
 }
 
@@ -38,7 +38,7 @@ func (f *fakeTray) SetTooltip(text string) error {
 	return nil
 }
 
-func (f *fakeTray) SetMenu(items []window.MenuItem) error {
+func (f *fakeTray) SetMenu(items []host.MenuItem) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.menu = items
@@ -52,7 +52,7 @@ func (f *fakeTray) Close() error {
 	return nil
 }
 
-func (f *fakeTray) state() (image.Image, string, []window.MenuItem, bool) {
+func (f *fakeTray) state() (image.Image, string, []host.MenuItem, bool) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return f.icon, f.tooltip, f.menu, f.closed
@@ -84,7 +84,7 @@ func TestTray(t *testing.T) {
 		t.Fatal(err)
 	}
 	trays := make(chan *fakeTray, 4)
-	a.openTray = func(opt window.TrayOptions) (trayNative, error) {
+	a.openTray = func(opt host.TrayOptions) (trayNative, error) {
 		f := &fakeTray{opt: opt, icon: opt.Icon, tooltip: opt.Tooltip, menu: opt.Menu}
 		trays <- f
 		return f, nil

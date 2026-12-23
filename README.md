@@ -191,7 +191,7 @@ WebAssembly; canvas, WebGL and WebGPU; IndexedDB, WebSockets, streams and Web Cr
 Browse in a window, on Linux, macOS or Windows:
 
 ```sh
-go run ./cmd/avrid https://example.com/
+cd host && go run ./cmd/avrid https://example.com/
 ```
 
 Or render any page to an image, no window needed:
