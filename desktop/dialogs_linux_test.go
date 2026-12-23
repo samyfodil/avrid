@@ -21,6 +21,8 @@ func TestDialogs(t *testing.T) {
 	}
 	t.Setenv("PATH", dir)
 	t.Setenv("HOME", "/home/u")
+	// No desktop portal answers, for the dialogs to be zenity's.
+	t.Setenv("DBUS_SESSION_BUS_ADDRESS", "unix:path="+filepath.Join(dir, "no-bus"))
 	a, err := New(Options{Title: "App", Assets: frontend})
 	if err != nil {
 		t.Fatal(err)

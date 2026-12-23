@@ -16,6 +16,8 @@ func TestPickFilesZenity(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", dir)
+	// No desktop portal answers: the dialogs fall back to the tools.
+	t.Setenv("DBUS_SESSION_BUS_ADDRESS", "unix:path="+filepath.Join(dir, "no-bus"))
 	paths, err := PickFiles("image/png,.txt", true)
 	if err != nil {
 		t.Fatal(err)

@@ -56,9 +56,16 @@ type wlWindow struct {
 	deco                           uint32
 	pointer, keyboard, shapeDevice uint32
 	dataManager                    uint32
-	dnd                            wlDnd
-	out                            wlDragOut
-	clip                           wlClip
+	// exporter is the compositor's zxdg_exporter_v2, export the
+	// toplevel exported with it for other programs' dialogs to be of.
+	exporter uint32
+	export   struct {
+		id     uint32
+		handle string
+	}
+	dnd  wlDnd
+	out  wlDragOut
+	clip wlClip
 	// input is the serial of the last input the window had, which the
 	// compositor asks of one that takes the selection; press is that of
 	// the main button's press while it is held, which a move asks.
@@ -163,7 +170,7 @@ func openWayland(opt Options) (*wlWindow, error) {
 		id, version = w.newID(), min(gl.version, upTo)
 		return id, version, w.send(w.registry, 0, -1, gl.name, iface, version, id)
 	}
-	var errs [8]error
+	var errs [9]error
 	w.compositor, _, errs[0] = bind("wl_compositor", 4, true)
 	w.shm, _, errs[1] = bind("wl_shm", 1, true)
 	w.wmBase, _, errs[2] = bind("xdg_wm_base", 6, true)
@@ -172,6 +179,7 @@ func openWayland(opt Options) (*wlWindow, error) {
 	w.shapes, _, errs[5] = bind("wp_cursor_shape_manager_v1", 1, false)
 	w.dataManager, w.dnd.version, errs[6] = bind("wl_data_device_manager", 3, false)
 	w.icons, _, errs[7] = bind("xdg_toplevel_icon_manager_v1", 1, false)
+	w.exporter, _, errs[8] = bind("zxdg_exporter_v2", 1, false)
 	if errs[6] == nil && w.dataManager != 0 && w.seat != 0 {
 		w.dnd.device = w.newID()
 		errs[6] = w.send(w.dataManager, 1, -1, w.dnd.device, w.seat)
@@ -358,6 +366,12 @@ func (w *wlWindow) event(obj uint32, op uint16, a wlArgs, fds []int, out []Event
 	}
 	if obj != 0 && obj == w.out.source {
 		return w.outEvent(op, a, fds, out)
+	}
+	if obj != 0 && obj == w.export.id {
+		if op == 0 { // handle
+			w.export.handle = a.str()
+		}
+		return out, fds
 	}
 	switch obj {
 	case 1:
@@ -802,6 +816,35 @@ func (w *wlWindow) dropBuffer(b *wlBuffer) {
 	delete(w.buffers, b.id)
 	w.send(b.id, 0, -1)
 	unix.Munmap(b.data)
+}
+
+// dialogOwner is the window as the desktop portal takes a dialog's: the
+// handle of its toplevel exported with xdg_foreign, "" where the
+// compositor exports none.
+func (w *wlWindow) dialogOwner() string {
+	w.mu.Lock()
+	if w.exporter == 0 {
+		w.mu.Unlock()
+		return ""
+	}
+	if w.export.id == 0 {
+		w.export.id = w.newID()
+		w.send(w.exporter, 1, -1, w.export.id, w.surface) // export_toplevel
+	}
+	h := w.export.handle
+	w.mu.Unlock()
+	if h == "" {
+		if w.roundtrip() != nil {
+			return ""
+		}
+		w.mu.Lock()
+		h = w.export.handle
+		w.mu.Unlock()
+	}
+	if h == "" {
+		return ""
+	}
+	return "wayland:" + h
 }
 
 func (w *wlWindow) setTitle(title string) error { return w.send(w.toplevel, 2, -1, title) }

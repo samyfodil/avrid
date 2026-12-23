@@ -1071,3 +1071,74 @@ func TestWaylandDragOut(t *testing.T) {
 		t.Errorf("requests %q, want %q", reqs, want)
 	}
 }
+
+// TestWaylandExport has the window's toplevel exported with xdg_foreign
+// for a dialog of the desktop portal's, against a fake compositor: the
+// portal's parent is the handle the compositor gives, asked for once.
+func TestWaylandExport(t *testing.T) {
+	fds, err := unix.Socketpair(unix.AF_UNIX, unix.SOCK_STREAM|unix.SOCK_CLOEXEC, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer unix.Close(fds[1])
+	f := os.NewFile(uintptr(fds[0]), "wayland")
+	c, err := net.FileConn(f)
+	f.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	w := &wlWindow{conn: c.(*net.UnixConn), events: make(chan Event, 16), surface: 3, exporter: 10, callbacks: map[uint32]chan struct{}{}}
+	w.ids.Store(0xff000000)
+	str := func(s string) []byte {
+		b := le.AppendUint32(nil, uint32(len(s)+1))
+		b = append(append(b, s...), 0)
+		for len(b)%4 != 0 {
+			b = append(b, 0)
+		}
+		return b
+	}
+	// The compositor answers export_toplevel with the handle, and the
+	// sync after it.
+	var reqs []string
+	served := make(chan struct{})
+	go func() {
+		defer close(served)
+		buf := make([]byte, 512)
+		var export uint32
+		for {
+			n, err := unix.Read(fds[1], buf)
+			if err != nil || n == 0 {
+				return
+			}
+			for b := buf[:n]; len(b) >= 8; b = b[le.Uint32(b[4:])>>16:] {
+				obj, op := le.Uint32(b), le.Uint32(b[4:])&0xffff
+				reqs = append(reqs, fmt.Sprintf("%d/%d %d", obj, op, le.Uint32(b[8:])))
+				w.mu.Lock()
+				switch {
+				case obj == 10 && op == 1:
+					export = le.Uint32(b[8:])
+				case obj == 1 && op == 0:
+					w.event(export, 0, str("h-42"), nil, nil)
+					w.event(le.Uint32(b[8:]), 0, le.AppendUint32(nil, 0), nil, nil)
+					w.mu.Unlock()
+					return
+				}
+				w.mu.Unlock()
+			}
+		}
+	}()
+	if got := w.dialogOwner(); got != "wayland:h-42" {
+		t.Errorf("dialogOwner %q, want wayland:h-42", got)
+	}
+	<-served
+	if got := w.dialogOwner(); got != "wayland:h-42" {
+		t.Errorf("dialogOwner again %q", got)
+	}
+	if len(reqs) != 2 || !strings.HasPrefix(reqs[0], "10/1 ") || !strings.HasPrefix(reqs[1], "1/0 ") {
+		t.Errorf("requests %q, want export_toplevel and a sync", reqs)
+	}
+	if (&wlWindow{}).dialogOwner() != "" {
+		t.Error("a handle with no exporter")
+	}
+}
