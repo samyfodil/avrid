@@ -225,7 +225,6 @@ func TestWin32Minimize(t *testing.T) {
 var (
 	moveMemory     = kernel32.NewProc("RtlMoveMemory")
 	clientToScreen = user32.NewProc("ClientToScreen")
-	sendMessage    = user32.NewProc("SendMessageW")
 	isWindow       = user32.NewProc("IsWindow")
 )
 
@@ -609,3 +608,79 @@ func TestWin32Clipboard(t *testing.T) {
 
 // childWindow does nothing: the clipboard needs no window.
 func childWindow(t *testing.T) func() { return func() {} }
+
+var (
+	getIconInfo = user32.NewProc("GetIconInfo")
+	getObject   = gdi32.NewProc("GetObjectW")
+)
+
+// TestWin32Icon gives a window an icon and checks that it has it, big and
+// small, at the system's sizes.
+func TestWin32Icon(t *testing.T) {
+	if os.Getenv("AVRID_WIN32_TEST") == "" {
+		t.Skip("set AVRID_WIN32_TEST to open a window")
+	}
+	onMain(func() {
+		w, err := Open("avrid icon test", 64, 48)
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		defer w.Close()
+		b := w.b.(*win32Window)
+		const wmGetIcon, iconSmall, iconBig = 0x007f, 0, 1
+		if r, _, _ := sendMessage.Call(b.hwnd, wmGetIcon, iconBig, 0); r != 0 {
+			t.Errorf("an icon %#x before SetIcon", r)
+		}
+		if err := w.SetIcon(image.NewNRGBA(image.Rect(0, 0, 40, 40))); err != nil {
+			t.Error(err)
+			return
+		}
+		for i, c := range []struct{ which, metric uintptr }{{iconBig, smCxIcon}, {iconSmall, smCxSmIcon}} {
+			icon, _, _ := sendMessage.Call(b.hwnd, wmGetIcon, c.which, 0)
+			if icon == 0 || icon != b.icons[i] {
+				t.Errorf("WM_GETICON %d: %#x, want %#x", c.which, icon, b.icons[i])
+				continue
+			}
+			var ii struct {
+				icon        int32
+				x, y        uint32
+				mask, color uintptr
+			}
+			if r, _, err := getIconInfo.Call(icon, uintptr(unsafe.Pointer(&ii))); r == 0 {
+				t.Error(err)
+				continue
+			}
+			var bm struct {
+				typ, width, height, widthBytes int32
+				planes, bitsPixel              uint16
+				bits                           uintptr
+			}
+			getObject.Call(ii.color, unsafe.Sizeof(bm), uintptr(unsafe.Pointer(&bm)))
+			deleteObject.Call(ii.mask)
+			deleteObject.Call(ii.color)
+			want, _, _ := getSystemMetrics.Call(c.metric)
+			if bm.width != int32(want) || bm.height != int32(want) {
+				t.Errorf("WM_GETICON %d: %dx%d, want %d px", c.which, bm.width, bm.height, want)
+			}
+		}
+		if err := w.SetIcon(nil); err != nil {
+			t.Error(err)
+		}
+		for _, which := range []uintptr{iconBig, iconSmall} {
+			if r, _, _ := sendMessage.Call(b.hwnd, wmGetIcon, which, 0); r != 0 {
+				t.Errorf("WM_GETICON %d: %#x after SetIcon(nil)", which, r)
+			}
+		}
+		if b.icons != [2]uintptr{} {
+			t.Errorf("icons %v kept after SetIcon(nil)", b.icons)
+		}
+		w.Close()
+		if err := w.SetIcon(image.NewNRGBA(image.Rect(0, 0, 40, 40))); err != nil {
+			t.Error(err)
+		}
+		if b.icons != [2]uintptr{} {
+			t.Errorf("icons %v made for a closed window", b.icons)
+		}
+	})
+}

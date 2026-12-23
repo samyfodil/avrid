@@ -673,3 +673,86 @@ func TestLatin1(t *testing.T) {
 		t.Errorf("%q", got)
 	}
 }
+
+// halfRed is a size×size image, its left half opaque red and its right
+// half transparent.
+func halfRed(size int) *image.NRGBA {
+	img := image.NewNRGBA(image.Rect(0, 0, size, size))
+	for y := range size {
+		for x := range size / 2 {
+			copy(img.Pix[img.PixOffset(x, y):], []byte{255, 0, 0, 255})
+		}
+	}
+	return img
+}
+
+// TestNetWMIcon checks _NET_WM_ICON's sizes, which stop at the first that
+// does not fit, and its pixels.
+func TestNetWMIcon(t *testing.T) {
+	b := netWMIcon(halfRed(40), 4*(2+16*16+2+32*32+2+48*48))
+	var sizes []int
+	for len(b) >= 8 {
+		w, h := int(le.Uint32(b)), int(le.Uint32(b[4:]))
+		if w != h || len(b) < 8+4*w*h {
+			t.Fatalf("a %dx%d icon in %d bytes", w, h, len(b)-8)
+		}
+		p := b[8:]
+		if left, right := le.Uint32(p[4*(w/2*w+1):]), le.Uint32(p[4*(w/2*w+w-2):]); left != 0xffff0000 || right != 0 {
+			t.Errorf("%d px: pixels %#x and %#x", w, left, right)
+		}
+		sizes, b = append(sizes, w), b[8+4*w*h:]
+	}
+	if !slices.Equal(sizes, []int{16, 32, 48}) || len(b) != 0 {
+		t.Errorf("sizes %v, %d bytes left", sizes, len(b))
+	}
+}
+
+// TestX11Icon gives a window an icon and reads its _NET_WM_ICON back.
+func TestX11Icon(t *testing.T) {
+	if os.Getenv("AVRID_X11_TEST") == "" {
+		t.Skip("set AVRID_X11_TEST to open a window")
+	}
+	t.Setenv("AVRID_WINDOW", "x11")
+	win, err := Open("avrid icon test", 64, 48)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer win.Close()
+	if err := win.SetIcon(halfRed(40)); err != nil {
+		t.Fatal(err)
+	}
+	w := win.b.(*x11Window)
+	prop, err := w.atom("_NET_WM_ICON")
+	if err != nil {
+		t.Fatal(err)
+	}
+	rep, err := w.call(request(20, 0, u32s(w.win, prop, 6, 0, 1<<20)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rep[1] != 32 {
+		t.Fatalf("_NET_WM_ICON has format %d", rep[1])
+	}
+	b := rep[32 : 32+4*le.Uint32(rep[16:])]
+	var sizes []int
+	for len(b) >= 8 {
+		s := int(le.Uint32(b))
+		if px := le.Uint32(b[8+4*(s/2*s):]); px != 0xffff0000 {
+			t.Errorf("%d px: pixel %#x", s, px)
+		}
+		sizes, b = append(sizes, s), b[8+4*s*s:]
+	}
+	if !slices.Equal(sizes, iconSizes[:]) {
+		t.Errorf("sizes %v", sizes)
+	}
+	if err := win.SetIcon(nil); err != nil {
+		t.Fatal(err)
+	}
+	rep, err = w.call(request(20, 0, u32s(w.win, prop, 6, 0, 1<<20)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if typ := le.Uint32(rep[8:]); typ != 0 {
+		t.Errorf("_NET_WM_ICON still has type %d after SetIcon(nil)", typ)
+	}
+}

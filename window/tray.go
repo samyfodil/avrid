@@ -114,13 +114,13 @@ func (t *Tray) chosen(n int) {
 	}
 }
 
-// iconImage is img as non-premultiplied RGBA from (0, 0), a 1×1
-// transparent one if nil.
+// iconImage is img as non-premultiplied RGBA from (0, 0), its rows next
+// to each other, a 1×1 transparent one if nil.
 func iconImage(img image.Image) *image.NRGBA {
 	if img == nil {
 		return image.NewNRGBA(image.Rect(0, 0, 1, 1))
 	}
-	if n, ok := img.(*image.NRGBA); ok && n.Rect.Min == (image.Point{}) {
+	if n, ok := img.(*image.NRGBA); ok && n.Rect.Min == (image.Point{}) && n.Stride == 4*n.Rect.Dx() {
 		return n
 	}
 	b := img.Bounds()

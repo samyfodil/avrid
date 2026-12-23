@@ -581,3 +581,59 @@ func TestCocoaClipboard(t *testing.T) {
 
 // childWindow does nothing: the pasteboard needs no window.
 func childWindow(t *testing.T) func() { return func() {} }
+
+// TestCocoaIcon gives a window an icon and checks that it is the app's.
+func TestCocoaIcon(t *testing.T) {
+	if os.Getenv("AVRID_COCOA_TEST") == "" {
+		t.Skip("set AVRID_COCOA_TEST to open a window")
+	}
+	onMain(func() {
+		w, err := Open("avrid icon test", 64, 48)
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		defer w.Close()
+		img := image.NewNRGBA(image.Rect(0, 0, 40, 40))
+		for y := range 40 {
+			for x := range 20 {
+				copy(img.Pix[img.PixOffset(x, y):], []byte{255, 0, 0, 255})
+			}
+		}
+		if err := w.SetIcon(img); err != nil {
+			t.Error(err)
+			return
+		}
+		pool := send(class("NSAutoreleasePool"), "new")
+		defer send(pool, "drain")
+		icon := send(cocoa.app, "applicationIconImage")
+		if size := sendSize(icon, "size"); size != (point{40, 40}) {
+			t.Errorf("the app's icon is %v", size)
+		}
+		rep := send(send(send(class("NSBitmapImageRep"), "alloc"), "initWithData:", send(icon, "TIFFRepresentation")), "autorelease")
+		if n := send(rep, "pixelsWide"); n != 40 {
+			t.Errorf("the app's icon is %d px wide", n)
+		}
+		left, right := send(rep, "colorAtX:y:", 5, 20), send(rep, "colorAtX:y:", 35, 20)
+		if r, a := sendFloat(left, "redComponent"), sendFloat(left, "alphaComponent"); r < 0.99 || a < 0.99 {
+			t.Errorf("left: red %v, alpha %v", r, a)
+		}
+		if a := sendFloat(right, "alphaComponent"); a != 0 {
+			t.Errorf("right: alpha %v", a)
+		}
+		if err := w.SetIcon(image.NewNRGBA(image.Rect(0, 0, 2048, 1024))); err != nil {
+			t.Error(err)
+			return
+		}
+		if size := sendSize(send(cocoa.app, "applicationIconImage"), "size"); size != (point{dockIcon, dockIcon / 2}) {
+			t.Errorf("a 2048x1024 icon is %v", size)
+		}
+		if err := w.SetIcon(nil); err != nil {
+			t.Error(err)
+			return
+		}
+		if size := sendSize(send(cocoa.app, "applicationIconImage"), "size"); size == (point{dockIcon, dockIcon / 2}) {
+			t.Error("the icon stayed after SetIcon(nil)")
+		}
+	})
+}

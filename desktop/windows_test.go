@@ -1,7 +1,10 @@
 package desktop
 
 import (
+	"bytes"
 	"context"
+	"image"
+	"image/png"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -185,5 +188,63 @@ func TestWindows(t *testing.T) {
 	}
 	if w := a.NewWindow(WindowOptions{}); !w.closed {
 		t.Error("a window asked for once the app ended is open")
+	}
+}
+
+// iconWindow is a fakeWindow that hands on the icons it is given.
+type iconWindow struct {
+	*fakeWindow
+	icons chan image.Image
+}
+
+func (w *iconWindow) SetIcon(img image.Image) error {
+	w.icons <- img
+	return nil
+}
+
+// TestWindowIcons checks that the app's windows, the first and those
+// NewWindow opens, are given its icon, and that one it cannot decode is
+// reported.
+func TestWindowIcons(t *testing.T) {
+	var buf bytes.Buffer
+	png.Encode(&buf, image.NewNRGBA(image.Rect(0, 0, 4, 3)))
+	a, err := New(Options{Title: "Main", Icon: buf.Bytes(), Assets: fstest.MapFS{"index.html": {Data: []byte("<!doctype html>")}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	main := &iconWindow{fakeWindow: newFakeWindow(), icons: make(chan image.Image, 1)}
+	second := &iconWindow{fakeWindow: &fakeWindow{evs: make(chan window.Event, 16), wakes: main.wakes}, icons: make(chan image.Image, 1)}
+	a.openNative = func(window.Options) (browser.Window, error) { return second, nil }
+	a.NewWindow(WindowOptions{Title: "Second"})
+	done := make(chan error, 1)
+	go func() { done <- a.run(main, false) }()
+	defer func() {
+		a.Quit()
+		<-done
+	}()
+	for _, w := range []*iconWindow{main, second} {
+		select {
+		case img := <-w.icons:
+			if img.Bounds().Dx() != 4 || img.Bounds().Dy() != 3 {
+				t.Errorf("an icon of %v", img.Bounds())
+			}
+		case <-time.After(10 * time.Second):
+			t.Fatal("a window was given no icon")
+		}
+	}
+
+	errs := make(chan error, 1)
+	opt := Options{Icon: []byte("not an image"), Assets: fstest.MapFS{}}
+	opt.Browser.Error = func(err error) { errs <- err }
+	if _, err := New(opt); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case err := <-errs:
+		if !strings.Contains(err.Error(), "desktop: icon:") {
+			t.Errorf("reported %v", err)
+		}
+	default:
+		t.Error("a bad icon was not reported")
 	}
 }

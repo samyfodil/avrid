@@ -157,6 +157,7 @@ func (a *App) openWindow(w *Window) error {
 	if err != nil {
 		return err
 	}
+	a.showIcon(win)
 	w.ctx = context.WithValue(a.ctx, windowKey{}, w)
 	f := &frame{Window: win, w: w}
 	f.start()

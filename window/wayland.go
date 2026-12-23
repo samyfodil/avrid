@@ -49,9 +49,9 @@ type wlWindow struct {
 	rate       int
 	delay      int
 
-	registry, compositor, shm, wmBase, seat, decorations, shapes uint32
-	seatVersion                                                  uint32
-	surface, xdgSurface, toplevel                                uint32
+	registry, compositor, shm, wmBase, seat, decorations, shapes, icons uint32
+	seatVersion                                                         uint32
+	surface, xdgSurface, toplevel                                       uint32
 	// deco is the toplevel's decoration, to destroy before it.
 	deco                           uint32
 	pointer, keyboard, shapeDevice uint32
@@ -162,7 +162,7 @@ func openWayland(opt Options) (*wlWindow, error) {
 		id, version = w.newID(), min(gl.version, upTo)
 		return id, version, w.send(w.registry, 0, -1, gl.name, iface, version, id)
 	}
-	var errs [7]error
+	var errs [8]error
 	w.compositor, _, errs[0] = bind("wl_compositor", 4, true)
 	w.shm, _, errs[1] = bind("wl_shm", 1, true)
 	w.wmBase, _, errs[2] = bind("xdg_wm_base", 6, true)
@@ -170,6 +170,7 @@ func openWayland(opt Options) (*wlWindow, error) {
 	w.decorations, _, errs[4] = bind("zxdg_decoration_manager_v1", 1, false)
 	w.shapes, _, errs[5] = bind("wp_cursor_shape_manager_v1", 1, false)
 	w.dataManager, w.dnd.version, errs[6] = bind("wl_data_device_manager", 3, false)
+	w.icons, _, errs[7] = bind("xdg_toplevel_icon_manager_v1", 1, false)
 	if errs[6] == nil && w.dataManager != 0 && w.seat != 0 {
 		w.dnd.device = w.newID()
 		errs[6] = w.send(w.dataManager, 1, -1, w.dnd.device, w.seat)
@@ -697,22 +698,12 @@ func (w *wlWindow) show(img *image.RGBA, at image.Point) error {
 
 // newBuffer makes a width×height XRGB buffer in shared memory.
 func (w *wlWindow) newBuffer(width, height int) (*wlBuffer, error) {
-	size := 4 * width * height
-	fd, err := unix.MemfdCreate("avrid", unix.MFD_CLOEXEC)
+	pool, data, err := w.newPool(4 * width * height)
 	if err != nil {
 		return nil, err
 	}
-	defer unix.Close(fd)
-	if err := unix.Ftruncate(fd, int64(size)); err != nil {
-		return nil, err
-	}
-	data, err := unix.Mmap(fd, 0, size, unix.PROT_READ|unix.PROT_WRITE, unix.MAP_SHARED)
-	if err != nil {
-		return nil, err
-	}
-	pool, id := w.newID(), w.newID()
+	id := w.newID()
 	err = errors.Join(
-		w.send(w.shm, 0, fd, pool, size),
 		w.send(pool, 0, -1, id, 0, width, height, 4*width, uint32(1)),
 		w.send(pool, 1, -1),
 	)
@@ -723,6 +714,84 @@ func (w *wlWindow) newBuffer(width, height int) (*wlBuffer, error) {
 	b := &wlBuffer{id: id, w: width, h: height, data: data}
 	w.buffers[id] = b
 	return b, nil
+}
+
+// newPool makes a wl_shm_pool of size bytes of shared memory, mapped at
+// data.
+func (w *wlWindow) newPool(size int) (pool uint32, data []byte, err error) {
+	fd, err := unix.MemfdCreate("avrid", unix.MFD_CLOEXEC)
+	if err != nil {
+		return 0, nil, err
+	}
+	defer unix.Close(fd)
+	if err := unix.Ftruncate(fd, int64(size)); err != nil {
+		return 0, nil, err
+	}
+	if data, err = unix.Mmap(fd, 0, size, unix.PROT_READ|unix.PROT_WRITE, unix.MAP_SHARED); err != nil {
+		return 0, nil, err
+	}
+	pool = w.newID()
+	if err := w.send(w.shm, 0, fd, pool, size); err != nil {
+		unix.Munmap(data)
+		return 0, nil, err
+	}
+	return pool, data, nil
+}
+
+// setIcon gives the toplevel an icon of img at each of iconSizes, through
+// xdg-toplevel-icon-v1, which keeps it once the icon and its buffers are
+// gone, or its default one for nil. The icon is the surface's state, so
+// the surface is committed for it to take effect.
+func (w *wlWindow) setIcon(img *image.NRGBA) error {
+	if w.icons == 0 {
+		return nil
+	}
+	if img == nil {
+		w.mu.Lock()
+		defer w.mu.Unlock()
+		return errors.Join(w.send(w.icons, 2, -1, w.toplevel, uint32(0)), w.send(w.surface, 6, -1))
+	}
+	size := 0
+	for _, s := range iconSizes {
+		size += 4 * s * s
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	pool, data, err := w.newPool(size)
+	if err != nil {
+		return err
+	}
+	defer unix.Munmap(data)
+	icon := w.newID()
+	errs := []error{w.send(w.icons, 1, -1, icon)}
+	var bufs [len(iconSizes)]uint32
+	off := 0
+	for i, s := range iconSizes {
+		argbPremultiplied(data[off:], scaleIcon(img, s, s).Pix)
+		bufs[i] = w.newID()
+		errs = append(errs,
+			w.send(pool, 0, -1, bufs[i], off, s, s, 4*s, uint32(0)), // ARGB8888
+			w.send(icon, 2, -1, bufs[i], 1))
+		off += 4 * s * s
+	}
+	errs = append(errs, w.send(pool, 1, -1), w.send(w.icons, 2, -1, w.toplevel, icon), w.send(icon, 0, -1))
+	for _, b := range bufs {
+		errs = append(errs, w.send(b, 0, -1))
+	}
+	errs = append(errs, w.send(w.surface, 6, -1))
+	return errors.Join(errs...)
+}
+
+// argbPremultiplied puts src's non-premultiplied RGBA pixels in dst as
+// wl_shm's ARGB8888, premultiplied and little-endian.
+func argbPremultiplied(dst, src []byte) {
+	for i := 0; i < len(src); i += 4 {
+		a := uint32(src[i+3])
+		dst[i] = uint8((uint32(src[i+2])*a + 127) / 255)
+		dst[i+1] = uint8((uint32(src[i+1])*a + 127) / 255)
+		dst[i+2] = uint8((uint32(src[i])*a + 127) / 255)
+		dst[i+3] = uint8(a)
+	}
 }
 
 func (w *wlWindow) dropBuffer(b *wlBuffer) {

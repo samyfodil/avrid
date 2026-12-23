@@ -39,6 +39,7 @@ var (
 	msgWait           = user32.NewProc("MsgWaitForMultipleObjects")
 	adjustWindowRect  = user32.NewProc("AdjustWindowRectEx")
 	setWindowText     = user32.NewProc("SetWindowTextW")
+	sendMessage       = user32.NewProc("SendMessageW")
 	loadCursor        = user32.NewProc("LoadCursorW")
 	setCursor         = user32.NewProc("SetCursor")
 	getDC             = user32.NewProc("GetDC")
@@ -154,6 +155,8 @@ type win32Window struct {
 	hmenu uintptr
 	// frameless is the window's client area covering its frame too.
 	frameless bool
+	// icons are the window's big and small icons, if SetIcon gave it them.
+	icons [2]uintptr
 }
 
 var (
@@ -524,6 +527,44 @@ func (w *win32Window) setTitle(title string) error {
 	return nil
 }
 
+// setIcon gives the window img as its big icon, the taskbar's and the
+// window switcher's, and its small one, its title bar's.
+func (w *win32Window) setIcon(img *image.NRGBA) error {
+	const wmSetIcon, iconSmall, iconBig = 0x0080, 0, 1
+	if w.hwnd == 0 {
+		return nil
+	}
+	if img == nil {
+		sendMessage.Call(w.hwnd, wmSetIcon, iconBig, 0)
+		sendMessage.Call(w.hwnd, wmSetIcon, iconSmall, 0)
+		w.dropIcons()
+		return nil
+	}
+	big, err := win32Icon(img, smCxIcon)
+	if err != nil {
+		return err
+	}
+	small, err := win32Icon(img, smCxSmIcon)
+	if err != nil {
+		destroyIcon.Call(big)
+		return err
+	}
+	sendMessage.Call(w.hwnd, wmSetIcon, iconBig, big)
+	sendMessage.Call(w.hwnd, wmSetIcon, iconSmall, small)
+	w.dropIcons()
+	w.icons = [2]uintptr{big, small}
+	return nil
+}
+
+func (w *win32Window) dropIcons() {
+	for _, icon := range w.icons {
+		if icon != 0 {
+			destroyIcon.Call(icon)
+		}
+	}
+	w.icons = [2]uintptr{}
+}
+
 // win32Cursors are the system cursors shown for CSS cursor keywords.
 var win32Cursors = map[string]uintptr{
 	"default": 32512, "text": 32513, "vertical-text": 32513, "wait": 32514, "crosshair": 32515, "cell": 32515,
@@ -753,6 +794,7 @@ func (w *win32Window) close() error {
 		w.revokeDrops()
 		delete(win32Windows, w.hwnd)
 		destroyWindow.Call(w.hwnd)
+		w.dropIcons()
 		w.wakeTo.Store(0)
 		w.hwnd = 0
 	}
