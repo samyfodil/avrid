@@ -407,6 +407,9 @@ the data object read back.
 A file input with `webkitdirectory` takes a folder picked, or given by `SetInputFiles`, as
 Chrome 143 lists it; a folder dropped on one is not listed, and a folder picked that holds no
 files cancels, where Chrome would clear an input that had files.
+The system's clipboard carries an image as PNG only: on macOS one another program put there as
+TIFF alone is not read, and on Windows only a 24- or 32-bit `CF_DIB` is read where there is no
+`PNG`. A context's `SetClipboard` cannot put files there for its pages to paste.
 The File System Access pickers' handles name what was picked for the page that picked it: one
 posted to a worker or another page, or kept in IndexedDB, names nothing there, and a write
 Chrome would ask the user to allow is allowed to a page the user lately acted on, without a

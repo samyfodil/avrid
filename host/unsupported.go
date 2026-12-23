@@ -20,6 +20,6 @@ func openURL(string) error                                    { return ErrUnsupp
 
 func newTray(*Tray, TrayOptions, *image.NRGBA) (trayBackend, error) { return nil, ErrUnsupported }
 
-func sysClipboard() (Clip, error)  { return Clip{}, ErrUnsupported }
-func setSysClipboard(c Clip) error { return ErrUnsupported }
-func keepClipboard()               {}
+func sysClipboard() (clipData, error)  { return clipData{}, ErrUnsupported }
+func setSysClipboard(c clipData) error { return ErrUnsupported }
+func keepClipboard()                   {}

@@ -11026,7 +11026,7 @@ function copied(field) {
 // the focused text field, or in place of the selection in host, only its
 // text if plain.
 function pasteOp(target, field, host, plain, fire) {
-	const items = pasteItems(h.clipRead(), plain);
+	const items = pasteItems(h.clipRead(!plain), plain);
 	const dt = clipTransfer('ro', items);
 	const go = fire(target, new g.ClipboardEvent('paste', { bubbles: true, cancelable: true, composed: true, clipboardData: dt }));
 	storeOf(dt).mode = 'off';
@@ -11052,7 +11052,8 @@ const clipTypes = ['text/plain', 'text/html', 'image/png', 'image/svg+xml'];
 
 // pasteItems are the items of a paste's DataTransfer of what the
 // clipboard holds, held: its text, its markup, then the types scripts set
-// on a copy, then its image as a file; only its text if plain.
+// on a copy, then its image as a file, then the files copied, which a
+// paste does not put in place; only its text if plain.
 function pasteItems(held, plain) {
 	const items = [], of = t => held.find(x => x[0] === t);
 	for (const t of plain ? ['text/plain'] : ['text/plain', 'text/html']) {
@@ -11060,9 +11061,10 @@ function pasteItems(held, plain) {
 		if (x) items.push({ kind: 'string', type: t, data: x[1] });
 	}
 	if (plain) return items;
-	for (const [t, v] of held) if (!clipTypes.includes(t) && !t.startsWith('web ') && !t.startsWith('image/')) items.push({ kind: 'string', type: t, data: v });
+	for (const [t, v] of held) if (!clipTypes.includes(t) && !t.startsWith('web ') && !t.startsWith('image/') && t !== 'Files') items.push({ kind: 'string', type: t, data: v });
 	const png = of('image/png');
 	if (png) items.push({ kind: 'file', type: 'image/png', data: new g.File([png[1]], 'image.png', { type: 'image/png' }), bytes: png[1] });
+	for (const f of of('Files')?.[1] ?? []) items.push({ kind: 'file', type: f[1], data: fileOf(f), copied: true });
 	return items;
 }
 
@@ -11070,7 +11072,7 @@ function pasteItems(held, plain) {
 // items: its markup, else its image, else its text, only its text if
 // plain, or where host takes only text, that as it is.
 function pasteInto(host, items, plain) {
-	const of = t => items.find(i => i.type === t);
+	const of = t => items.find(i => i.type === t && !i.copied);
 	const text = of('text/plain')?.data.replace(/\r\n?/g, '\n');
 	if (plainEdit) return !!text && insertText(host, text);
 	const html = !plain && of('text/html'), png = !plain && of('image/png');
