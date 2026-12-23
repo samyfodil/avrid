@@ -24,10 +24,11 @@ of its own.
 - **Scripts.** The DOM, events and input, custom elements and shadow DOM, ES modules with import
   maps and JSON modules, dedicated workers and messaging, `fetch`, XHR and streams, WebSockets
   (with `WebSocketStream`, which keeps reading while its readable is full, where Chrome waits)
-  and EventSource, URLPattern, CSS Typed OM, IndexedDB, the Cache API, the origin private file system, Web Locks, the
-  Cookie Store API, canvas 2D, WebGL, WebGPU, WebAssembly, Web Animations, the navigation API,
-  Trusted Types, Web Crypto and the performance timeline (navigation, resource, paint, largest
-  contentful paint, element, layout shift, event and long animation frame entries).
+  and EventSource, URLPattern, CSS Typed OM, IndexedDB, the Cache API, the origin private file
+  system and the File System Access pickers, Web Locks, the Cookie Store API, canvas 2D, WebGL,
+  WebGPU, WebAssembly, Web Animations, the navigation API, Trusted Types, Web Crypto and the
+  performance timeline (navigation, resource, paint, largest contentful paint, element, layout
+  shift, event and long animation frame entries).
 - **Automation.** Contexts and pages that programs drive from Go: navigation with Playwright's
   waits, a navigation hook, `Evaluate`, an accessibility snapshot with refs, Playwright's locators
   (CSS piercing open shadow roots, text, role, label and the other `getBy` kinds, filters, strict
@@ -406,6 +407,11 @@ the data object read back.
 A file input with `webkitdirectory` takes a folder picked, or given by `SetInputFiles`, as
 Chrome 143 lists it; a folder dropped on one is not listed, and a folder picked that holds no
 files cancels, where Chrome would clear an input that had files.
+The File System Access pickers' handles name what was picked for the page that picked it: one
+posted to a worker or another page, or kept in IndexedDB, names nothing there, and a write
+Chrome would ask the user to allow is allowed to a page the user lately acted on, without a
+prompt. A program watching for file choosers fails the pickers, as DevTools' interception does;
+it cannot answer them.
 
 ### Memory and speed
 

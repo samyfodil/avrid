@@ -3,6 +3,7 @@ package js
 import (
 	"encoding/json"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -257,6 +258,9 @@ func (r *Runtime) opfsHost(set func(string, func(c wjs.FunctionCall) (wjs.Value,
 	// file, or the directory if dir, name in the directory at path, and is
 	// "" or why not: "notfound" or "mismatch".
 	locked("opfsGet", func(c wjs.FunctionCall, o *opfsOrigin) (wjs.Value, error) {
+		if g, path, ok := r.native(str(c, 0)); ok {
+			return r.val(r.nativeGet(g, path, str(c, 1), c.Argument(2).ToBoolean(), c.Argument(3).ToBoolean())), nil
+		}
 		d, name, dir := o.find(str(c, 0)), str(c, 1), c.Argument(2).ToBoolean()
 		if d == nil || !d.dir() {
 			return r.val("notfound"), nil
@@ -277,6 +281,12 @@ func (r *Runtime) opfsHost(set func(string, func(c wjs.FunctionCall) (wjs.Value,
 	// the descending order of their names' bytes, Chrome's, as JSON, or
 	// undefined if it is gone.
 	locked("opfsList", func(c wjs.FunctionCall, o *opfsOrigin) (wjs.Value, error) {
+		if g, path, ok := r.native(str(c, 0)); ok {
+			if l, ok := nativeList(path); g != nil && ok {
+				return r.val(l), nil
+			}
+			return undef, nil
+		}
 		d := o.find(str(c, 0))
 		if d == nil || !d.dir() {
 			return undef, nil
@@ -302,6 +312,9 @@ func (r *Runtime) opfsHost(set func(string, func(c wjs.FunctionCall) (wjs.Value,
 	// for a directory with entries unless recursive, or "locked".
 	locked("opfsRemove", func(c wjs.FunctionCall, o *opfsOrigin) (wjs.Value, error) {
 		path, recursive := str(c, 0), c.Argument(1).ToBoolean()
+		if g, real, ok := r.native(path); ok {
+			return r.val(r.nativeRemove(g, real, recursive)), nil
+		}
 		e := o.find(path)
 		switch {
 		case e == nil:
@@ -322,6 +335,20 @@ func (r *Runtime) opfsHost(set func(string, func(c wjs.FunctionCall) (wjs.Value,
 	// directory at dir, in place of a file there, and is "" or why not:
 	// "notfound", "invalid" for a directory of that name, or "locked".
 	locked("opfsMove", func(c wjs.FunctionCall, o *opfsOrigin) (wjs.Value, error) {
+		if g, real, ok := r.native(str(c, 0)); ok {
+			to, dir, native := r.native(str(c, 1))
+			if str(c, 1) == "" {
+				// A file picked, renamed where it is.
+				to, dir, native = g, filepath.Dir(real), true
+			}
+			if !native {
+				return r.val("notfound"), nil
+			}
+			if strings.ContainsAny(str(c, 2), "/\\\x00") {
+				return r.val("notfound"), nil
+			}
+			return r.val(r.nativeMove(g, real, to, dir, str(c, 2))), nil
+		}
 		path, to, name := str(c, 0), o.find(str(c, 1)), str(c, 2)
 		e := o.find(path)
 		switch {
@@ -346,6 +373,9 @@ func (r *Runtime) opfsHost(set func(string, func(c wjs.FunctionCall) (wjs.Value,
 	// opfsFile is the bytes of the file at path and when it last changed,
 	// or why not: "notfound" or "mismatch".
 	locked("opfsFile", func(c wjs.FunctionCall, o *opfsOrigin) (wjs.Value, error) {
+		if g, path, ok := r.native(str(c, 0)); ok {
+			return r.nativeFile(g, path)
+		}
 		e := o.find(str(c, 0))
 		switch {
 		case e == nil:
@@ -363,6 +393,13 @@ func (r *Runtime) opfsHost(set func(string, func(c wjs.FunctionCall) (wjs.Value,
 	// stream of a kind, its swap a copy of the file if keep, or an access
 	// handle, and is its id or why not: "notfound", "mismatch" or "locked".
 	locked("opfsOpen", func(c wjs.FunctionCall, o *opfsOrigin) (wjs.Value, error) {
+		if g, path, ok := r.native(str(c, 0)); ok {
+			id, why := r.nativeOpen(g, path, str(c, 1), c.Argument(2).ToBoolean())
+			if why != "" {
+				return r.val(why), nil
+			}
+			return r.val(id), nil
+		}
 		e, kind := o.find(str(c, 0)), str(c, 1)
 		switch {
 		case e == nil:
@@ -387,10 +424,36 @@ func (r *Runtime) opfsHost(set func(string, func(c wjs.FunctionCall) (wjs.Value,
 		return r.val(f.next), nil
 	})
 	open := func(c wjs.FunctionCall) *opfsOpen { return r.privateFS().open[int(num(c, 0))] }
+	// A writable stream of a file picked has a negative id.
+	nativeOf := func(c wjs.FunctionCall) *nativeOpen {
+		if id := int(num(c, 0)); id < 0 {
+			if n := r.nativeFS().open[id]; n != nil {
+				return n
+			}
+			return &nativeOpen{}
+		}
+		return nil
+	}
 	// opfsWrite(id, bytes, at) writes bytes at at, or for a writable
 	// stream at its position for at -1, and is how many it wrote or
 	// "quota" if the file would outgrow the quota.
 	locked("opfsWrite", func(c wjs.FunctionCall, o *opfsOrigin) (wjs.Value, error) {
+		if n := nativeOf(c); n != nil {
+			b, _ := r.vm.Bytes(c.Argument(1))
+			at := num(c, 2)
+			if at < 0 {
+				at = n.pos
+			}
+			if at+int64(len(b)) > quotaBytes() {
+				return r.val("quota"), nil
+			}
+			if end := int(at) + len(b); end > len(n.swap) {
+				n.swap = append(n.swap, make([]byte, end-len(n.swap))...)
+			}
+			copy(n.swap[at:], b)
+			n.pos = at + int64(len(b))
+			return r.val(len(b)), nil
+		}
 		op := open(c)
 		if op == nil {
 			return undef, nil
@@ -432,6 +495,10 @@ func (r *Runtime) opfsHost(set func(string, func(c wjs.FunctionCall) (wjs.Value,
 	})
 	// opfsSeek(id, at) moves a writable stream's position to at.
 	locked("opfsSeek", func(c wjs.FunctionCall, o *opfsOrigin) (wjs.Value, error) {
+		if n := nativeOf(c); n != nil {
+			n.pos = num(c, 1)
+			return undef, nil
+		}
 		if op := open(c); op != nil {
 			op.pos = num(c, 1)
 		}
@@ -441,6 +508,19 @@ func (r *Runtime) opfsHost(set func(string, func(c wjs.FunctionCall) (wjs.Value,
 	// handle has to size, or fills it out with zeros, and is "quota" if
 	// it would outgrow the quota.
 	locked("opfsTruncate", func(c wjs.FunctionCall, o *opfsOrigin) (wjs.Value, error) {
+		if n := nativeOf(c); n != nil {
+			size := num(c, 1)
+			if size > quotaBytes() {
+				return r.val("quota"), nil
+			}
+			if int(size) <= len(n.swap) {
+				n.swap = n.swap[:size]
+			} else {
+				n.swap = append(n.swap, make([]byte, int(size)-len(n.swap))...)
+			}
+			n.pos = min(n.pos, size)
+			return undef, nil
+		}
 		op := open(c)
 		if op == nil {
 			return undef, nil
@@ -472,6 +552,12 @@ func (r *Runtime) opfsHost(set func(string, func(c wjs.FunctionCall) (wjs.Value,
 	// opfsClose(id, commit) closes what id has open, a writable stream's
 	// swap taking the file's place if commit.
 	locked("opfsClose", func(c wjs.FunctionCall, o *opfsOrigin) (wjs.Value, error) {
+		if id := int(num(c, 0)); id < 0 {
+			if why := r.nativeClose(id, c.Argument(1).ToBoolean()); why != "" {
+				return r.val(why), nil
+			}
+			return undef, nil
+		}
 		f := r.privateFS()
 		id := int(num(c, 0))
 		op := f.open[id]

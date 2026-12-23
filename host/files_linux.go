@@ -29,7 +29,7 @@ func dialogArgs(d FileDialog, start string) (z, k []string) {
 		return z, k
 	}
 	fs := dialogFilters(d)
-	if len(fs) == 1 {
+	if allFiles(fs) {
 		return z, k
 	}
 	var kf []string
@@ -113,7 +113,7 @@ func saveFile(d FileDialog, parent string) (string, error) {
 	case !filepath.IsAbs(start):
 		start = filepath.Join(home(), start)
 	}
-	za, ka := dialogArgs(FileDialog{Filters: d.Filters}, start)
+	za, ka := dialogArgs(FileDialog{Filters: d.Filters, NoAllFiles: d.NoAllFiles}, start)
 	path, _, err := dialog(append([]string{"--file-selection", "--title=" + title, "--save", "--confirm-overwrite"}, za...),
 		append([]string{"--title", title, "--getsavefilename"}, ka...))
 	return path, err

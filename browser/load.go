@@ -547,7 +547,8 @@ func (b *Tab) start(to navigation, from string) {
 			if rt != nil && b.rt == rt {
 				b.setFullscreen(on)
 			}
-		}}
+		},
+		Pick: b.fsPick}
 	mocked := b.opt.socketsRouted != nil && b.opt.socketsRouted()
 	opt.Socket = func(ctx context.Context, req *js.SocketRequest) (js.Socket, error) {
 		if own := b.opt.Socket; own != nil {

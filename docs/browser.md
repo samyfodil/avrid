@@ -243,8 +243,15 @@ window AppKit's through `osascript`, the text passed as the script's arguments, 
 on Windows the shell's `IFileOpenDialog` and `IFileSaveDialog`, and `MessageBoxW`, on a thread of
 their own with COM set up. Windows has no dialog for a line of text, so `Prompt` returns
 `ErrUnsupported` there. A `browser.Options.Picker` shows a tab's file inputs' dialogs, a folder's
-for an input with `webkitdirectory`, whose files the input gets; without one, a tab whose window
-shows dialogs shows them in front of it.
+for an input with `webkitdirectory`, whose files the input gets, and those of the File System Access
+pickers, `showOpenFilePicker`, `showSaveFilePicker` and `showDirectoryPicker`, with Chrome 143's
+titles, types and start folders (the folder of a handle passed as `startIn`, the last one picked for
+the picker's `id`, a well-known folder, the origin's last); without one, a tab whose window shows
+dialogs shows them in front of it, and with neither the pickers cancel at once, as headless Chrome's
+do. The handles they give read and write the files on disk (`js/fsaccess.go`): reading granted,
+writing granted to a file saved or a folder picked to write in, and else to a page the user lately
+acted on, as if they allowed Chrome's prompt; a writable stream's writes take the file's place as
+it closes, through a `.crswap` file beside it, as Chrome's do.
 
 ## Identity
 

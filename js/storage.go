@@ -19,6 +19,8 @@ type Origins struct {
 	idb    map[string]*idbOrigin
 	caches map[string]*cacheOrigin
 	opfs   map[string]*opfsOrigin
+	// picked is the folder each origin's picker of an id last picked in.
+	picked map[string]string
 	locks  map[string]*lockOrigin
 	shared SharedWorkers
 	sw     map[string]*swOrigin

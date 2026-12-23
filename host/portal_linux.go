@@ -112,7 +112,7 @@ func portalOptions(save bool, d FileDialog, token string) []any {
 		opts = append(opts, opt("multiple", "b", d.Multiple), opt("directory", "b", d.Directory))
 	}
 	if !d.Directory {
-		if fs := dialogFilters(d); len(fs) > 1 {
+		if fs := dialogFilters(d); !allFiles(fs) {
 			var filters []any
 			for _, f := range fs {
 				var pats []any

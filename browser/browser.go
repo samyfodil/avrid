@@ -168,6 +168,9 @@ type Options struct {
 	// input in, on the page's goroutine, and reports whether it takes it
 	// in place of the picker.
 	chooser func(rt *js.Runtime, in page.Node, multiple bool) bool
+	// chooserOn, if set, reports whether a program watches for file
+	// choosers, which File System Access pickers then fail for.
+	chooserOn func() bool
 	// download, if set, is told of each file a page downloads: where it
 	// came from, the name Chrome suggests for it, its bytes as they come,
 	// and how to stop it, if it can be.
