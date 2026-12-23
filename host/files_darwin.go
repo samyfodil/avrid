@@ -25,9 +25,13 @@ func chooseArgs(d FileDialog, title string) (string, []string) {
 	return params, argv
 }
 
-// openFiles shows the system's open panel through osascript, offering
-// the types of all of d's filters, as AppleScript has one list of them.
-func openFiles(d FileDialog, _ uintptr) ([]string, error) {
+// openFiles shows the system's open panel as a sheet on window owner, or
+// with no window through osascript, offering the types of all of d's
+// filters, as AppleScript has one list of them.
+func openFiles(d FileDialog, owner uintptr) ([]string, error) {
+	if owner != 0 {
+		return sheetDialog(false, d, owner)
+	}
 	choose, argv := chooseArgs(d, "Open")
 	if d.Directory {
 		choose = "choose folder" + choose
@@ -74,7 +78,14 @@ func openFiles(d FileDialog, _ uintptr) ([]string, error) {
 	return paths, err
 }
 
-func saveFile(d FileDialog, _ uintptr) (string, error) {
+func saveFile(d FileDialog, owner uintptr) (string, error) {
+	if owner != 0 {
+		paths, err := sheetDialog(true, d, owner)
+		if len(paths) == 0 {
+			return "", err
+		}
+		return paths[0], err
+	}
 	choose, argv := chooseArgs(d, "Save")
 	path, _, err := osascript([]string{`POSIX path of (choose file name` + choose + ` default name (item 3 of argv))`}, append(argv, d.Name)...)
 	return path, err

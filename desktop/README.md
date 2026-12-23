@@ -456,8 +456,9 @@ program that runs a tab:
   Sizes and positions are in px, points on macOS, with no scaling for high-DPI screens yet. No
   maximize from Go yet.
 - **Dialogs** are the system's: zenity's or kdialog's on Linux, AppKit's through `osascript` on
-  macOS, the shell's on Windows, where the file dialogs are their windows'; elsewhere they are the
-  app's, and macOS offers all of a dialog's file types at once. The page's file inputs, `alert`, `confirm` and `prompt` use them
+  macOS, the shell's on Windows. The file dialogs are their windows': owned by them on Windows,
+  sheets on them on macOS, which allows all of a dialog's file types at once; on Linux they are
+  the app's. The page's file inputs, `alert`, `confirm` and `prompt` use them
   in an app's own window, where `Browser` does not answer them; the page waits for them, as for a
   browser's. Windows has no dialog for a line of text: `prompt` gives `null` there. The runtime's
   dialogs leave the page running, one goroutine of the app's showing them in turn.

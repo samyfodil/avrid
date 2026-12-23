@@ -8,7 +8,9 @@ import (
 	"math"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 	"unsafe"
@@ -718,4 +720,89 @@ func testCocoaDragOut(t *testing.T) {
 		}
 	}
 	t.Error("the session did not end")
+}
+
+// TestCocoaSheets shows the open and save panels as sheets on a window
+// and ends them: the panels have the dialog's settings, and give what a
+// panel accepted, or nothing where it was cancelled.
+func TestCocoaSheets(t *testing.T) {
+	if os.Getenv("AVRID_COCOA_TEST") == "" {
+		t.Skip("set AVRID_COCOA_TEST to open a window")
+	}
+	onMain(func() { testCocoaSheets(t) })
+}
+
+func testCocoaSheets(t *testing.T) {
+	w, err := openCocoa(Options{Title: "avrid sheet test", Width: 300, Height: 200})
+	if err != nil {
+		t.Error(err)
+		return
+	}
+	defer w.close()
+	dir := t.TempDir()
+	if d, err := filepath.EvalSymlinks(dir); err == nil {
+		dir = d
+	}
+	// sheet shows the dialog, and once its sheet is on the window checks
+	// it with look, then ends it with code.
+	sheet := func(save bool, d FileDialog, code uintptr, look func(panel uintptr)) []string {
+		res := make(chan []string, 1)
+		go func() {
+			var paths []string
+			var err error
+			if save {
+				var p string
+				p, err = saveFile(d, w.win)
+				if p != "" {
+					paths = []string{p}
+				}
+			} else {
+				paths, err = openFiles(d, w.win)
+			}
+			if err != nil {
+				t.Error(err)
+			}
+			res <- paths
+		}()
+		ended := false
+		for end := time.Now().Add(20 * time.Second); time.Now().Before(end); {
+			w.poll(20*time.Millisecond, nil)
+			if s := send(w.win, "attachedSheet"); s != 0 && !ended {
+				look(s)
+				send(w.win, "endSheet:returnCode:", s, code)
+				ended = true
+			}
+			select {
+			case paths := <-res:
+				return paths
+			default:
+			}
+		}
+		t.Error("the sheet did not end")
+		return nil
+	}
+	pathOf := func(u uintptr) string { return strings.TrimSuffix(goString(send(u, "path")), "/") }
+	paths := sheet(false, FileDialog{Title: "Pick some", Folder: dir, Multiple: true, Filters: []FileFilter{{Types: "image/*,.md"}}}, 0, func(p uintptr) {
+		got := fmt.Sprint(sendBool(p, "canChooseFiles"), sendBool(p, "canChooseDirectories"), sendBool(p, "allowsMultipleSelection"),
+			" ", goString(send(p, "message")), " ", pathOf(send(p, "directoryURL")), " ", send(send(p, "allowedContentTypes"), "count"))
+		if want := fmt.Sprint(true, false, true, " Pick some ", dir, " ", 2); got != want {
+			t.Errorf("open panel %s, want %s", got, want)
+		}
+	})
+	if paths != nil {
+		t.Errorf("a cancelled open panel gave %q", paths)
+	}
+	sheet(false, FileDialog{Directory: true}, 0, func(p uintptr) {
+		if !sendBool(p, "canChooseDirectories") || sendBool(p, "canChooseFiles") {
+			t.Error("a folder panel chooses files")
+		}
+	})
+	paths = sheet(true, FileDialog{Title: "Export", Folder: dir, Name: "out.md", Filters: []FileFilter{{Types: ".md"}}}, 1, func(p uintptr) {
+		if got := goString(send(p, "nameFieldStringValue")); got != "out.md" {
+			t.Errorf("save panel name %q", got)
+		}
+	})
+	if want := filepath.Join(dir, "out.md"); len(paths) != 1 || paths[0] != want {
+		t.Errorf("save panel gave %q, want %s", paths, want)
+	}
 }
