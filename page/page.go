@@ -478,9 +478,11 @@ type Page struct {
 	// they are painted under it (see layout.Resources.Flat).
 	flat map[dom.Ref]bool
 	// faders are the planes, in fadeArena, of the boxes the list draws
-	// apart for their opacity (see layout.List.Planes).
+	// apart for their opacity (see layout.List.Planes), rows of fadeW
+	// pixels.
 	fadeArena pagemem.Arena
 	faders    []fader
+	fadeW     int
 	// paintingAhead is set while PaintAhead paints, which is part of the
 	// frame shown last, for the layers kept from paint to paint; bandCost
 	// is about how long it takes to paint a band, and scrolledUp says the
@@ -1484,7 +1486,7 @@ func (p *Page) paintFaders(l *layout.List, w, h int, fresh bool) {
 		return
 	}
 	fs := make([]fader, len(qs))
-	realloc := p.full || len(fs) != len(p.faders)
+	realloc := p.full || w != p.fadeW || len(fs) != len(p.faders)
 	for i, q := range qs {
 		top := max(int(q.Rect[1]), 0) / paint.BandRows * paint.BandRows
 		end := min((int(q.Rect[3])+paint.BandRows-1)/paint.BandRows*paint.BandRows, h)
@@ -1493,6 +1495,7 @@ func (p *Page) paintFaders(l *layout.List, w, h int, fresh bool) {
 	}
 	if realloc {
 		p.fadeArena.Reset()
+		p.fadeW = w
 		for i := range fs {
 			f := &fs[i]
 			size := uint32(4 * w * f.rows)

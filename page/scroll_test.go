@@ -1306,6 +1306,49 @@ func TestFaderPlanes(t *testing.T) {
 	}
 }
 
+// TestFaderPlanesResize checks that a scrolled page whose viewport widens
+// or narrows, its boxes drawn apart for their opacity kept where they were,
+// draws them as a page opened that wide does.
+func TestFaderPlanesResize(t *testing.T) {
+	const w, h = 640, 240
+	src, err := os.ReadFile("../testdata/render/composite.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	page := string(src) + `<div style="height:600px"></div>`
+	p := openScrolled(t, page, w, h)
+	if p.list.Planes.Len() == 0 {
+		t.Fatal("no box drawn apart for its opacity")
+	}
+	viewport(p)
+	for _, nw := range []int{w + 10, w - 30, w} {
+		p.SetViewport(nw, h)
+		if err := p.Render(); err != nil {
+			t.Fatal(err)
+		}
+		img, want := viewport(p), viewport(openScrolled(t, page, nw, h))
+		if !bytes.Equal(img.Pix, want.Pix) {
+			t.Errorf("the page resized to %d draws otherwise than one opened that wide", nw)
+		}
+	}
+	// The scroll bar going and coming back as the page's height changes.
+	tall := strings.Replace(page, `<div style="height:600px">`, `<div id=tall style="height:600px">`, 1)
+	p = openScrolled(t, tall, w, h)
+	viewport(p)
+	for _, height := range []string{"0", "600px"} {
+		p.ElementByID("tall").SetAttr("style", "height:"+height)
+		if err := p.Render(); err != nil {
+			t.Fatal(err)
+		}
+		cw, _ := p.ClientSize()
+		img := viewport(p)
+		want := viewport(openScrolled(t, strings.Replace(tall, "height:600px", "height:"+height, 1), w, h))
+		if !bytes.Equal(img.Pix, want.Pix) {
+			t.Errorf("with the spacer %s high (client width %d) the page draws otherwise than one opened so", height, cw)
+		}
+	}
+}
+
 // TestScrollbarWidth checks the room scrollbar-width gives the scroll bars
 // of a box and of the viewport, whose the root's sets, not body's, and the
 // pixels of a thin bar, as Chrome draws them.
