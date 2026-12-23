@@ -292,8 +292,14 @@ func (w *Window) SetTitle(title string) error { return w.b.setTitle(title) }
 // window switcher; on X11 as _NET_WM_ICON, which window managers and
 // panels show; on Wayland through the xdg-toplevel-icon-v1 protocol,
 // where the compositor has it, and not at all where it has not. On macOS
-// it is the app's icon, in the Dock, which all its windows share.
-func (w *Window) SetIcon(img image.Image) error { return w.b.setIcon(iconImage(img)) }
+// it is the app's icon, in the Dock, which all its windows share. A nil
+// img gives the window back the icon the system gives it.
+func (w *Window) SetIcon(img image.Image) error {
+	if img == nil {
+		return w.b.setIcon(nil)
+	}
+	return w.b.setIcon(iconImage(img))
+}
 
 // SetCursor shows the mouse cursor CSS keyword c over the window, or the
 // arrow for one the window system has no shape for.

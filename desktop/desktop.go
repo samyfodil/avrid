@@ -249,7 +249,8 @@ func (a *App) Run() error {
 }
 
 // RunIn runs the app in win, a window the program made, or one no one
-// sees, as a test's, as Run runs it in a window of its own.
+// sees, as a test's, as Run runs it in a window of its own. With
+// Options.Icon, win is given that icon, in place of any it had.
 func (a *App) RunIn(win browser.Window) error { return a.run(win, false) }
 
 // run runs the app in win: one of its own if own, which has the system's

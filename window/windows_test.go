@@ -664,5 +664,23 @@ func TestWin32Icon(t *testing.T) {
 				t.Errorf("WM_GETICON %d: %dx%d, want %d px", c.which, bm.width, bm.height, want)
 			}
 		}
+		if err := w.SetIcon(nil); err != nil {
+			t.Error(err)
+		}
+		for _, which := range []uintptr{iconBig, iconSmall} {
+			if r, _, _ := sendMessage.Call(b.hwnd, wmGetIcon, which, 0); r != 0 {
+				t.Errorf("WM_GETICON %d: %#x after SetIcon(nil)", which, r)
+			}
+		}
+		if b.icons != [2]uintptr{} {
+			t.Errorf("icons %v kept after SetIcon(nil)", b.icons)
+		}
+		w.Close()
+		if err := w.SetIcon(image.NewNRGBA(image.Rect(0, 0, 40, 40))); err != nil {
+			t.Error(err)
+		}
+		if b.icons != [2]uintptr{} {
+			t.Errorf("icons %v made for a closed window", b.icons)
+		}
 	})
 }

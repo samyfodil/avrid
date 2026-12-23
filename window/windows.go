@@ -530,6 +530,16 @@ func (w *win32Window) setTitle(title string) error {
 // setIcon gives the window img as its big icon, the taskbar's and the
 // window switcher's, and its small one, its title bar's.
 func (w *win32Window) setIcon(img *image.NRGBA) error {
+	const wmSetIcon, iconSmall, iconBig = 0x0080, 0, 1
+	if w.hwnd == 0 {
+		return nil
+	}
+	if img == nil {
+		sendMessage.Call(w.hwnd, wmSetIcon, iconBig, 0)
+		sendMessage.Call(w.hwnd, wmSetIcon, iconSmall, 0)
+		w.dropIcons()
+		return nil
+	}
 	big, err := win32Icon(img, smCxIcon)
 	if err != nil {
 		return err
@@ -539,7 +549,6 @@ func (w *win32Window) setIcon(img *image.NRGBA) error {
 		destroyIcon.Call(big)
 		return err
 	}
-	const wmSetIcon, iconSmall, iconBig = 0x0080, 0, 1
 	sendMessage.Call(w.hwnd, wmSetIcon, iconBig, big)
 	sendMessage.Call(w.hwnd, wmSetIcon, iconSmall, small)
 	w.dropIcons()

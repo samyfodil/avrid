@@ -621,5 +621,19 @@ func TestCocoaIcon(t *testing.T) {
 		if a := sendFloat(right, "alphaComponent"); a != 0 {
 			t.Errorf("right: alpha %v", a)
 		}
+		if err := w.SetIcon(image.NewNRGBA(image.Rect(0, 0, 2048, 1024))); err != nil {
+			t.Error(err)
+			return
+		}
+		if size := sendSize(send(cocoa.app, "applicationIconImage"), "size"); size != (point{dockIcon, dockIcon / 2}) {
+			t.Errorf("a 2048x1024 icon is %v", size)
+		}
+		if err := w.SetIcon(nil); err != nil {
+			t.Error(err)
+			return
+		}
+		if size := sendSize(send(cocoa.app, "applicationIconImage"), "size"); size == (point{dockIcon, dockIcon / 2}) {
+			t.Error("the icon stayed after SetIcon(nil)")
+		}
 	})
 }

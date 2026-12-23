@@ -877,7 +877,7 @@ func TestWaylandIcon(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer c.Close()
-	b := &wlWindow{conn: c.(*net.UnixConn), shm: 2, toplevel: 5}
+	b := &wlWindow{conn: c.(*net.UnixConn), shm: 2, surface: 4, toplevel: 5}
 	b.ids.Store(10)
 	img := image.NewNRGBA(image.Rect(0, 0, 40, 40))
 	for y := range 40 {
@@ -890,6 +890,9 @@ func TestWaylandIcon(t *testing.T) {
 	}
 	b.icons = 3
 	if err := b.setIcon(img); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.setIcon(nil); err != nil {
 		t.Fatal(err)
 	}
 
@@ -908,6 +911,7 @@ func TestWaylandIcon(t *testing.T) {
 	for i := range iconSizes {
 		want = append(want, fmt.Sprintf("%d/0", 13+i))
 	}
+	want = append(want, "4/6", "3/2 5 0", "4/6")
 	var got []string
 	var buf []byte
 	pool := -1

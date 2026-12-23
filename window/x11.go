@@ -505,11 +505,14 @@ func (w *x11Window) setTitle(title string) error {
 var iconSizes = [...]int{16, 32, 48, 64, 128}
 
 // setIcon sets _NET_WM_ICON to img at each of iconSizes that fit in a
-// request.
+// request, or deletes it for nil.
 func (w *x11Window) setIcon(img *image.NRGBA) error {
 	prop, err := w.atom("_NET_WM_ICON")
 	if err != nil {
 		return err
+	}
+	if img == nil {
+		return w.send(request(19, 0, u32s(w.win, prop))) // DeleteProperty
 	}
 	return w.property(prop, 6, 32, netWMIcon(img, w.maxReq-24)) // CARDINAL
 }

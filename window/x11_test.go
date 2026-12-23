@@ -745,4 +745,14 @@ func TestX11Icon(t *testing.T) {
 	if !slices.Equal(sizes, iconSizes[:]) {
 		t.Errorf("sizes %v", sizes)
 	}
+	if err := win.SetIcon(nil); err != nil {
+		t.Fatal(err)
+	}
+	rep, err = w.call(request(20, 0, u32s(w.win, prop, 6, 0, 1<<20)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if typ := le.Uint32(rep[8:]); typ != 0 {
+		t.Errorf("_NET_WM_ICON still has type %d after SetIcon(nil)", typ)
+	}
 }

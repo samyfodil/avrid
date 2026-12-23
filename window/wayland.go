@@ -740,10 +740,16 @@ func (w *wlWindow) newPool(size int) (pool uint32, data []byte, err error) {
 
 // setIcon gives the toplevel an icon of img at each of iconSizes, through
 // xdg-toplevel-icon-v1, which keeps it once the icon and its buffers are
-// gone.
+// gone, or its default one for nil. The icon is the surface's state, so
+// the surface is committed for it to take effect.
 func (w *wlWindow) setIcon(img *image.NRGBA) error {
 	if w.icons == 0 {
 		return nil
+	}
+	if img == nil {
+		w.mu.Lock()
+		defer w.mu.Unlock()
+		return errors.Join(w.send(w.icons, 2, -1, w.toplevel, uint32(0)), w.send(w.surface, 6, -1))
 	}
 	size := 0
 	for _, s := range iconSizes {
@@ -772,6 +778,7 @@ func (w *wlWindow) setIcon(img *image.NRGBA) error {
 	for _, b := range bufs {
 		errs = append(errs, w.send(b, 0, -1))
 	}
+	errs = append(errs, w.send(w.surface, 6, -1))
 	return errors.Join(errs...)
 }
 

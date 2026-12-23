@@ -599,10 +599,19 @@ func (w *cocoaWindow) setTitle(title string) error {
 }
 
 // setIcon sets the app's icon, which the Dock shows, as all its windows
-// share it.
+// share it, or gives it back its own for nil. It is drawn at most
+// dockIcon px across, the size the Dock magnifies it to on a Retina
+// display, so a larger one is scaled down to that before it is encoded.
 func (w *cocoaWindow) setIcon(img *image.NRGBA) error {
 	pool := send(class("NSAutoreleasePool"), "new")
 	defer send(pool, "drain")
+	if img == nil {
+		send(cocoa.app, "setApplicationIconImage:", 0)
+		return nil
+	}
+	if s := max(img.Rect.Dx(), img.Rect.Dy()); s > dockIcon {
+		img = scaleIcon(img, img.Rect.Dx()*dockIcon/s, img.Rect.Dy()*dockIcon/s)
+	}
 	ns, err := nsImage(img)
 	if err != nil {
 		return err
@@ -611,6 +620,10 @@ func (w *cocoaWindow) setIcon(img *image.NRGBA) error {
 	send(ns, "release")
 	return nil
 }
+
+// dockIcon is the most px across the Dock draws the app's icon: 256 pt,
+// its largest magnification, at 2 px a point.
+const dockIcon = 512
 
 // macCursors are the NSCursor class methods giving the cursors shown for
 // CSS cursor keywords.
