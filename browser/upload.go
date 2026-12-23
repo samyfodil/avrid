@@ -89,41 +89,69 @@ func (p *Page) giveFiles(ctx context.Context, tg target, files []page.File, from
 // for it, if it is not disabled and takes more than one or there is one,
 // as Chrome does with files dragged in by its DevTools protocol.
 func (p *Page) DropFiles(ctx context.Context, ref string, files ...InputFile) error {
-	return p.dropFiles(ctx, target{ref: ref}, files)
+	return p.drop(ctx, target{ref: ref}, nil, files)
 }
 
 // DropFiles drops files on the element l finds, as Page.DropFiles does.
 func (l *Locator) DropFiles(ctx context.Context, files ...InputFile) error {
-	return l.p.dropFiles(ctx, l.target(), files)
+	return l.p.drop(ctx, l.target(), nil, files)
 }
 
-func (p *Page) dropFiles(ctx context.Context, tg target, in []InputFile) error {
+// A DragItem is data of a type a drag from another program carries, as
+// a page's dataTransfer has it: text/plain, text/uri-list or text/html,
+// listed in that order, as Chrome lists them.
+type DragItem struct {
+	Type, Data string
+}
+
+// Drop drags data and files from outside the page onto the element ref
+// names and drops them there, as DropFiles does files: a link, say, as
+// its text/plain, text/uri-list and text/html. A text field there, or
+// content the page edits, takes its text as dropped text.
+func (p *Page) Drop(ctx context.Context, ref string, items []DragItem, files ...InputFile) error {
+	return p.drop(ctx, target{ref: ref}, items, files)
+}
+
+// Drop drops data and files on the element l finds, as Page.Drop does.
+func (l *Locator) Drop(ctx context.Context, items []DragItem, files ...InputFile) error {
+	return l.p.drop(ctx, l.target(), items, files)
+}
+
+func (p *Page) drop(ctx context.Context, tg target, items []DragItem, in []InputFile) error {
 	files, _, err := inputFiles(in)
 	if err != nil {
-		return fmt.Errorf("browser: drop files %s: %w", tg, err)
+		return fmt.Errorf("browser: drop %s: %w", tg, err)
 	}
 	if ch := p.c.child; ch != nil {
 		ws := make([]*browserv1.InputFile, len(files))
 		for i, f := range files {
 			ws[i] = &browserv1.InputFile{Name: f.Name, MimeType: f.Type, Data: f.Data, LastModifiedMs: f.Modified.UnixMilli(), Path: f.Path}
 		}
-		_, err := act(ctx, ch, p, ch.client.DropFiles, &browserv1.DropFilesRequest{PageId: p.id, Target: tg.wire(), Files: ws})
+		is := make([]*browserv1.DragItem, len(items))
+		for i, it := range items {
+			is[i] = &browserv1.DragItem{Type: it.Type, Data: it.Data}
+		}
+		_, err := act(ctx, ch, p, ch.client.DropFiles, &browserv1.DropFilesRequest{PageId: p.id, Target: tg.wire(), Files: ws, Items: is})
 		return err
 	}
-	return p.dropGiven(ctx, tg, files)
+	return p.dropGiven(ctx, tg, items, files)
 }
 
-func (p *Page) dropGiven(ctx context.Context, tg target, files []page.File) error {
-	if len(files) == 0 {
-		return fmt.Errorf("browser: drop files %s: no files", tg)
+func (p *Page) dropGiven(ctx context.Context, tg target, items []DragItem, files []page.File) error {
+	if len(files) == 0 && len(items) == 0 {
+		return fmt.Errorf("browser: drop %s: nothing to drop", tg)
 	}
-	return p.act(ctx, "drop files", tg, visible|stable|pointer, nil, func(t *Tab, _ page.Node, x, y float64) (waiting, error) {
+	in := make([]page.DragItem, len(items))
+	for i, it := range items {
+		in[i] = page.DragItem(it)
+	}
+	return p.act(ctx, "drop", tg, visible|stable|pointer, nil, func(t *Tab, _ page.Node, x, y float64) (waiting, error) {
 		pg := t.rt.Page()
 		px, py := t.pagePoint(x, y)
 		m := page.Mods(t.in.mods)
-		pg.DragFiles(px, py, files, m)
-		pg.DragFiles(px, py, files, m)
-		pg.DropFiles(px, py, files, m)
+		pg.DragIn(px, py, in, files, m)
+		pg.DragIn(px, py, in, files, m)
+		pg.DropIn(px, py, in, files, m)
 		return "", nil
 	})
 }
@@ -135,7 +163,11 @@ func (s *server) DropFiles(ctx context.Context, req *connect.Request[browserv1.D
 		for i, f := range m.Files {
 			files[i] = page.File{Name: f.Name, Type: f.MimeType, Data: f.Data, Modified: time.UnixMilli(f.LastModifiedMs), Path: f.Path}
 		}
-		return p.dropGiven(ctx, tg, files)
+		items := make([]DragItem, len(m.Items))
+		for i, it := range m.Items {
+			items[i] = DragItem{Type: it.Type, Data: it.Data}
+		}
+		return p.dropGiven(ctx, tg, items, files)
 	})
 	return reply(s, &browserv1.DropFilesResponse{}, err)
 }

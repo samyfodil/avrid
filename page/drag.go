@@ -541,7 +541,7 @@ func (p *Page) editDrag(d *dragging, t Node, x, y float64, canceled bool, m Mods
 	if canceled || t.IsZero() {
 		return
 	}
-	if d.src.IsZero() && t.IsFileInput() {
+	if d.src.IsZero() && t.IsFileInput() && slices.Contains(d.data.types, "Files") {
 		if t.Disabled() || !t.HasAttr("multiple") && len(d.data.files) > 1 {
 			d.refused = true
 		} else {
@@ -580,11 +580,17 @@ func (p *Page) editDrag(d *dragging, t Node, x, y float64, canceled bool, m Mods
 	d.op, d.edit = op, op != "none"
 }
 
-// DragFiles moves a drag of files from outside the page, as the system
-// reports one over its window, to (x, y): it fires what dragging them
-// there does, as it does a drag from the page, and none at a source.
-// The files need no data until they are dropped.
-func (p *Page) DragFiles(x, y float64, files []File, m Mods) {
+// A DragItem is data of a type a drag from outside the page carries,
+// as its dataTransfer has it: text/plain, text/uri-list or text/html.
+type DragItem struct {
+	Type, Data string
+}
+
+// DragIn moves a drag from outside the page, as the system reports one
+// over its window, to (x, y): it fires what dragging its data there
+// does, as it does a drag from the page, and none at a source. Its files
+// need no data until they are dropped.
+func (p *Page) DragIn(x, y float64, items []DragItem, files []File, m Mods) {
 	p.inputBegins()
 	defer p.inputEnds()
 	ev := &p.events
@@ -592,22 +598,31 @@ func (p *Page) DragFiles(x, y float64, files []File, m Mods) {
 		return
 	}
 	if ev.drag == nil {
-		ev.drag = &dragging{op: "none", data: DataTransfer{types: []string{"Files"}, values: []string{""},
+		var types, values []string
+		for _, it := range items {
+			types, values = append(types, it.Type), append(values, it.Data)
+		}
+		if len(files) > 0 || len(items) == 0 {
+			types, values = append(types, "Files"), append(values, "")
+		}
+		ev.drag = &dragging{op: "none", data: DataTransfer{types: types, values: values,
 			allowed: "copy", effect: "none", mode: transferProtected}}
 	}
 	ev.drag.data.files = files
 	p.dragUpdate(x, y, m)
 }
 
-// DropFiles drops files from outside the page at (x, y), as Chrome
-// does: a last dragover there, and drop if that took them. A file input
-// there that is not disabled takes them unless drop is canceled, as files
-// picked for it, if it takes more than one or there is one; one that
-// does not take them gets dragleave in place of drop.
-func (p *Page) DropFiles(x, y float64, files []File, m Mods) {
+// DropIn drops a drag from outside the page at (x, y), as Chrome does:
+// a last dragover there, and drop if that took it. A file input there
+// that is not disabled takes its files unless drop is canceled, as
+// files picked for it, if it takes more than one or there is one; one
+// that does not take them gets dragleave in place of drop. A text field
+// or content the page edits takes its text as a drag in the page puts it
+// there.
+func (p *Page) DropIn(x, y float64, items []DragItem, files []File, m Mods) {
 	p.inputBegins()
 	defer p.inputEnds()
-	p.DragFiles(x, y, files, m)
+	p.DragIn(x, y, items, files, m)
 	ev := &p.events
 	d := ev.drag
 	if d == nil || !d.src.IsZero() {
@@ -615,8 +630,14 @@ func (p *Page) DropFiles(x, y float64, files []File, m Mods) {
 	}
 	if t := d.target; !t.IsZero() && d.op != "none" {
 		d.data.mode, d.data.effect, d.data.effectSet = transferReadOnly, "none", false
-		if t.Dispatch(p.dragEvent("drop", x, y, 0, ev.held, m, Node{})) && !d.fileInput.IsZero() {
-			d.fileInput.SetFilesFromPaths(files)
+		if t.Dispatch(p.dragEvent("drop", x, y, 0, ev.held, m, Node{})) {
+			switch {
+			case !d.fileInput.IsZero():
+				d.fileInput.SetFilesFromPaths(files)
+			case d.edit:
+				d.data.atTarget = true
+				p.dropEdit(d, t, x, y, false)
+			}
 		}
 	} else if !t.IsZero() && d.refused {
 		t.Dispatch(p.dragEvent("dragleave", x, y, 0, ev.held, m, Node{}))
@@ -624,9 +645,9 @@ func (p *Page) DropFiles(x, y float64, files []File, m Mods) {
 	ev.drag = nil
 }
 
-// DragFilesLeave ends a drag of files from outside the page as it leaves
-// the page's window: dragleave where it was.
-func (p *Page) DragFilesLeave() {
+// DragInLeave ends a drag from outside the page as it leaves the page's
+// window: dragleave where it was.
+func (p *Page) DragInLeave() {
 	p.inputBegins()
 	defer p.inputEnds()
 	ev := &p.events
@@ -639,6 +660,12 @@ func (p *Page) DragFilesLeave() {
 	}
 	ev.drag = nil
 }
+
+// DragFiles, DropFiles and DragFilesLeave are DragIn, DropIn and
+// DragInLeave of a drag of files alone.
+func (p *Page) DragFiles(x, y float64, files []File, m Mods) { p.DragIn(x, y, nil, files, m) }
+func (p *Page) DropFiles(x, y float64, files []File, m Mods) { p.DropIn(x, y, nil, files, m) }
+func (p *Page) DragFilesLeave()                              { p.DragInLeave() }
 
 // dragEnd ends the drag at (x, y) as the main button is released: drop
 // where it is over if that took it, else dragleave there, then dragend

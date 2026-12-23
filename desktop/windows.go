@@ -3,11 +3,14 @@ package desktop
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/samyfodil/avrid/browser"
 	"github.com/samyfodil/avrid/host"
+	"github.com/samyfodil/avrid/js"
 	"github.com/samyfodil/avrid/page"
+	"github.com/samyfodil/avrid/window"
 	wjs "github.com/samyfodil/warp/js"
 )
 
@@ -35,6 +38,12 @@ type WindowOptions struct {
 	// it. It runs on the page's goroutine, as OnDomReady does. Close
 	// closes the window without asking.
 	OnBeforeClose func(ctx context.Context) (prevent bool)
+	// OnDrop is called as the user drops data from another program on
+	// the window, at (x, y) in it: the paths of the files dropped, and
+	// the text, link and HTML, as the page's dataTransfer has them. It
+	// runs on the page's goroutine, as OnBeforeClose does, as well as
+	// the page getting the drop, and runtime.OnDrop's callbacks.
+	OnDrop func(ctx context.Context, x, y float64, data DragData)
 }
 
 // A Window is a window of the app: its first, which Run opens and the
@@ -230,6 +239,32 @@ func (a *App) endAll() {
 	}
 }
 
+// dropped hands what the user dropped on the window to OnDrop, on the
+// page's goroutine, and to runtime.OnDrop's callbacks.
+func (w *Window) dropped(e host.Event) {
+	d := DragData{Items: slices.Clone(e.Items), Files: slices.Clone(e.Paths)}
+	if fn := w.opt.OnDrop; fn != nil {
+		w.Do(func(*page.Page) { fn(w.ctx, e.X, e.Y, d) })
+	}
+	items := make([]any, len(d.Items))
+	for i, it := range d.Items {
+		items[i] = map[string]any{"type": it.Type, "data": it.Data}
+	}
+	files := make([]any, len(d.Files))
+	for i, f := range d.Files {
+		files[i] = f
+	}
+	data, err := js.Copy(map[string]any{"x": e.X, "y": e.Y, "items": items, "files": files})
+	if err != nil {
+		w.app.report(fmt.Errorf("desktop: drop: %w", err))
+		return
+	}
+	w.sink.send(dropEvent, data)
+}
+
+// dropEvent is the event runtime.OnDrop listens to.
+const dropEvent = "avrid:drop"
+
 // ask asks to close the window, as its close button does: it closes once
 // OnBeforeClose, which the page's goroutine asks, one ask at a time,
 // while the window goes on, lets it.
@@ -411,3 +446,10 @@ func (w *Window) onTab(fn func(t *browser.Tab)) {
 		fn(t)
 	}
 }
+
+// DragData and DragItem are what a drop carries, as package window has
+// them.
+type (
+	DragData = window.DragData
+	DragItem = window.DragItem
+)

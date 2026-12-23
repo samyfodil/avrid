@@ -84,6 +84,7 @@ const runtime = {
 	MessageDialog: ({type = 'info', title = '', message = '', cancel = false} = {}) =>
 		op('message')(String(type), String(title), String(message), Boolean(cancel)),
 	OpenURL: url => op('openURL')(String(url ?? '')),
+	OnDrop: callback => listen('avrid:drop', callback, -1),
 	Quit: () => { quit(); },
 };
 

@@ -197,8 +197,8 @@ type ContextServiceClient interface {
 	SetExtraHTTPHeaders(context.Context, *connect.Request[v1.SetExtraHTTPHeadersRequest]) (*connect.Response[v1.SetExtraHTTPHeadersResponse], error)
 	WatchRequests(context.Context, *connect.Request[v1.WatchRequestsRequest]) (*connect.Response[v1.WatchRequestsResponse], error)
 	SetInputFiles(context.Context, *connect.Request[v1.SetInputFilesRequest]) (*connect.Response[v1.SetInputFilesResponse], error)
-	// DropFiles drags files from outside the page onto the element target
-	// is and drops them there.
+	// DropFiles drags data and files from outside the page onto the
+	// element target is and drops them there.
 	DropFiles(context.Context, *connect.Request[v1.DropFilesRequest]) (*connect.Response[v1.DropFilesResponse], error)
 	// Clipboard is what the context's clipboard holds.
 	Clipboard(context.Context, *connect.Request[v1.ClipboardRequest]) (*connect.Response[v1.ClipboardResponse], error)
@@ -824,8 +824,8 @@ type ContextServiceHandler interface {
 	SetExtraHTTPHeaders(context.Context, *connect.Request[v1.SetExtraHTTPHeadersRequest]) (*connect.Response[v1.SetExtraHTTPHeadersResponse], error)
 	WatchRequests(context.Context, *connect.Request[v1.WatchRequestsRequest]) (*connect.Response[v1.WatchRequestsResponse], error)
 	SetInputFiles(context.Context, *connect.Request[v1.SetInputFilesRequest]) (*connect.Response[v1.SetInputFilesResponse], error)
-	// DropFiles drags files from outside the page onto the element target
-	// is and drops them there.
+	// DropFiles drags data and files from outside the page onto the
+	// element target is and drops them there.
 	DropFiles(context.Context, *connect.Request[v1.DropFilesRequest]) (*connect.Response[v1.DropFilesResponse], error)
 	// Clipboard is what the context's clipboard holds.
 	Clipboard(context.Context, *connect.Request[v1.ClipboardRequest]) (*connect.Response[v1.ClipboardResponse], error)

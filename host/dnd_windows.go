@@ -3,7 +3,11 @@
 package host
 
 import (
+	"bytes"
+	"io"
+	"os"
 	"runtime"
+	"sync"
 	"syscall"
 	"unsafe"
 
@@ -37,13 +41,13 @@ var (
 // methods.
 type comObject struct{ vtbl *[4]uintptr }
 
-// dropTarget is the IDropTarget OLE tells of the files dragged over a
-// window, and paths those of the files of the drag over it.
+// dropTarget is the IDropTarget OLE tells of what is dragged over a
+// window, and data what the drag over it carries.
 type dropTarget struct {
-	vtbl  *[7]uintptr
-	refs  uintptr
-	w     *win32Window
-	paths []string
+	vtbl *[7]uintptr
+	refs uintptr
+	w    *win32Window
+	data dropped
 }
 
 var (
@@ -135,7 +139,7 @@ func dropEnter(this uintptr, data *comObject, _, pt uintptr, effect *uint32) uin
 		*effect = dropNone
 		return sOK
 	}
-	t.paths = dataPaths(data)
+	t.data = draggedData(data)
 	t.dragged(DragOver, pt, effect)
 	return sOK
 }
@@ -150,9 +154,9 @@ func dropOver(this, _, pt uintptr, effect *uint32) uintptr {
 }
 
 func dropLeave(this uintptr) uintptr {
-	if t := dropTargets[this]; t != nil && len(t.paths) > 0 {
+	if t := dropTargets[this]; t != nil && !t.data.empty() {
 		t.w.queue = append(t.w.queue, Event{Kind: DragLeave})
-		t.paths = nil
+		t.data = dropped{}
 	}
 	return sOK
 }
@@ -160,24 +164,24 @@ func dropLeave(this uintptr) uintptr {
 func dropDrop(this uintptr, _ *comObject, _, pt uintptr, effect *uint32) uintptr {
 	if t := dropTargets[this]; t != nil {
 		t.dragged(Drop, pt, effect)
-		t.paths = nil
+		t.data = dropped{}
 	} else {
 		*effect = dropNone
 	}
 	return sOK
 }
 
-// dragged queues event kind of the drag's files at screen point pt, and
-// sets the effect the drop would have.
+// dragged queues event kind of what the drag carries at screen point pt,
+// and sets the effect the drop would have.
 func (t *dropTarget) dragged(kind Kind, pt uintptr, effect *uint32) {
-	if len(t.paths) == 0 {
+	if t.data.empty() {
 		*effect = dropNone
 		return
 	}
 	*effect &= dropCopy
 	at := [2]int32{int32(uint32(pt)), int32(uint32(pt >> 32))}
 	screenToClient.Call(t.w.hwnd, uintptr(unsafe.Pointer(&at)))
-	t.w.queue = append(t.w.queue, Event{Kind: kind, X: float64(at[0]), Y: float64(at[1]), Paths: t.paths})
+	t.w.queue = append(t.w.queue, t.data.event(Event{Kind: kind, X: float64(at[0]), Y: float64(at[1])}))
 }
 
 // dataPaths are the paths of the files data object carries as an HDROP.
@@ -192,4 +196,63 @@ func dataPaths(data *comObject) []string {
 		return nil
 	}
 	return hdropPaths(m.handle)
+}
+
+// dragFormats are the clipboard formats of the data Chrome reads of a
+// drag, by name.
+var dragFormats = sync.OnceValue(func() map[string]uint16 {
+	m := map[string]uint16{"CF_UNICODETEXT": 13, "CF_TEXT": 1}
+	for _, n := range []string{"text/x-moz-url", "UniformResourceLocatorW", "UniformResourceLocator", "HTML Format", "text/html"} {
+		name, err := windows.UTF16PtrFromString(n)
+		if err != nil {
+			continue
+		}
+		if f, _, _ := registerClipboardFormat.Call(uintptr(unsafe.Pointer(name))); f != 0 {
+			m[n] = uint16(f)
+		}
+	}
+	return m
+})
+
+// formatData is data object data's data of clipboard format f, if it
+// has it in global memory.
+func formatData(data *comObject, f uint16) ([]byte, bool) {
+	fe := formatEtc{format: f, aspect: dvAspect, index: -1, tymed: tymedHGlobal}
+	var m stgMedium
+	if r, _, _ := syscall.SyscallN(data.vtbl[3], uintptr(unsafe.Pointer(data)), uintptr(unsafe.Pointer(&fe)), uintptr(unsafe.Pointer(&m))); r != sOK {
+		return nil, false
+	}
+	defer releaseStgMedium.Call(uintptr(unsafe.Pointer(&m)))
+	if m.tymed != tymedHGlobal {
+		return nil, false
+	}
+	p, _, _ := globalLock.Call(m.handle)
+	if p == 0 {
+		return nil, false
+	}
+	defer globalUnlock.Call(m.handle)
+	n, _, _ := globalSize.Call(m.handle)
+	n = min(n, dragLimit)
+	return bytes.Clone(unsafe.Slice((*byte)(*(*unsafe.Pointer)(unsafe.Pointer(&p))), n)), true
+}
+
+// draggedData is what data object data carries.
+func draggedData(data *comObject) dropped {
+	formats := dragFormats()
+	get := func(name string) ([]byte, bool) {
+		f, ok := formats[name]
+		if !ok {
+			return nil, false
+		}
+		return formatData(data, f)
+	}
+	return winDrop(get, dataPaths(data), func(path string) string {
+		f, err := os.Open(path)
+		if err != nil {
+			return ""
+		}
+		defer f.Close()
+		b, _ := io.ReadAll(io.LimitReader(f, 1<<20))
+		return urlShortcut(string(b))
+	})
 }

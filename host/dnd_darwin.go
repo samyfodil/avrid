@@ -8,7 +8,7 @@ import (
 	"github.com/samyfodil/jit/cfunc"
 )
 
-// dnd is how windows take the files other apps drag over them: a class
+// dnd is how windows take what other apps drag over them: a class
 // of their content views' that is a dragging destination, and the window
 // each such view is in.
 var dnd struct {
@@ -17,10 +17,15 @@ var dnd struct {
 	views map[uintptr]*cocoaWindow
 }
 
-// fileURLType is the pasteboard type of file URLs.
-const fileURLType = "public.file-url"
+// The pasteboard types of the data Chrome reads of a drag.
+const (
+	fileURLType = "public.file-url"
+	urlType     = "public.url"
+	textType    = "public.utf8-plain-text"
+	htmlType    = "public.html"
+)
 
-// acceptDrops makes the window's view take files dragged over it.
+// acceptDrops makes the window's view take data dragged over it.
 func (w *cocoaWindow) acceptDrops() {
 	base := cocoa.getObjClass(w.view)
 	if dnd.class == 0 {
@@ -50,27 +55,39 @@ func (w *cocoaWindow) acceptDrops() {
 		return
 	}
 	cocoa.setObjClass(w.view, dnd.class)
-	send(w.view, "registerForDraggedTypes:", send(class("NSArray"), "arrayWithObject:", nsString(fileURLType)))
+	types := send(class("NSMutableArray"), "array")
+	for _, t := range []string{fileURLType, urlType, textType, htmlType} {
+		send(types, "addObject:", nsString(t))
+	}
+	send(w.view, "registerForDraggedTypes:", types)
 	dnd.views[w.view] = w
 }
 
-// draggedPaths are the paths of the files drag info sender carries.
-func draggedPaths(sender uintptr) []string {
+// draggedData is what drag info sender carries.
+func draggedData(sender uintptr) dropped {
 	pb := send(sender, "draggingPasteboard")
-	classes := send(class("NSArray"), "arrayWithObject:", class("NSURL"))
-	yes := send(class("NSNumber"), "numberWithBool:", 1)
-	opts := send(class("NSDictionary"), "dictionaryWithObject:forKey:", yes, nsString("NSPasteboardURLReadingFileURLsOnlyKey"))
-	urls := send(pb, "readObjectsForClasses:options:", classes, opts)
-	var paths []string
-	for i := range send(urls, "count") {
-		if p := goString(send(send(urls, "objectAtIndex:", i), "path")); p != "" {
-			paths = append(paths, p)
-		}
+	str := func(o uintptr, typ string) (string, bool) {
+		v := send(o, "stringForType:", nsString(typ))
+		return goString(v), v != 0
 	}
-	return paths
+	var items []pbItem
+	all := send(pb, "pasteboardItems")
+	for i := range send(all, "count") {
+		item := send(all, "objectAtIndex:", i)
+		var it pbItem
+		it.url, it.hasURL = str(item, urlType)
+		it.text, it.hasText = str(item, textType)
+		var f string
+		if f, it.file = str(item, fileURLType); it.file {
+			it.path = goString(send(send(send(class("NSURL"), "URLWithString:", nsString(f)), "filePathURL"), "path"))
+		}
+		items = append(items, it)
+	}
+	html, hasHTML := str(pb, htmlType)
+	return macDrop(items, html, hasHTML)
 }
 
-// dragged queues event kind of the files drag info sender carries over
+// dragged queues event kind of what drag info sender carries over
 // view self, and wakes the window's poll for it.
 func dragged(self, sender uintptr, kind Kind) bool {
 	w := dnd.views[self]
@@ -79,9 +96,11 @@ func dragged(self, sender uintptr, kind Kind) bool {
 	}
 	e := Event{Kind: kind}
 	if kind != DragLeave {
-		if e.Paths = draggedPaths(sender); len(e.Paths) == 0 {
+		d := draggedData(sender)
+		if d.empty() {
 			return false
 		}
+		e = d.event(e)
 		p := sendPoint(sender, "draggingLocation")
 		e.X, e.Y = p.X, float64(w.h)-p.Y
 	}

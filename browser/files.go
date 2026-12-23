@@ -10,6 +10,7 @@ import (
 	"github.com/samyfodil/avrid/js"
 	"github.com/samyfodil/avrid/page"
 	"github.com/samyfodil/avrid/panics"
+	"github.com/samyfodil/avrid/window"
 )
 
 // picked is what the user picked in a file dialog for input in of the
@@ -52,6 +53,16 @@ func readFiles(paths []string) []page.File {
 		files = append(files, page.File{Name: filepath.Base(p), Type: fileType(p), Data: data, Modified: st.ModTime()})
 	}
 	return files
+}
+
+// dragItems are the items of a drag from another program, as a page
+// takes them.
+func dragItems(items []window.DragItem) []page.DragItem {
+	out := make([]page.DragItem, len(items))
+	for i, it := range items {
+		out[i] = page.DragItem(it)
+	}
+	return out
 }
 
 // draggedFiles are the files at paths as a drag over a page shows them,

@@ -281,4 +281,17 @@ func TestDropFilesChrome(t *testing.T) {
 	if err := p.Locator("#zone").DropFiles(ctx); err == nil {
 		t.Error("no files: no error")
 	}
+
+	// Text from another program goes into a textarea at the point, as
+	// Chrome puts text dragged in by its DevTools protocol.
+	eval("() => { const t = document.createElement('textarea'); t.id = 'ta'; document.body.prepend(t); t.addEventListener('input', e => log.push(e.inputType + ' ' + t.value)); }")
+	if err := p.Locator("#ta").Drop(ctx, []DragItem{{Type: "text/plain", Data: "dropped"}}); err != nil {
+		t.Fatal(err)
+	}
+	if got := eval("() => log.splice(0).at(-1)"); got != `"insertFromDrop dropped"` {
+		t.Errorf("text dropped on a textarea: got %s", got)
+	}
+	if err := p.Locator("#ta").Drop(ctx, nil); err == nil {
+		t.Error("nothing to drop: no error")
+	}
 }

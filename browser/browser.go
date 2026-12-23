@@ -1359,17 +1359,17 @@ func (b *Tab) handle(e window.Event) bool {
 			if !slices.Equal(e.Paths, b.dragPaths) {
 				b.dragPaths, b.dragFiles = e.Paths, draggedFiles(e.Paths)
 			}
-			p.DragFiles(px, py, b.dragFiles, m)
+			p.DragIn(px, py, dragItems(e.Items), b.dragFiles, m)
 		} else {
-			p.DragFilesLeave()
+			p.DragInLeave()
 		}
 	case window.DragLeave:
-		p.DragFilesLeave()
+		p.DragInLeave()
 	case window.Drop:
 		if b.areaAt(e.Y) == inPage {
-			p.DropFiles(px, py, readFiles(e.Paths), m)
+			p.DropIn(px, py, dragItems(e.Items), readFiles(e.Paths), m)
 		} else {
-			p.DragFilesLeave()
+			p.DragInLeave()
 		}
 	case window.Wheel:
 		if b.areaAt(e.Y) == inPage {

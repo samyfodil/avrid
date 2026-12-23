@@ -420,15 +420,6 @@ func (w *x11Window) keepClipboard() {
 	}
 }
 
-// latin1 is ISO 8859-1 text b, which X11's STRING is, as UTF-8.
-func latin1(b []byte) string {
-	r := make([]rune, len(b))
-	for i, c := range b {
-		r[i] = rune(c)
-	}
-	return string(r)
-}
-
 // changeProperty is the request that sets property prop of window win to
 // data of type typ, in units of format bits.
 func changeProperty(win, prop, typ uint32, format uint8, data []byte) []byte {

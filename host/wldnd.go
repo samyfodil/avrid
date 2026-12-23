@@ -12,17 +12,21 @@ import (
 // wlDnd is what the window keeps of the drags other clients make over
 // it, and of the selection, under its mu: the offers the compositor
 // made, with the types of data they carry, the one of the drag over the
-// surface, and the paths of the files it carries once they are read.
+// surface, and what it carries once that is read.
 type wlDnd struct {
 	device, version uint32
 	offers          map[uint32][]string
 	offer           uint32
 	selection       uint32
 	gen             int
-	paths           []string
+	data            dropped
 	have, dropped   bool
 	x, y            float64
 }
+
+// wlDndTypes are the types of data the window reads of a drag, as
+// Chrome's WaylandExchangeDataProvider takes them.
+var wlDndTypes = []string{"text/plain;charset=utf-8", "text/plain", "text/uri-list", "text/x-moz-url", "text/html", "text/html;charset=utf-8"}
 
 // wlDndActionCopy is wl_data_device_manager's copy action.
 const wlDndActionCopy = 1
@@ -40,30 +44,36 @@ func (w *wlWindow) dndEvent(op uint16, a wlArgs, out []Event) []Event {
 	case 1: // enter
 		serial, surface := a.u32(), a.u32()
 		d.x, d.y = a.fixed(), a.fixed()
-		d.offer, d.paths, d.have, d.dropped = a.u32(), nil, false, false
+		d.offer, d.data, d.have, d.dropped = a.u32(), dropped{}, false, false
 		d.gen++
-		if surface != w.surface || !slices.Contains(d.offers[d.offer], "text/uri-list") {
+		if surface != w.surface {
 			break
 		}
-		w.send(d.offer, 0, -1, serial, "text/uri-list")
+		types := d.offers[d.offer]
+		i := slices.IndexFunc(wlDndTypes, func(t string) bool { return slices.Contains(types, t) })
+		if i < 0 {
+			break
+		}
+		w.send(d.offer, 0, -1, serial, wlDndTypes[i])
 		if d.version >= 3 {
 			w.send(d.offer, 4, -1, uint32(wlDndActionCopy), uint32(wlDndActionCopy))
 		}
-		goSafe(func() { w.receivePaths(d.offer, d.gen) })
+		offer, gen := d.offer, d.gen
+		goSafe(func() { w.receiveDrop(offer, slices.Clone(types), gen) })
 	case 2: // leave
-		if d.have && !d.dropped {
+		if d.have && !d.dropped && !d.data.empty() {
 			out = append(out, Event{Kind: DragLeave})
 		}
 		if !d.dropped {
 			w.dropOffer(d.offer)
 		}
-		d.offer, d.paths, d.have = 0, nil, false
+		d.offer, d.data, d.have = 0, dropped{}, false
 		d.gen++
 	case 3: // motion
 		a.u32()
 		d.x, d.y = a.fixed(), a.fixed()
-		if d.have && len(d.paths) > 0 {
-			out = append(out, Event{Kind: DragOver, X: d.x, Y: d.y, Paths: d.paths})
+		if d.have && !d.data.empty() {
+			out = append(out, d.data.event(Event{Kind: DragOver, X: d.x, Y: d.y}))
 		}
 	case 4: // drop
 		d.dropped = true
@@ -80,18 +90,18 @@ func (w *wlWindow) dndEvent(op uint16, a wlArgs, out []Event) []Event {
 	return out
 }
 
-// dropped ends the drop of the drag over the window, whose paths are
-// read: Drop if it carries files, and the offer's end.
+// dropped ends the drop of the drag over the window, whose data is
+// read: Drop if it carries any, and the offer's end.
 func (w *wlWindow) dropped(out []Event) []Event {
 	d := &w.dnd
-	if len(d.paths) > 0 {
-		out = append(out, Event{Kind: Drop, X: d.x, Y: d.y, Paths: d.paths})
+	if !d.data.empty() {
+		out = append(out, d.data.event(Event{Kind: Drop, X: d.x, Y: d.y}))
 		if d.version >= 3 {
 			w.send(d.offer, 3, -1)
 		}
 	}
 	w.dropOffer(d.offer)
-	d.offer, d.paths, d.have = 0, nil, false
+	d.offer, d.data, d.have = 0, dropped{}, false
 	d.gen++
 	return out
 }
@@ -103,33 +113,39 @@ func (w *wlWindow) dropOffer(id uint32) {
 	}
 }
 
-// receivePaths reads the paths of the files offer carries, for the drag
-// gen counts, and reports the drag with them.
-func (w *wlWindow) receivePaths(offer uint32, gen int) {
-	var paths []string
-	if r, wr, err := os.Pipe(); err == nil {
-		err = w.send(offer, 1, int(wr.Fd()), "text/uri-list")
-		wr.Close()
-		if err == nil {
-			r.SetReadDeadline(time.Now().Add(2 * time.Second))
-			if b, err := io.ReadAll(io.LimitReader(r, 1<<20)); err == nil {
-				paths = uriPaths(string(b))
-			}
+// receiveDrop reads what offer, of types, carries, for the drag gen
+// counts, and reports the drag with it.
+func (w *wlWindow) receiveDrop(offer uint32, types []string, gen int) {
+	data := waylandDrop(func(t string) bool { return slices.Contains(types, t) }, func(t string) []byte {
+		r, wr, err := os.Pipe()
+		if err != nil {
+			return nil
 		}
-		r.Close()
-	}
+		defer r.Close()
+		err = w.send(offer, 1, int(wr.Fd()), t)
+		wr.Close()
+		if err != nil {
+			return nil
+		}
+		r.SetReadDeadline(time.Now().Add(2 * time.Second))
+		b, err := io.ReadAll(io.LimitReader(r, dragLimit))
+		if err != nil {
+			return nil
+		}
+		return b
+	})
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	d := &w.dnd
 	if d.gen != gen || w.dead {
 		return
 	}
-	d.paths, d.have = paths, true
+	d.data, d.have = data, true
 	var out []Event
 	if d.dropped {
 		out = w.dropped(out)
-	} else if len(paths) > 0 {
-		out = append(out, Event{Kind: DragOver, X: d.x, Y: d.y, Paths: paths})
+	} else if !data.empty() {
+		out = append(out, data.event(Event{Kind: DragOver, X: d.x, Y: d.y}))
 	}
 	for _, e := range out {
 		w.events <- e

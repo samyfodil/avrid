@@ -231,6 +231,10 @@ var (
 // hdrop is an HDROP of paths dropped at (x, y), as Explorer makes them: a
 // DROPFILES and the paths after it.
 func hdrop(paths []string, x, y uint32) uintptr {
+	return global(dropFiles(paths, x, y))
+}
+
+func dropFiles(paths []string, x, y uint32) []byte {
 	var list []uint16
 	for _, p := range paths {
 		list = append(append(list, utf16.Encode([]rune(p))...), 0)
@@ -244,6 +248,11 @@ func hdrop(paths []string, x, y uint32) uintptr {
 	for i, c := range list {
 		binary.LittleEndian.PutUint16(b[20+2*i:], c)
 	}
+	return b
+}
+
+// global is b in global memory.
+func global(b []byte) uintptr {
 	h, _, _ := globalAlloc.Call(0x0042, uintptr(len(b))) // GMEM_MOVEABLE | GMEM_ZEROINIT
 	if h == 0 {
 		return 0
@@ -270,11 +279,12 @@ func TestDropFiles(t *testing.T) {
 	}
 }
 
-// fakeData is an IDataObject that has the files of paths as an HDROP, or
-// nothing it gives when there are none.
+// fakeData is an IDataObject that has the files of paths as an HDROP,
+// and the data of formats.
 type fakeData struct {
-	vtbl  *[4]uintptr
-	paths []string
+	vtbl    *[4]uintptr
+	paths   []string
+	formats map[string][]byte
 }
 
 var (
@@ -289,10 +299,22 @@ var (
 
 func fakeGetData(this uintptr, f *formatEtc, m *stgMedium) uintptr {
 	d := fakes[this]
-	if d == nil || len(d.paths) == 0 || f.format != cfHDrop || f.tymed&tymedHGlobal == 0 {
+	if d == nil || f.tymed&tymedHGlobal == 0 {
 		return 0x80040064 // DV_E_FORMATETC
 	}
-	h := hdrop(d.paths, 0, 0)
+	var b []byte
+	for name, data := range d.formats {
+		if dragFormats()[name] == f.format {
+			b = data
+		}
+	}
+	switch {
+	case f.format == cfHDrop && len(d.paths) > 0:
+		b = dropFiles(d.paths, 0, 0)
+	case b == nil:
+		return 0x80040064
+	}
+	h := global(b)
 	if h == 0 {
 		return 0x8007000e // E_OUTOFMEMORY
 	}
@@ -302,7 +324,7 @@ func fakeGetData(this uintptr, f *formatEtc, m *stgMedium) uintptr {
 
 // TestDropTarget drags files over the window as OLE does, through the
 // methods of the drop target it registers: out of it and then dropped,
-// and text, which is not taken.
+// a link, and nothing it takes.
 func TestDropTarget(t *testing.T) {
 	if os.Getenv("AVRID_WIN32_TEST") == "" {
 		t.Skip("set AVRID_WIN32_TEST to open a window")
@@ -336,9 +358,23 @@ func testDropTarget(t *testing.T) {
 	}
 	paths := []string{`C:\Users\u\a b.png`, `D:\é.txt`}
 	files := &fakeData{vtbl: &fakeDataMethods, paths: paths}
-	text := &fakeData{vtbl: &fakeDataMethods}
-	fakes[uintptr(unsafe.Pointer(files))] = files
-	fakes[uintptr(unsafe.Pointer(text))] = text
+	text := &fakeData{vtbl: &fakeDataMethods, formats: map[string][]byte{"image/x-none": {1}}}
+	wide := func(s string) []byte {
+		var b []byte
+		for _, c := range append(utf16.Encode([]rune(s)), 0) {
+			b = append(b, byte(c), byte(c>>8))
+		}
+		return b
+	}
+	link := &fakeData{vtbl: &fakeDataMethods, formats: map[string][]byte{
+		"CF_UNICODETEXT":          wide("Example"),
+		"UniformResourceLocatorW": wide("https://Example.com"),
+		"HTML Format":             cfHTML("<a href=x>Example</a>"),
+	}}
+	items := []DragItem{{Type: "text/plain", Data: "Example"}, {Type: "text/uri-list", Data: "https://example.com/"}, {Type: "text/html", Data: "<a href=x>Example</a>"}}
+	for _, f := range []*fakeData{files, text, link} {
+		fakes[uintptr(unsafe.Pointer(f))] = f
+	}
 	defer clear(fakes)
 	for _, d := range []struct {
 		data *fakeData
@@ -349,6 +385,7 @@ func testDropTarget(t *testing.T) {
 		{files, true, []Event{{Kind: DragOver, X: 10, Y: 20, Paths: paths}, {Kind: DragOver, X: 40, Y: 25, Paths: paths}, {Kind: Drop, X: 41, Y: 26, Paths: paths}}},
 		{text, false, nil},
 		{text, true, nil},
+		{link, true, []Event{{Kind: DragOver, X: 10, Y: 20, Items: items}, {Kind: DragOver, X: 40, Y: 25, Items: items}, {Kind: Drop, X: 41, Y: 26, Items: items}}},
 	} {
 		want := uint32(1) // DROPEFFECT_COPY
 		if d.data == text {

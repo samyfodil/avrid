@@ -394,6 +394,7 @@ export const OpenDirectoryDialog = () => window.runtime.OpenDirectoryDialog();
 export const SaveFileDialog = name => window.runtime.SaveFileDialog(name);
 export const MessageDialog = options => window.runtime.MessageDialog(options);
 export const OpenURL = url => window.runtime.OpenURL(url);
+export const OnDrop = callback => window.runtime.OnDrop(callback);
 export const Quit = () => window.runtime.Quit();
 `
 
@@ -422,5 +423,6 @@ export function OpenDirectoryDialog(): Promise<string>;
 export function SaveFileDialog(name?: string): Promise<string>;
 export function MessageDialog(options: {type?: 'info' | 'warning' | 'error' | 'question', title?: string, message?: string, cancel?: boolean}): Promise<boolean>;
 export function OpenURL(url: string): Promise<void>;
+export function OnDrop(callback: (drop: {x: number, y: number, items: {type: 'text/plain' | 'text/uri-list' | 'text/html', data: string}[], files: string[]}) => void): () => void;
 export function Quit(): void;
 `

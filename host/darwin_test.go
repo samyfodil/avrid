@@ -380,6 +380,27 @@ func testCocoaDrop(t *testing.T) {
 	if want := []Kind{DragOver, DragOver, DragLeave, DragOver, Drop}; !slices.Equal(kinds, want) {
 		t.Errorf("events %v, want %v", kinds, want)
 	}
+	// A link dragged from a browser: its URL, its text and its HTML.
+	item := send(send(class("NSPasteboardItem"), "alloc"), "init")
+	defer send(item, "release")
+	for typ, v := range map[string]string{urlType: "https://Example.com", textType: "Example", htmlType: "<a href=x>Example</a>"} {
+		send(item, "setString:forType:", nsString(v), nsString(typ))
+	}
+	send(pb, "clearContents")
+	send(pb, "writeObjects:", send(class("NSArray"), "arrayWithObject:", item))
+	if ok := send(w.view, "performDragOperation:", sender) & 0xff; ok != 1 {
+		t.Errorf("performDragOperation of a link: %d, want YES", ok)
+	}
+	want := []DragItem{{Type: "text/plain", Data: "Example"}, {Type: "text/uri-list", Data: "https://example.com/"}, {Type: "text/html", Data: "<a href=x>Example</a>"}}
+	var got []DragItem
+	for _, e := range w.poll(0, nil) {
+		if e.Kind == Drop {
+			got = e.Items
+		}
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("link drop %q, want %q", got, want)
+	}
 }
 
 // TestCocoaFullscreen puts the window in fullscreen and out of it, then
