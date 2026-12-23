@@ -354,6 +354,7 @@ func openCocoa(opt Options) (*cocoaWindow, error) {
 func (w *cocoaWindow) poll(timeout time.Duration, into []Event) []Event {
 	pool := send(class("NSAutoreleasePool"), "new")
 	defer send(pool, "drain")
+	runMainJobs()
 	into = append(into, w.pending...)
 	w.pending = w.pending[:0]
 	if w.closed {
@@ -371,6 +372,7 @@ func (w *cocoaWindow) poll(timeout time.Duration, into []Event) []Event {
 	for e := nextEvent(cocoa.pastDate); e != 0; e = nextEvent(cocoa.pastDate) {
 		into = w.route(e, into)
 	}
+	runMainJobs()
 	into = append(into, w.pending...)
 	w.pending = w.pending[:0]
 	return w.check(into)
@@ -712,6 +714,8 @@ func (w *cocoaWindow) center() error {
 // drag has AppKit move the window from the main button's press, while
 // it is held; AppKit has no resize to start, so the window resizes
 // itself as the button's drags come.
+func (w *cocoaWindow) dialogOwner() uintptr { return w.win }
+
 func (w *cocoaWindow) drag(edge Edge) error {
 	if send(class("NSEvent"), "pressedMouseButtons")&1 == 0 || w.down == 0 {
 		return nil
