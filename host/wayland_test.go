@@ -772,7 +772,15 @@ func TestWaylandClipboardProtocol(t *testing.T) {
 	// The compositor answers each receive with the data of its type.
 	var mu sync.Mutex
 	var requests []string
+	served := make(chan struct{})
+	// The compositor stops reading before its socket closes, lest it read
+	// from a socket of another test that then has the descriptor.
+	defer func() {
+		c.Close()
+		<-served
+	}()
 	go func() {
+		defer close(served)
 		buf, oob := make([]byte, 4096), make([]byte, unix.CmsgSpace(4))
 		for {
 			n, oobn, _, _, err := unix.Recvmsg(fds[1], buf, oob, 0)
