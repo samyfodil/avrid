@@ -23,7 +23,7 @@ func (r *Runtime) formEntriesValue(es []page.FormEntry) (wjs.Value, error) {
 			if aerr != nil {
 				return wjs.Value{}, aerr
 			}
-			vs[i], err = r.vm.NewArray(r.val(e.Name), r.val(e.File.Name), r.val(e.File.Type), data, r.val(e.File.Modified.UnixMilli()))
+			vs[i], err = r.vm.NewArray(r.val(e.Name), r.val(e.File.Name), r.val(e.File.Type), data, r.val(e.File.Modified.UnixMilli()), r.val(e.File.RelativePath))
 		default:
 			fs, _ := e.Control.Files()
 			if e.Control.FormAssociated() {
@@ -49,7 +49,8 @@ func (r *Runtime) formEntriesValue(es []page.FormEntry) (wjs.Value, error) {
 }
 
 // formEntriesOf is the entries of v, as formdata gives them back: each
-// [name, value], or a file's [name, file name, type, bytes, modified].
+// [name, value], or a file's [name, file name, type, bytes, modified,
+// relative path].
 func (r *Runtime) formEntriesOf(v wjs.Value) []page.FormEntry {
 	n, err := v.Length()
 	if err != nil {
@@ -72,6 +73,9 @@ func (r *Runtime) formEntriesOf(v wjs.Value) []page.FormEntry {
 		data, _ := r.vm.Bytes(at(3))
 		ms, _ := at(4).ToNumber()
 		f := &page.File{Name: at(1).String(), Type: at(2).String(), Data: append([]byte(nil), data...), Modified: time.UnixMilli(int64(ms))}
+		if rel := at(5); rel.IsString() {
+			f.RelativePath = rel.String()
+		}
 		es = append(es, page.FormEntry{Name: at(0).String(), Value: f.Name, File: f})
 	}
 	return es

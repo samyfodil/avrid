@@ -4103,7 +4103,12 @@ function imageChanged(el) {
 	};
 	task(settle);
 }
-api.onFiles((input, files) => H.setFiles(api.ref(input), files.map(f => [f.name, f.type, shared.blobBytes(f), f.lastModified])));
+api.onFiles((input, files) => H.setFiles(api.ref(input), files.map(f => [f.name, f.type, shared.blobBytes(f), f.lastModified, f.webkitRelativePath])));
+api.setFileOf(([name, type, data, modified, path]) => {
+	const f = new (load('blob').File)([data], name, { type, lastModified: modified });
+	if (path) shared.relativePath(f, path);
+	return f;
+});
 api.onFaceValue((el, entries, list, vec) => H.setFormValue(api.ref(el),
 	entries && entries.map(([k, v]) => typeof v === 'string' ? [k, v] : [k, v.name, v.type, shared.blobBytes(v), v.lastModified]), list, vec));
 // Media elements are told of the source elements put in them and taken

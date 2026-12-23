@@ -9,11 +9,14 @@ import (
 
 // File is a file picked for a file input. Path, if set, is where it was
 // read from, which tells whether it is a file the input already has.
+// RelativePath is its path from the folder picked, by that folder's name,
+// as its webkitRelativePath has it, "" for a file not picked in a folder.
 type File struct {
-	Name, Type string
-	Data       []byte
-	Modified   time.Time
-	Path       string
+	Name, Type   string
+	Data         []byte
+	Modified     time.Time
+	Path         string
+	RelativePath string
 }
 
 // activationLife is how long a press or a key lets a page do what only

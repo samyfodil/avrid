@@ -720,7 +720,9 @@ func formBoundary() string {
 }
 
 // multipart serializes entries as multipart/form-data parted by
-// boundary, names and file names escaped as Chrome escapes them.
+// boundary, names and file names escaped as Chrome escapes them, a file
+// picked in a folder named by its path from it, as FormData::
+// EncodeMultiPartFormData names it.
 func multipart(entries []FormEntry, boundary string) []byte {
 	esc := strings.NewReplacer("\n", "%0A", "\r", "%0D", `"`, "%22")
 	var b []byte
@@ -731,7 +733,11 @@ func multipart(entries []FormEntry, boundary string) []byte {
 			if typ == "" {
 				typ = "application/octet-stream"
 			}
-			b = append(b, "; filename=\""+esc.Replace(e.File.Name)+"\"\r\nContent-Type: "+typ+"\r\n\r\n"...)
+			name := e.File.Name
+			if e.File.RelativePath != "" {
+				name = e.File.RelativePath
+			}
+			b = append(b, "; filename=\""+esc.Replace(name)+"\"\r\nContent-Type: "+typ+"\r\n\r\n"...)
 			b = append(b, e.File.Data...)
 		} else {
 			v := strings.ReplaceAll(strings.ReplaceAll(e.Value, "\r\n", "\n"), "\r", "\n")

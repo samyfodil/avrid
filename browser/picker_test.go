@@ -80,3 +80,55 @@ document.title = 'ready';
 	}
 	title("a.txt 2")
 }
+
+// TestPickerFolder clicks a file input with webkitdirectory: the picker
+// is asked for a folder, whose files the input gets, by their paths from
+// it.
+func TestPickerFolder(t *testing.T) {
+	top := folderTree(t)
+	pk := &fakePicker{paths: []string{top}, asked: make(chan window.FileDialog, 1)}
+	b, err := NewHeadless(200, 100, Options{Picker: pk, Fetch: func(r *Request) ([]byte, error) {
+		return []byte(`<!doctype html><body style=margin:0><input type=file webkitdirectory accept=".txt" style="display:block;width:200px;height:100px">
+<script>
+const i = document.querySelector('input');
+i.onchange = () => document.title = [...i.files].map(f => f.webkitRelativePath).join();
+document.title = 'ready';
+</script>`), nil
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := b.win.(*headless)
+	done := make(chan error, 1)
+	go func() { done <- b.Run("http://test/") }()
+	defer func() {
+		b.Stop()
+		<-done
+		b.Close()
+	}()
+	title := func(want string) {
+		t.Helper()
+		for end := time.Now().Add(10 * time.Second); time.Now().Before(end); time.Sleep(5 * time.Millisecond) {
+			h.mu.Lock()
+			got := h.title
+			h.mu.Unlock()
+			if got == want {
+				return
+			}
+		}
+		t.Fatalf("title %q, want %q", h.title, want)
+	}
+	title("ready")
+	for _, k := range []window.Kind{window.MouseMove, window.MouseDown, window.MouseUp} {
+		h.send(window.Event{Kind: k, X: 30, Y: 40})
+	}
+	select {
+	case d := <-pk.asked:
+		if want := (window.FileDialog{Title: "Select Folder to Upload", Directory: true}); !reflect.DeepEqual(d, want) {
+			t.Errorf("asked %+v, want %+v", d, want)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("the picker was not asked")
+	}
+	title("top/m.txt,top/sub/s.json,top/sub/deep/d.txt")
+}

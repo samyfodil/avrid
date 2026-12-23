@@ -84,7 +84,7 @@ class File extends Blob {
 	}
 	get name() { return files.get(this).name; }
 	get lastModified() { return files.get(this).lastModified; }
-	get webkitRelativePath() { return ''; }
+	get webkitRelativePath() { return files.get(this).path ?? ''; }
 }
 Object.defineProperty(File.prototype, Symbol.toStringTag, { configurable: true, value: 'File' });
 
@@ -92,22 +92,24 @@ internal.serializable(o => {
 	const b = blobs.get(o);
 	if (!b) return undefined;
 	const f = files.get(o);
-	return f ? ['File', [b.bytes, b.type, f.name, f.lastModified]] : ['Blob', [b.bytes, b.type]];
+	return f ? ['File', [b.bytes, b.type, f.name, f.lastModified, f.path]] : ['Blob', [b.bytes, b.type]];
 }, {
 	Blob: ([bytes, type]) => {
 		const o = Object.create(Blob.prototype);
 		blobs.set(o, { bytes, type });
 		return o;
 	},
-	File: ([bytes, type, name, lastModified]) => {
+	File: ([bytes, type, name, lastModified, path]) => {
 		const o = Object.create(File.prototype);
 		blobs.set(o, { bytes, type });
-		files.set(o, { name, lastModified });
+		files.set(o, { name, lastModified, path });
 		return o;
 	},
 });
 
 internal.blobBytes = b => blobs.get(b)?.bytes;
+// relativePath gives file f the path from the folder picked it was in.
+internal.relativePath = (f, path) => { files.get(f).path = path; };
 internal.blob = (bytes, type) => {
 	const out = Object.create(Blob.prototype);
 	blobs.set(out, { bytes, type: typeOf(type) });
