@@ -172,7 +172,7 @@ func (a *App) bindings(w *Window) map[string]js.Func {
 			return js.Object{{Name: "x", Value: x}, {Name: "y", Value: y}}, nil
 		}),
 	}
-	for name, fn := range a.dialogOps() {
+	for name, fn := range a.dialogOps(w) {
 		bs[name] = a.op(fn)
 	}
 	for _, t := range a.bound {

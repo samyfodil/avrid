@@ -9,12 +9,11 @@ func open(Options) (backend, error) { return nil, ErrUnsupported }
 // Dark reports whether the system is set to a dark appearance.
 func Dark() bool { return false }
 
-func pickFiles(f filter, multiple bool) ([]string, error) { return nil, ErrUnsupported }
+func openFiles(FileDialog, uintptr) ([]string, error) { return nil, ErrUnsupported }
 
 func message(MessageKind, string, string, bool) (bool, error) { return false, ErrUnsupported }
 func prompt(string, string, string) (string, bool, error)     { return "", false, ErrUnsupported }
-func saveFile(string) (string, error)                         { return "", ErrUnsupported }
-func pickFolder() (string, error)                             { return "", ErrUnsupported }
+func saveFile(FileDialog, uintptr) (string, error)            { return "", ErrUnsupported }
 func openURL(string) error                                    { return ErrUnsupported }
 
 func newTray(*Tray, TrayOptions, *image.NRGBA) (trayBackend, error) { return nil, ErrUnsupported }

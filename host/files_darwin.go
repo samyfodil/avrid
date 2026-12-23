@@ -3,9 +3,6 @@
 package host
 
 import (
-	"errors"
-	"fmt"
-	"os/exec"
 	"strconv"
 	"strings"
 )
@@ -13,24 +10,50 @@ import (
 // kindUTIs are the uniform type identifiers of the files of each kind.
 var kindUTIs = map[string]string{"image": "public.image", "video": "public.movie", "audio": "public.audio"}
 
-// pickFiles shows the system's open panel through osascript.
-func pickFiles(f filter, multiple bool) ([]string, error) {
-	choose := `choose file with prompt "Open"`
-	if !f.all() {
-		var types []string
-		for _, k := range f.kinds {
-			types = append(types, strconv.Quote(kindUTIs[k]))
-		}
-		for _, e := range f.exts {
-			types = append(types, strconv.Quote(e))
-		}
-		choose += " of type {" + strings.Join(types, ", ") + "}"
+// chooseArgs are the parameters for d of AppleScript's choose commands:
+// the prompt, item 1 of argv, the folder it starts in, item 2, and for
+// files the types of d's filters, all of which it offers at once.
+func chooseArgs(d FileDialog, title string) (string, []string) {
+	if d.Title != "" {
+		title = d.Title
 	}
-	if multiple {
+	params := " with prompt (item 1 of argv)"
+	argv := []string{title, d.Folder}
+	if d.Folder != "" {
+		params += " default location (POSIX file (item 2 of argv))"
+	}
+	return params, argv
+}
+
+// openFiles shows the system's open panel through osascript, offering
+// the types of all of d's filters, as AppleScript has one list of them.
+func openFiles(d FileDialog, _ uintptr) ([]string, error) {
+	choose, argv := chooseArgs(d, "Open")
+	if d.Directory {
+		choose = "choose folder" + choose
+	} else {
+		choose = "choose file" + choose
+		var types []string
+		for _, ff := range d.Filters {
+			f := fileFilter(ff.Types)
+			if f.all() {
+				continue
+			}
+			for _, k := range f.kinds {
+				types = append(types, strconv.Quote(kindUTIs[k]))
+			}
+			for _, e := range f.exts {
+				types = append(types, strconv.Quote(e))
+			}
+		}
+		if len(types) > 0 {
+			choose += " of type {" + strings.Join(types, ", ") + "}"
+		}
+	}
+	if d.Multiple {
 		choose += " with multiple selections allowed"
 	}
-	script := []string{
-		"activate",
+	out, _, err := osascript([]string{
 		"set picked to (" + choose + ")",
 		"if class of picked is not list then set picked to {picked}",
 		`set out to ""`,
@@ -38,23 +61,21 @@ func pickFiles(f filter, multiple bool) ([]string, error) {
 		"set out to out & POSIX path of f & linefeed",
 		"end repeat",
 		"out",
-	}
-	var args []string
-	for _, l := range script {
-		args = append(args, "-e", l)
-	}
-	out, err := exec.Command("osascript", args...).Output()
-	if exit := (*exec.ExitError)(nil); errors.As(err, &exit) && strings.Contains(string(exit.Stderr), "-128") {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, fmt.Errorf("window: file dialog: %w", err)
-	}
+	}, argv...)
 	var paths []string
-	for p := range strings.SplitSeq(strings.TrimRight(string(out), "\n"), "\n") {
+	for p := range strings.SplitSeq(out, "\n") {
 		if p != "" {
+			if d.Directory && p != "/" {
+				p = strings.TrimSuffix(p, "/")
+			}
 			paths = append(paths, p)
 		}
 	}
-	return paths, nil
+	return paths, err
+}
+
+func saveFile(d FileDialog, _ uintptr) (string, error) {
+	choose, argv := chooseArgs(d, "Save")
+	path, _, err := osascript([]string{`POSIX path of (choose file name` + choose + ` default name (item 3 of argv))`}, append(argv, d.Name)...)
+	return path, err
 }

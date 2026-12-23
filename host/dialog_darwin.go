@@ -54,13 +54,3 @@ func prompt(title, text, value string) (string, bool, error) {
 		"text returned of r",
 	}, title, text, value)
 }
-
-func saveFile(name string) (string, error) {
-	path, _, err := osascript([]string{`POSIX path of (choose file name with prompt "Save" default name (item 1 of argv))`}, name)
-	return path, err
-}
-
-func pickFolder() (string, error) {
-	path, _, err := osascript([]string{`POSIX path of (choose folder with prompt "Open")`})
-	return strings.TrimSuffix(path, "/"), err
-}

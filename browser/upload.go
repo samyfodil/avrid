@@ -238,7 +238,7 @@ func (f *FileChooser) SetFiles(ctx context.Context, files ...InputFile) error {
 // goroutine of the page's choosers, in place of the picker: while it is
 // set, no picker shows and the input gets no files until fn gives them.
 // Without it a picker closes at once, as headless Chrome's does, unless
-// Options.PickFiles shows one. Nil stops it.
+// Options.Picker, or the page's window, shows one. Nil stops it.
 func (p *Page) OnFileChooser(fn func(*FileChooser)) error {
 	return p.choosers.set("chooser", fn)
 }

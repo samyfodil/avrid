@@ -347,8 +347,8 @@ func (a *App) tabOptions(w *Window) browser.Options {
 	if opt.Navigation == nil {
 		opt.Navigation = stayHome
 	}
-	if a.native && opt.PickFiles == nil {
-		opt.PickFiles = host.PickFiles
+	if a.native && opt.Picker == nil {
+		opt.Picker = windowPicker{w}
 	}
 	if a.native && opt.Dialog == nil {
 		opt.Dialog = w.pageDialog

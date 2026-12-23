@@ -130,8 +130,8 @@ whose `Element` is the input's ref, which `aria-ref=` locators find, whose `IsMu
 whether it takes more than one file, and whose `SetFiles` gives it files as `SetInputFiles` does.
 Without one a picker closes at once, as headless Chrome's does: the input fires `cancel` and
 keeps its files, as Chrome does with its `FilePickerEventsFix`, which Chrome 143 does not have
-yet; Chrome 143 clears them, firing `input` and `change`. In a window, `Options.PickFiles` shows
-the program's own picker instead, and a file the user picks fires `input` and `change` even if
+yet; Chrome 143 clears them, firing `input` and `change`. In a window, `Options.Picker`, or the
+window where it shows dialogs, as a `host.Window` does, shows the program's own picker instead, and a file the user picks fires `input` and `change` even if
 the input had it. A script `Evaluate` runs has the user's activation, as under Playwright, so its
 click on a file input, or `showPicker` on one, opens a picker; `showPicker` on a date or color
 input or a select makes Chrome's checks and shows nothing, as headless Chrome shows nothing, and a

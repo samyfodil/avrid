@@ -39,6 +39,13 @@ func TestDialogsLinux(t *testing.T) {
 			return "", ok, err
 		}
 	}
+	// open picks files, as the cases' other dialogs are shown.
+	open := func(d FileDialog) func() (string, bool, error) {
+		return func() (string, bool, error) {
+			paths, err := OpenFiles(d)
+			return strings.Join(paths, "|"), true, err
+		}
+	}
 	type result struct {
 		s  string
 		ok bool
@@ -61,10 +68,24 @@ func TestDialogsLinux(t *testing.T) {
 			"--question --title=T --text=sure? --no-markup --ok-label=OK --cancel-label=Cancel", result{"", false}},
 		{"zenity", "typed", func() (string, bool, error) { return Prompt("T", "name?", "bob") },
 			"--entry --title=T --text=name? --entry-text=bob", result{"typed", true}},
-		{"zenity", "/home/u/out.txt", func() (string, bool, error) { p, err := SaveFile("out.txt"); return p, true, err },
+		{"zenity", "/home/u/out.txt", func() (string, bool, error) { p, err := SaveFile(FileDialog{Name: "out.txt"}); return p, true, err },
 			"--file-selection --title=Save --save --confirm-overwrite --filename=/home/u/out.txt", result{"/home/u/out.txt", true}},
 		{"zenity", "", func() (string, bool, error) { p, err := PickFolder(); return p, true, err },
 			"--file-selection --title=Open --directory", result{"", true}},
+		{"zenity", "/srv/x/a.md", open(FileDialog{Title: "Pick", Folder: "/srv/x/", Filters: []FileFilter{{Name: "Pics", Types: ".png"}, {Types: "*/*"}, {Types: ".md,.txt"}}}),
+			"--file-selection --title=Pick --filename=/srv/x/ --file-filter=Pics | *.png *.PNG --file-filter=Accepted files | *.md *.MD *.txt *.TXT --file-filter=All files | *",
+			result{"/srv/x/a.md", true}},
+		{"zenity", "/a\n/b", open(FileDialog{Directory: true, Multiple: true, Filters: []FileFilter{{Types: ".png"}}}),
+			"--file-selection --title=Open --directory --multiple --separator= ", result{"/a|/b", true}},
+		{"zenity", "/srv/a.md", func() (string, bool, error) {
+			p, err := SaveFile(FileDialog{Title: "Export", Folder: "/srv", Name: "a.md", Filters: []FileFilter{{Types: ".md"}}})
+			return p, true, err
+		}, "--file-selection --title=Export --save --confirm-overwrite --filename=/srv/a.md --file-filter=Accepted files | *.md *.MD --file-filter=All files | *",
+			result{"/srv/a.md", true}},
+		{"kdialog", "/srv/x/a.png", open(FileDialog{Title: "Pick", Folder: "/srv/x", Filters: []FileFilter{{Name: "Pics", Types: ".png"}, {Types: ".md"}}}),
+			"--title Pick --getopenfilename /srv/x/ *.png *.PNG|Pics *.md *.MD|Accepted files", result{"/srv/x/a.png", true}},
+		{"kdialog", "/home/u/a\n/home/u/b", open(FileDialog{Directory: true, Multiple: true}),
+			"--title Open --getexistingdirectory --multiple --separate-output /home/u", result{"/home/u/a|/home/u/b", true}},
 		{"kdialog", "x", msg(WarningMessage, "T", "w", false),
 			"--title T --sorry w", result{"", true}},
 		{"kdialog", "", msg(WarningMessage, "T", "sure?", true),
@@ -73,7 +94,7 @@ func TestDialogsLinux(t *testing.T) {
 			"--title T --yesno q?", result{"", true}},
 		{"kdialog", "typed", func() (string, bool, error) { return Prompt("T", "name?", "bob") },
 			"--title T --inputbox name? bob", result{"typed", true}},
-		{"kdialog", "/tmp/a", func() (string, bool, error) { p, err := SaveFile("/tmp/a"); return p, true, err },
+		{"kdialog", "/tmp/a", func() (string, bool, error) { p, err := SaveFile(FileDialog{Name: "/tmp/a"}); return p, true, err },
 			"--title Save --getsavefilename /tmp/a", result{"/tmp/a", true}},
 		{"kdialog", "/home/u/d", func() (string, bool, error) { p, err := PickFolder(); return p, true, err },
 			"--title Open --getexistingdirectory /home/u", result{"/home/u/d", true}},

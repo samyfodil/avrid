@@ -1,6 +1,8 @@
 package desktop
 
 import (
+	"context"
+	"encoding/json"
 	"fmt"
 
 	"github.com/samyfodil/avrid/host"
@@ -18,15 +20,77 @@ const (
 	QuestionMessage = host.QuestionMessage
 )
 
+// FileDialog is what a dialog for opening files or a folder, or for
+// saving a file, offers: its title, the folder it starts in, the name it
+// suggests, the kinds of files it offers, by a file input's accept
+// types, and whether it picks several or folders.
+type (
+	FileDialog = host.FileDialog
+	FileFilter = host.FileFilter
+)
+
+// OpenFiles shows the system's dialog for the user to pick files, or
+// folders, as d says, in front of the app's first window, and returns
+// their paths, none if they picked none. It and the other dialogs return
+// once the user closes them, so the page's goroutine, which bound methods
+// and OnDomReady run on, would wait for them: show them from a goroutine
+// of the program's, or from the page with the runtime's.
+func (a *App) OpenFiles(d FileDialog) ([]string, error) { return a.main.OpenFiles(d) }
+
+// SaveFile has the user choose where to save a file, as d says, in front
+// of the app's first window, and returns the path, "" if they chose
+// none; the user agreed to replace a file there.
+func (a *App) SaveFile(d FileDialog) (string, error) { return a.main.SaveFile(d) }
+
+// OpenFiles is App.OpenFiles, the dialog in front of w.
+func (w *Window) OpenFiles(d FileDialog) ([]string, error) { return w.dialogs().OpenFiles(d) }
+
+// SaveFile is App.SaveFile, the dialog in front of w.
+func (w *Window) SaveFile(d FileDialog) (string, error) { return w.dialogs().SaveFile(d) }
+
+// fileDialogs shows the system's file dialogs.
+type fileDialogs interface {
+	OpenFiles(FileDialog) ([]string, error)
+	SaveFile(FileDialog) (string, error)
+}
+
+// windowPicker shows the dialogs of a window's file inputs, in front of
+// it.
+type windowPicker struct{ w *Window }
+
+func (p windowPicker) OpenFiles(_ context.Context, d FileDialog) ([]string, error) {
+	return p.w.OpenFiles(d)
+}
+
+func (p windowPicker) SaveFile(_ context.Context, d FileDialog) (string, error) {
+	return p.w.SaveFile(d)
+}
+
+// hostDialogs are the system's dialogs of no window.
+type hostDialogs struct{}
+
+func (hostDialogs) OpenFiles(d FileDialog) ([]string, error) { return host.OpenFiles(d) }
+func (hostDialogs) SaveFile(d FileDialog) (string, error)    { return host.SaveFile(d) }
+
+// dialogs are those of the window's, where it is open and shows them.
+func (w *Window) dialogs() fileDialogs {
+	w.app.mu.Lock()
+	f := w.frame
+	w.app.mu.Unlock()
+	if f != nil {
+		if d, ok := f.Window.(fileDialogs); ok {
+			return d
+		}
+	}
+	return hostDialogs{}
+}
+
 // OpenFileDialog shows the system's dialog for the user to pick a file of
 // the types accept names, as a file input's accept attribute does
 // ("image/*,.pdf", "" for any), and returns its path, "" if they picked
-// none. It and the other dialogs return once the user closes them, so
-// the page's goroutine, which bound methods and OnDomReady run on, would
-// wait for them, the window too: show them from a goroutine of the
-// program's, or from the page with the runtime's.
+// none, as OpenFiles does.
 func (a *App) OpenFileDialog(accept string) (string, error) {
-	paths, err := host.PickFiles(accept, false)
+	paths, err := a.OpenFiles(acceptDialog(accept, false))
 	if len(paths) == 0 {
 		return "", err
 	}
@@ -35,17 +99,48 @@ func (a *App) OpenFileDialog(accept string) (string, error) {
 
 // OpenMultipleFilesDialog is OpenFileDialog for any number of files.
 func (a *App) OpenMultipleFilesDialog(accept string) ([]string, error) {
-	return host.PickFiles(accept, true)
+	return a.OpenFiles(acceptDialog(accept, true))
 }
 
 // OpenDirectoryDialog has the user pick a folder and returns its path,
 // "" if they picked none.
-func (a *App) OpenDirectoryDialog() (string, error) { return host.PickFolder() }
+func (a *App) OpenDirectoryDialog() (string, error) {
+	paths, err := a.OpenFiles(FileDialog{Directory: true})
+	if len(paths) == 0 {
+		return "", err
+	}
+	return paths[0], err
+}
 
 // SaveFileDialog has the user choose where to save a file, suggesting
-// name, and returns the path, "" if they chose none; the user agreed to
-// replace a file there.
-func (a *App) SaveFileDialog(name string) (string, error) { return host.SaveFile(name) }
+// name, as SaveFile does.
+func (a *App) SaveFileDialog(name string) (string, error) { return a.SaveFile(FileDialog{Name: name}) }
+
+// acceptDialog is the dialog for files of the types accept names, one
+// or, if multiple, several.
+func acceptDialog(accept string, multiple bool) FileDialog {
+	return FileDialog{Filters: []FileFilter{{Types: accept}}, Multiple: multiple}
+}
+
+// pageDialog is a file dialog as the runtime asks for one, in JSON.
+type pageDialog struct {
+	Title, Folder, Name string
+	Filters             []struct{ Name, Types string }
+	Multiple, Directory bool
+}
+
+// fileDialog is the dialog the runtime asks for in JSON s.
+func fileDialog(s string) (FileDialog, error) {
+	var p pageDialog
+	if err := json.Unmarshal([]byte(s), &p); err != nil {
+		return FileDialog{}, js.TypeError("a file dialog's options: %v", err)
+	}
+	d := FileDialog{Title: p.Title, Folder: p.Folder, Name: p.Name, Multiple: p.Multiple, Directory: p.Directory}
+	for _, f := range p.Filters {
+		d.Filters = append(d.Filters, FileFilter{Name: f.Name, Types: f.Types})
+	}
+	return d, nil
+}
 
 // MessageDialog tells the user text, titled title, with an OK button, OK
 // and Cancel if cancel, or Yes and No for a QuestionMessage, and returns
@@ -93,16 +188,19 @@ func (a *App) showDialog(c *js.Call, show func() (any, error)) *js.Pending {
 
 // dialogOps are the runtime's dialogs, and its OpenURL, which may wait
 // for the system's bus for seconds.
-func (a *App) dialogOps() map[string]js.Func {
+func (a *App) dialogOps(w *Window) map[string]js.Func {
 	return map[string]js.Func{
 		opPrefix + "openFile": func(c *js.Call) (any, error) {
-			accept, multiple := c.Arg(0).String(), c.Arg(1).Bool()
+			d, err := fileDialog(c.Arg(0).String())
+			if err != nil {
+				return nil, err
+			}
 			return a.showDialog(c, func() (any, error) {
-				paths, err := host.PickFiles(accept, multiple)
+				paths, err := w.OpenFiles(d)
 				switch {
 				case err != nil:
 					return nil, err
-				case multiple:
+				case d.Multiple:
 					return append([]string{}, paths...), nil
 				case len(paths) == 0:
 					return "", nil
@@ -110,12 +208,12 @@ func (a *App) dialogOps() map[string]js.Func {
 				return paths[0], nil
 			}), nil
 		},
-		opPrefix + "openDirectory": func(c *js.Call) (any, error) {
-			return a.showDialog(c, func() (any, error) { return host.PickFolder() }), nil
-		},
 		opPrefix + "saveFile": func(c *js.Call) (any, error) {
-			name := c.Arg(0).String()
-			return a.showDialog(c, func() (any, error) { return host.SaveFile(name) }), nil
+			d, err := fileDialog(c.Arg(0).String())
+			if err != nil {
+				return nil, err
+			}
+			return a.showDialog(c, func() (any, error) { return w.SaveFile(d) }), nil
 		},
 		opPrefix + "message": func(c *js.Call) (any, error) {
 			kind, ok := map[string]MessageKind{"info": InfoMessage, "warning": WarningMessage, "error": ErrorMessage, "question": QuestionMessage}[c.Arg(0).String()]

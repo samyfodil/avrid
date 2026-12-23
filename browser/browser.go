@@ -108,12 +108,12 @@ type Options struct {
 	GPU GPUMode
 	// Dark shows pages a system in dark mode, as page.Options.Dark does.
 	Dark bool
-	// PickFiles has the user pick files for a page's file input, in a
-	// dialog it shows until they do, taking what the input's accept
-	// attribute names and whether it takes more than one, and returns
-	// their paths, none if the user picked none. Nil leaves file inputs
-	// without files.
-	PickFiles func(accept string, multiple bool) ([]string, error)
+	// Picker shows the dialogs of a page's file inputs, the types their
+	// accept attributes name and whether they take more than one. Nil
+	// has the tab's window show them where it shows dialogs, as
+	// host.Window does, and leaves file inputs without files where it
+	// does not.
+	Picker FilePicker
 	// Drag takes the drags the mouse takes out of the page, as a window
 	// system takes them to other programs; nil hands them to the window,
 	// where it takes them, as host.Window does, and keeps them in the
@@ -166,7 +166,7 @@ type Options struct {
 	watched       func() bool
 	// chooser, if set, is told of each file picker a page opens for file
 	// input in, on the page's goroutine, and reports whether it takes it
-	// in place of PickFiles.
+	// in place of the picker.
 	chooser func(rt *js.Runtime, in page.Node, multiple bool) bool
 	// download, if set, is told of each file a page downloads: where it
 	// came from, the name Chrome suggests for it, its bytes as they come,

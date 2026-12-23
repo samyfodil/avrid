@@ -6,7 +6,7 @@ const take = name => {
 	delete window[name];
 };
 for (const op of ['emit', 'ready', 'title', 'quit', 'close', 'size', 'minSize', 'maxSize', 'move', 'center', 'minimize', 'getSize', 'getPosition',
-	'toggleMaximize', 'startMove', 'startResize', 'openFile', 'openDirectory', 'saveFile', 'message', 'openURL'])
+	'toggleMaximize', 'startMove', 'startResize', 'openFile', 'saveFile', 'message', 'openURL'])
 	take(ops + op);
 for (const [path, types] of Object.entries(bindings))
 	for (const [type, methods] of Object.entries(types))
@@ -25,6 +25,17 @@ for (const [path, types] of Object.entries(bindings)) {
 		for (const m of methods) t[m] = taken[name(path, type, m)];
 	}
 }
+
+// fileDialog is the JSON of a file dialog's options o, where o is not
+// an object its accept types or the name it suggests, as key says, with
+// force's flags.
+const fileDialog = (o, key, force) => {
+	if (o === null || typeof o !== 'object')
+		o = key === 'accept' ? {filters: [{types: o ?? ''}]} : key === 'name' ? {name: o ?? ''} : {};
+	const filters = o.filters == null ? [] : Array.from(o.filters, f => ({name: String(f?.name ?? ''), types: String(f?.types ?? '')}));
+	return JSON.stringify({title: String(o.title ?? ''), folder: String(o.folder ?? ''), name: String(o.name ?? ''), filters,
+		multiple: Boolean(force.multiple ?? o.multiple), directory: Boolean(force.directory ?? o.directory)});
+};
 
 const listeners = new Map();
 
@@ -77,10 +88,10 @@ const runtime = {
 	WindowStartMove: () => { op('startMove')(); },
 	WindowStartResize: edge => { op('startResize')(String(edge)); },
 	WindowClose: () => { op('close')(); },
-	OpenFileDialog: accept => op('openFile')(String(accept ?? ''), false),
-	OpenMultipleFilesDialog: accept => op('openFile')(String(accept ?? ''), true),
-	OpenDirectoryDialog: () => op('openDirectory')(),
-	SaveFileDialog: name => op('saveFile')(String(name ?? '')),
+	OpenFileDialog: o => op('openFile')(fileDialog(o, 'accept', {multiple: false})),
+	OpenMultipleFilesDialog: o => op('openFile')(fileDialog(o, 'accept', {multiple: true})),
+	OpenDirectoryDialog: o => op('openFile')(fileDialog(o, '', {directory: true})),
+	SaveFileDialog: o => op('saveFile')(fileDialog(o, 'name', {multiple: false})),
 	MessageDialog: ({type = 'info', title = '', message = '', cancel = false} = {}) =>
 		op('message')(String(type), String(title), String(message), Boolean(cancel)),
 	OpenURL: url => op('openURL')(String(url ?? '')),

@@ -18,10 +18,12 @@ export function WindowToggleMaximize(): void;
 export function WindowStartMove(): void;
 export function WindowStartResize(edge: 'top' | 'bottom' | 'left' | 'right' | 'top-left' | 'top-right' | 'bottom-left' | 'bottom-right'): void;
 export function WindowClose(): void;
-export function OpenFileDialog(accept?: string): Promise<string>;
-export function OpenMultipleFilesDialog(accept?: string): Promise<string[]>;
-export function OpenDirectoryDialog(): Promise<string>;
-export function SaveFileDialog(name?: string): Promise<string>;
+export interface FileDialogOptions {title?: string, folder?: string, filters?: {name?: string, types: string}[]}
+export function OpenFileDialog(options?: string | FileDialogOptions): Promise<string>;
+export function OpenMultipleFilesDialog(options?: string | FileDialogOptions): Promise<string[]>;
+export function OpenDirectoryDialog(options: {title?: string, folder?: string, multiple: true}): Promise<string[]>;
+export function OpenDirectoryDialog(options?: {title?: string, folder?: string}): Promise<string>;
+export function SaveFileDialog(options?: string | (FileDialogOptions & {name?: string})): Promise<string>;
 export function MessageDialog(options: {type?: 'info' | 'warning' | 'error' | 'question', title?: string, message?: string, cancel?: boolean}): Promise<boolean>;
 export function OpenURL(url: string): Promise<void>;
 export function OnDrop(callback: (drop: {x: number, y: number, items: {type: 'text/plain' | 'text/uri-list' | 'text/html', data: string}[], files: string[]}) => void): () => void;

@@ -56,8 +56,7 @@ func open(c *browser.Context, win browser.Window, opt Options) (*Viewer, error) 
 	if err != nil {
 		return nil, err
 	}
-	p, err := c.NewWindowPage(win, browser.WindowOptions{Chrome: bar, GPU: opt.GPU, Frames: opt.Frames,
-		PickFiles: host.PickFiles})
+	p, err := c.NewWindowPage(win, browser.WindowOptions{Chrome: bar, GPU: opt.GPU, Frames: opt.Frames})
 	if err != nil {
 		bar.p.Close()
 		return nil, err

@@ -25,11 +25,12 @@ func Message(kind MessageKind, title, text string, cancel bool) (bool, error) {
 // ErrUnsupported.
 func Prompt(title, text, value string) (string, bool, error) { return prompt(title, text, value) }
 
-// SaveFile shows a dialog for the user to choose where to save a file,
-// suggesting name, and returns the path chosen, which they agreed to
-// replace a file at, "" if they chose none.
-func SaveFile(name string) (string, error) { return saveFile(name) }
-
 // PickFolder shows a dialog for the user to pick a folder and returns its
 // path, "" if they picked none.
-func PickFolder() (string, error) { return pickFolder() }
+func PickFolder() (string, error) {
+	paths, err := OpenFiles(FileDialog{Directory: true})
+	if len(paths) == 0 {
+		return "", err
+	}
+	return paths[0], err
+}
