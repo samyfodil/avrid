@@ -1,6 +1,7 @@
 package browser
 
 import (
+	"context"
 	"fmt"
 	"mime"
 	"os"
@@ -22,11 +23,21 @@ type picked struct {
 }
 
 // pickFiles has the user pick files for file input in of the page rt
-// runs, in Options.PickFiles's dialog, which runs while the page does.
-func (b *Tab) pickFiles(rt *js.Runtime, in page.Node, accept string, multiple bool) {
+// runs, in pk's dialog, which runs while the page does.
+func (b *Tab) pickFiles(pk FilePicker, rt *js.Runtime, in page.Node, accept string, multiple bool) {
 	b.picking = true
+	ctx, cancel := context.WithCancel(context.Background())
+	stop := b.stop
+	go func() {
+		select {
+		case <-stop:
+		case <-ctx.Done():
+		}
+		cancel()
+	}()
 	panics.Go(func() {
-		paths, err := b.opt.PickFiles(accept, multiple)
+		defer cancel()
+		paths, err := pk.OpenFiles(ctx, acceptDialog(accept, multiple))
 		if err != nil {
 			b.logError(fmt.Errorf("file dialog: %w", err))
 		}

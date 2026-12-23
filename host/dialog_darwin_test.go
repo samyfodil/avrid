@@ -65,10 +65,22 @@ echo "$ANSWER"
 			"sure?|", result{"", false}},
 		{"typed", func() (string, bool, error) { return Prompt("T", "name?", "bob") },
 			"T|name?|bob", result{"typed", true}},
-		{"/Users/u/out.txt", func() (string, bool, error) { p, err := SaveFile("out.txt"); return p, true, err },
-			"out.txt", result{"/Users/u/out.txt", true}},
+		{"/Users/u/out.txt", func() (string, bool, error) { p, err := SaveFile(FileDialog{Name: "out.txt"}); return p, true, err },
+			"Save||out.txt", result{"/Users/u/out.txt", true}},
+		{"/srv/out.txt", func() (string, bool, error) {
+			p, err := SaveFile(FileDialog{Title: "Export", Folder: "/srv", Name: "out.txt"})
+			return p, true, err
+		}, "Export|/srv|out.txt", result{"/srv/out.txt", true}},
 		{"/Users/u/d/", func() (string, bool, error) { p, err := PickFolder(); return p, true, err },
-			"", result{"/Users/u/d", true}},
+			"Open|", result{"/Users/u/d", true}},
+		{"/a/b.png\n/c.md", func() (string, bool, error) {
+			paths, err := OpenFiles(FileDialog{Title: "Pick", Folder: "/a", Multiple: true, Filters: []FileFilter{{Types: "image/*"}, {Types: ".md"}}})
+			return strings.Join(paths, "+"), true, err
+		}, "Pick|/a", result{"/a/b.png+/c.md", true}},
+		{"/a/\n/b/", func() (string, bool, error) {
+			paths, err := OpenFiles(FileDialog{Directory: true, Multiple: true})
+			return strings.Join(paths, "+"), true, err
+		}, "Open|", result{"/a+/b", true}},
 	} {
 		t.Setenv("ANSWER", c.answer)
 		s, ok, err := c.run()

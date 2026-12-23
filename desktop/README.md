@@ -66,8 +66,8 @@ It is a package of avrid's module, so an app requires `github.com/samyfodil/avri
 | `(*App).SetTitle(string)` | Sets the window's title. The page's `<title>` does not. |
 | `(*App).SetSize(w, h)`, `Size() (w, h)` | Asks for the window's size, px, within its bounds; the size it has. |
 | `(*App).SetMinSize(w, h)`, `SetMaxSize(w, h)` | Bound the size the user can give the window, 0 for no bound. |
-| `(*App).OpenFileDialog(accept)`, `OpenMultipleFilesDialog(accept)` | The system's dialog to pick files of the types `accept` names, as a file input's attribute does (`"image/*,.pdf"`); their paths. |
-| `(*App).OpenDirectoryDialog()`, `SaveFileDialog(name)` | A folder to open; where to save a file, suggesting `name`, replacing one the user agreed to. |
+| `(*App).OpenFiles(FileDialog)`, `SaveFile(FileDialog)` | The system's dialog, in front of the first window, to pick files or folders, or where to save a file, replacing one the user agreed to: its `Title`, the `Folder` it starts in, the `Name` it suggests, the `Filters` it offers, each a `Name` and `Types` as a file input's accept attribute has them (`"image/*,.pdf"`), and whether it takes `Multiple` or picks a `Directory`. `(*Window).OpenFiles` and `SaveFile` show them in front of that window. |
+| `(*App).OpenFileDialog(accept)`, `OpenMultipleFilesDialog(accept)`, `OpenDirectoryDialog()`, `SaveFileDialog(name)` | `OpenFiles` and `SaveFile` of files of the types `accept` names, of a folder and of a name to suggest. |
 | `(*App).MessageDialog(kind, title, text, cancel)` | Tells the user `text` (`InfoMessage`, `WarningMessage`, `ErrorMessage`) with OK, or OK and Cancel, or asks a `QuestionMessage`, Yes or No; whether they chose OK or Yes. The dialogs return once the user closes them: show them from a goroutine of the program's, as the page's would wait for them, or from the page with the runtime's. |
 | `(*App).OpenURL(url)` | Opens an `http` or `https` URL in the person's default browser (macOS's `NSWorkspace`, Windows' `ShellExecute`, Linux's desktop portal or `xdg-open`); returns once the system took it. Other schemes are refused. |
 | `(*App).SetPosition(x, y)`, `Position() (x, y, ok)`, `Center()` | Move the window, its frame's top left corner from the main screen's; where it is. Wayland tells programs no positions and does not move them: `ok` is false there. |
@@ -306,7 +306,7 @@ The page's runtime is at `window.runtime` (and in the generated `runtime.js`):
 | `WindowMinimize()` | Minimizes the page's window. |
 | `WindowToggleMaximize()` | Maximizes the page's window, or gives it back the size and place it had. |
 | `WindowStartMove()`, `WindowStartResize(edge)` | From a `mousedown` listener of the main button, on the title bar or border a frameless window draws itself, have the system move the window, or resize it from `edge` (`top`, `bottom-right` and the like), as the pointer moves. |
-| `OpenFileDialog(accept)`, `OpenMultipleFilesDialog(accept)`, `OpenDirectoryDialog()`, `SaveFileDialog(name)` | The system's dialogs, as the `App`'s: a promise of the path, `""` if the user chose none, or of the paths. |
+| `OpenFileDialog(options)`, `OpenMultipleFilesDialog(options)`, `OpenDirectoryDialog(options)`, `SaveFileDialog(options)` | The system's dialogs, in front of the page's window, as the `Window`'s: a promise of the path, `""` if the user chose none, or of the paths. `options` are `{title, folder, filters: [{name, types}]}`, with `name` for a save dialog and `multiple` for a folder one, or a string: the accept types of a file dialog, the name a save one suggests. |
 | `MessageDialog({type, title, message, cancel})` | A message, `type` `info`, `warning`, `error` or `question`: a promise of whether the user chose OK or Yes. |
 | `OpenURL(url)` | Opens an `http` or `https` URL in the person's browser, as the `App`'s: a promise settled once the system took it. |
 | `OnDrop(callback)` | Calls `callback({x, y, items, files})` as the user drops data from another program on the window: `files` the paths of the files, `items` the `{type, data}` of the text, link and HTML. Returns the function that stops it. |
@@ -456,7 +456,8 @@ program that runs a tab:
   Sizes and positions are in px, points on macOS, with no scaling for high-DPI screens yet. No
   maximize from Go yet.
 - **Dialogs** are the system's: zenity's or kdialog's on Linux, AppKit's through `osascript` on
-  macOS, the shell's on Windows. The page's file inputs, `alert`, `confirm` and `prompt` use them
+  macOS, the shell's on Windows, where the file dialogs are their windows'; elsewhere they are the
+  app's, and macOS offers all of a dialog's file types at once. The page's file inputs, `alert`, `confirm` and `prompt` use them
   in an app's own window, where `Browser` does not answer them; the page waits for them, as for a
   browser's. Windows has no dialog for a line of text: `prompt` gives `null` there. The runtime's
   dialogs leave the page running, one goroutine of the app's showing them in turn.

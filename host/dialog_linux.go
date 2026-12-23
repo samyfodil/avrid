@@ -5,9 +5,7 @@ package host
 import (
 	"errors"
 	"fmt"
-	"os"
 	"os/exec"
-	"path/filepath"
 	"strings"
 )
 
@@ -58,24 +56,4 @@ func message(kind MessageKind, title, text string, cancel bool) (bool, error) {
 func prompt(title, text, value string) (string, bool, error) {
 	return dialog([]string{"--entry", "--title=" + title, "--text=" + text, "--entry-text=" + value},
 		[]string{"--title", title, "--inputbox", text, value})
-}
-
-func saveFile(name string) (string, error) {
-	start := name
-	if dir, err := os.UserHomeDir(); err == nil && !filepath.IsAbs(name) {
-		start = filepath.Join(dir, name)
-	}
-	path, _, err := dialog([]string{"--file-selection", "--title=Save", "--save", "--confirm-overwrite", "--filename=" + start},
-		[]string{"--title", "Save", "--getsavefilename", start})
-	return path, err
-}
-
-func pickFolder() (string, error) {
-	dir, err := os.UserHomeDir()
-	if err != nil {
-		dir = "."
-	}
-	path, _, err := dialog([]string{"--file-selection", "--title=Open", "--directory"},
-		[]string{"--title", "Open", "--getexistingdirectory", dir})
-	return path, err
 }

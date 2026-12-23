@@ -65,9 +65,9 @@ type WindowOptions struct {
 	// GPU and Frames are as Options has them.
 	GPU    GPUMode
 	Frames io.Writer
-	// PickFiles has the user pick files for the page's file inputs, as
-	// Options has it.
-	PickFiles func(accept string, multiple bool) ([]string, error)
+	// Picker shows the dialogs of the page's file inputs, as Options has
+	// it.
+	Picker FilePicker
 }
 
 // ErrWindowInProcess is NewWindowPage's error for a context in a process
@@ -89,7 +89,7 @@ func (c *Context) NewWindowPage(win Window, opt WindowOptions) (*Page, error) {
 	}
 	p := &Page{c: c, ended: make(chan struct{}), dead: make(chan struct{})}
 	o := c.tabOptions(p)
-	o.Chrome, o.GPU, o.Frames, o.PickFiles = opt.Chrome, opt.GPU, opt.Frames, opt.PickFiles
+	o.Chrome, o.GPU, o.Frames, o.Picker = opt.Chrome, opt.GPU, opt.Frames, opt.Picker
 	// A window's first page takes the place of its blank one, as a
 	// browser's does.
 	o.blankEntry = false

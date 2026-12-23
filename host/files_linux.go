@@ -3,59 +3,104 @@
 package host
 
 import (
-	"errors"
-	"fmt"
 	"os"
-	"os/exec"
+	"path/filepath"
 	"strings"
 )
 
-// pickFiles shows GNOME's file dialog through zenity, or KDE's through
+// globs are the patterns of the files with exts, in either case.
+func globs(exts []string) []string {
+	var gs []string
+	for _, e := range exts {
+		gs = append(gs, "*."+e, "*."+strings.ToUpper(e))
+	}
+	return gs
+}
+
+// dialogArgs are the arguments for d's filters and starting point of
+// zenity and of kdialog, which starts at start, a folder or a path.
+func dialogArgs(d FileDialog, start string) (z, k []string) {
+	if start != "" {
+		z = append(z, "--filename="+start)
+	}
+	k = append(k, start)
+	if d.Directory {
+		return z, k
+	}
+	fs := dialogFilters(d)
+	if len(fs) == 1 {
+		return z, k
+	}
+	var kf []string
+	for _, f := range fs {
+		if f.exts == nil {
+			z = append(z, "--file-filter="+f.name+" | *")
+			continue
+		}
+		g := strings.Join(globs(f.exts), " ")
+		z = append(z, "--file-filter="+f.name+" | "+g)
+		kf = append(kf, g+"|"+f.name)
+	}
+	return z, append(k, strings.Join(kf, "\n"))
+}
+
+// home is the user's home folder, the folder dialogs start in.
+func home() string {
+	if dir, err := os.UserHomeDir(); err == nil {
+		return dir
+	}
+	return "."
+}
+
+// openFiles shows GNOME's file dialog through zenity, or KDE's through
 // kdialog, whichever the system has.
-func pickFiles(f filter, multiple bool) ([]string, error) {
-	var cmd *exec.Cmd
-	var globs []string
-	for _, e := range f.allExts() {
-		globs = append(globs, "*."+e, "*."+strings.ToUpper(e))
+func openFiles(d FileDialog, _ uintptr) ([]string, error) {
+	title := d.Title
+	if title == "" {
+		title = "Open"
 	}
-	if p, err := exec.LookPath("zenity"); err == nil {
-		args := []string{"--file-selection", "--title=Open"}
-		if multiple {
-			args = append(args, "--multiple", "--separator=\n")
-		}
-		if !f.all() {
-			args = append(args, "--file-filter="+f.name()+" | "+strings.Join(globs, " "), "--file-filter=All files | *")
-		}
-		cmd = exec.Command(p, args...)
-	} else if p, err := exec.LookPath("kdialog"); err == nil {
-		args := []string{"--title", "Open", "--getopenfilename"}
-		if multiple {
-			args = append(args, "--multiple", "--separate-output")
-		}
-		dir, err := os.UserHomeDir()
-		if err != nil {
-			dir = "."
-		}
-		args = append(args, dir)
-		if !f.all() {
-			args = append(args, strings.Join(globs, " ")+"|"+f.name())
-		}
-		cmd = exec.Command(p, args...)
-	} else {
-		return nil, fmt.Errorf("window: no file dialog: neither zenity nor kdialog is installed")
+	z := []string{"--file-selection", "--title=" + title}
+	k := []string{"--title", title, "--getopenfilename"}
+	if d.Directory {
+		z = append(z, "--directory")
+		k[2] = "--getexistingdirectory"
 	}
-	out, err := cmd.Output()
-	if exit := (*exec.ExitError)(nil); errors.As(err, &exit) && exit.ExitCode() == 1 {
-		return nil, nil
+	if d.Multiple {
+		z = append(z, "--multiple", "--separator=\n")
+		k = append(k, "--multiple", "--separate-output")
 	}
-	if err != nil {
-		return nil, fmt.Errorf("window: file dialog: %w", err)
+	start := ""
+	if d.Folder != "" {
+		start = filepath.Clean(d.Folder) + string(filepath.Separator)
 	}
+	za, ka := dialogArgs(d, start)
+	if start == "" {
+		ka[0] = home()
+	}
+	out, _, err := dialog(append(z, za...), append(k, ka...))
 	var paths []string
-	for p := range strings.SplitSeq(strings.TrimRight(string(out), "\n"), "\n") {
+	for p := range strings.SplitSeq(out, "\n") {
 		if p != "" {
 			paths = append(paths, p)
 		}
 	}
-	return paths, nil
+	return paths, err
+}
+
+func saveFile(d FileDialog, _ uintptr) (string, error) {
+	title := d.Title
+	if title == "" {
+		title = "Save"
+	}
+	start := d.Name
+	switch {
+	case d.Folder != "" && !filepath.IsAbs(start):
+		start = filepath.Join(d.Folder, start)
+	case !filepath.IsAbs(start):
+		start = filepath.Join(home(), start)
+	}
+	za, ka := dialogArgs(FileDialog{Filters: d.Filters}, start)
+	path, _, err := dialog(append([]string{"--file-selection", "--title=" + title, "--save", "--confirm-overwrite"}, za...),
+		append([]string{"--title", title, "--getsavefilename"}, ka...))
+	return path, err
 }

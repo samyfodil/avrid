@@ -803,6 +803,8 @@ func (w *win32Window) close() error {
 	return nil
 }
 
+func (w *win32Window) dialogOwner() uintptr { return w.hwnd }
+
 func (w *win32Window) handle() (Handle, error) {
 	inst, _, err := getModuleHandle.Call(0)
 	if inst == 0 {

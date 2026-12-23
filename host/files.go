@@ -11,7 +11,7 @@ import (
 // does, and returns their paths, none if the user picked none. It
 // returns once the dialog is closed.
 func PickFiles(accept string, multiple bool) ([]string, error) {
-	return pickFiles(fileFilter(accept), multiple)
+	return OpenFiles(acceptDialog(accept, multiple))
 }
 
 // filter is the files a dialog offers: those with exts, extensions
