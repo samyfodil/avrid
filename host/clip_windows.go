@@ -32,7 +32,21 @@ var (
 	globalSize              = kernel32.NewProc("GlobalSize")
 )
 
-const cfUnicodeText = 13
+const (
+	cfDIB         = 8
+	cfUnicodeText = 13
+)
+
+// pngFormat is the clipboard's format of PNG images, the one Chrome reads
+// and writes, 0 if it could not be registered.
+var pngFormat = sync.OnceValue(func() uintptr {
+	name, err := windows.UTF16PtrFromString("PNG")
+	if err != nil {
+		return 0
+	}
+	f, _, _ := registerClipboardFormat.Call(uintptr(unsafe.Pointer(name)))
+	return f
+})
 
 // htmlFormat is the clipboard's format of HTML, CF_HTML, 0 if it could
 // not be registered.
@@ -125,38 +139,66 @@ func withClipboard(fn func() error) error {
 // the clipboard once it has gone.
 func keepClipboard() {}
 
-func sysClipboard() (Clip, error) {
-	var c Clip
+func sysClipboard() (clipData, error) {
+	var c clipData
 	err := withClipboard(func() error {
-		if b := clipData(cfUnicodeText); len(b) >= 2 {
+		if b := clipboardBytes(cfUnicodeText); len(b) >= 2 {
 			c.Text = windows.UTF16ToString(unsafe.Slice((*uint16)(unsafe.Pointer(&b[0])), len(b)/2))
 		}
 		if f := htmlFormat(); f != 0 {
-			c.HTML = htmlFragment(clipData(f))
+			c.HTML = htmlFragment(clipboardBytes(f))
+		}
+		if f := pngFormat(); f != 0 {
+			c.PNG = clipboardBytes(f)
+		}
+		if len(c.PNG) == 0 {
+			c.PNG = dibPNG(clipboardBytes(cfDIB))
+		}
+		if h, _, _ := getClipboardData.Call(cfHDrop); h != 0 {
+			c.Files = hdropPaths(h)
 		}
 		return nil
 	})
 	return c, err
 }
 
-func setSysClipboard(c Clip) error {
+func setSysClipboard(c clipData) error {
 	text := append(utf16.Encode([]rune(c.Text)), 0)
 	return withClipboard(func() error {
 		if r, _, err := emptyClipboard.Call(); r == 0 {
 			return fmt.Errorf("window: emptying the clipboard: %w", err)
 		}
-		if err := putClip(cfUnicodeText, unsafe.Slice((*byte)(unsafe.Pointer(&text[0])), 2*len(text))); err != nil {
-			return err
+		if c.hasText() {
+			if err := putClip(cfUnicodeText, unsafe.Slice((*byte)(unsafe.Pointer(&text[0])), 2*len(text))); err != nil {
+				return err
+			}
 		}
 		if f := htmlFormat(); f != 0 && c.HTML != "" {
-			return putClip(f, cfHTML(c.HTML))
+			if err := putClip(f, cfHTML(c.HTML)); err != nil {
+				return err
+			}
+		}
+		if len(c.PNG) > 0 {
+			if f := pngFormat(); f != 0 {
+				if err := putClip(f, c.PNG); err != nil {
+					return err
+				}
+			}
+			if dib := pngDIB(c.PNG); dib != nil {
+				if err := putClip(cfDIB, dib); err != nil {
+					return err
+				}
+			}
+		}
+		if len(c.Files) > 0 {
+			return putClip(cfHDrop, hdropData(c.Files))
 		}
 		return nil
 	})
 }
 
-// clipData is a copy of the clipboard's data of format f.
-func clipData(f uintptr) []byte {
+// clipboardBytes is a copy of the clipboard's data of format f.
+func clipboardBytes(f uintptr) []byte {
 	h, _, _ := getClipboardData.Call(f)
 	if h == 0 {
 		return nil
@@ -167,6 +209,9 @@ func clipData(f uintptr) []byte {
 	}
 	defer globalUnlock.Call(h)
 	n, _, _ := globalSize.Call(h)
+	if n > clipLimit {
+		return nil
+	}
 	return bytes.Clone(unsafe.Slice((*byte)(*(*unsafe.Pointer)(unsafe.Pointer(&p))), n))
 }
 

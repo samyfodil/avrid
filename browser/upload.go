@@ -223,7 +223,7 @@ func inputFiles(in []InputFile, folders bool) (_ []page.File, fromPaths, folder 
 		if err != nil {
 			return nil, false, false, err
 		}
-		files = append(files, page.File{Name: filepath.Base(abs), Type: fileType(abs), Data: data, Modified: st.ModTime(), Path: abs})
+		files = append(files, page.File{Name: filepath.Base(abs), Type: page.FileType(abs), Data: data, Modified: st.ModTime(), Path: abs})
 	}
 	return files, len(in) > 0 && in[0].Path != "", false, nil
 }

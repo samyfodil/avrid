@@ -143,6 +143,10 @@ type App struct {
 	openNative func(opt host.Options) (browser.Window, error)
 	// ws runs the windows, once Run runs.
 	ws *browser.Windows
+	// clip is the clipboard the app's pages share, once it runs, and
+	// system is set if that is the system's.
+	clip   *js.Clipboard
+	system bool
 
 	mu sync.Mutex
 	// opening are the windows NewWindow asked for that have yet to open,
@@ -274,8 +278,12 @@ func (a *App) run(win browser.Window, own bool) error {
 	f.start()
 	opt := a.tabOptions(w)
 	// The app's windows share the system's clipboard.
+	system := false
 	if _, ok := win.(*host.Window); ok && own && opt.Clipboard == nil {
-		opt.Clipboard = host.SystemClipboard()
+		opt.Clipboard, system = host.SystemClipboard(), true
+	}
+	if opt.Clipboard == nil {
+		opt.Clipboard = js.NewClipboard()
 	}
 	b, err := browser.New(f, opt)
 	if err != nil {
@@ -284,7 +292,7 @@ func (a *App) run(win browser.Window, own bool) error {
 	defer b.Close()
 	ws := &browser.Windows{}
 	a.mu.Lock()
-	a.ws = ws
+	a.ws, a.clip, a.system = ws, opt.Clipboard, system
 	w.tab, w.frame = b, f
 	quit, early := a.quitting, w.early
 	w.early = nil
@@ -418,6 +426,63 @@ func (a *App) ToggleMaximize() { a.main.ToggleMaximize() }
 func (a *App) StartMove() { a.main.StartMove() }
 
 func (a *App) StartResize(edge Edge) { a.main.StartResize(edge) }
+
+// Clipboard is what the clipboard the app's pages copy to and paste from
+// holds, as a drag carries it: text/plain, text/html and image/png, the
+// image as PNG's bytes, then the data of other types a page copied, and,
+// on the system's clipboard, the paths of the files a file manager copied
+// there. The app's windows share the system's clipboard; in windows of a
+// program's own, RunIn's, they share one of their own. Before the app
+// runs it is the system's.
+func (a *App) Clipboard() (DragData, error) {
+	a.mu.Lock()
+	c, system := a.clip, a.system
+	a.mu.Unlock()
+	if c == nil || system {
+		return host.Clipboard()
+	}
+	var d DragData
+	for _, it := range c.Read() {
+		d.Items = append(d.Items, host.DragItem{Type: it.Type, Data: string(it.Data)})
+	}
+	return d, nil
+}
+
+// SetClipboard puts d on the clipboard the app's pages share, for them
+// and, on the system's, other programs to paste: its items, the first of
+// each type, and its files, as a file manager copies them, on the
+// system's.
+func (a *App) SetClipboard(d DragData) error {
+	a.mu.Lock()
+	c, system := a.clip, a.system
+	a.mu.Unlock()
+	if c == nil || system {
+		return host.SetClipboard(d)
+	}
+	items := make([]js.ClipboardItem, len(d.Items))
+	for i, it := range d.Items {
+		items[i] = js.ClipboardItem{Type: it.Type, Data: []byte(it.Data)}
+	}
+	c.Write(items)
+	return nil
+}
+
+// ClipboardText is the text on the clipboard the app's pages share, ""
+// if it holds none.
+func (a *App) ClipboardText() (string, error) {
+	d, err := a.Clipboard()
+	for _, it := range d.Items {
+		if it.Type == "text/plain" {
+			return it.Data, err
+		}
+	}
+	return "", err
+}
+
+// SetClipboardText puts text alone on the clipboard the app's pages share.
+func (a *App) SetClipboardText(text string) error {
+	return a.SetClipboard(DragData{Items: []host.DragItem{{Type: "text/plain", Data: text}}})
+}
 
 // SetTitle sets the first window's title.
 func (a *App) SetTitle(title string) { a.main.SetTitle(title) }

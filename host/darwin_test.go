@@ -597,7 +597,7 @@ func TestCocoaClipboard(t *testing.T) {
 	if err := exec.Command("sh", "-c", "printf 'from pbcopy' | pbcopy").Run(); err != nil {
 		t.Fatal(err)
 	}
-	if got, err := Clipboard(); err != nil || got.Text != "from pbcopy" {
+	if got, err := sysClipboard(); err != nil || got.Text != "from pbcopy" {
 		t.Errorf("after pbcopy: %q %v", got, err)
 	}
 }

@@ -708,23 +708,23 @@ func TestWaylandClipboard(t *testing.T) {
 	// The program copies in a2, which closes: a takes the clipboard over
 	// as the keyboard comes to it.
 	into(a2)
-	handed := Clip{Text: "handed over"}
-	if err := SetClipboard(handed); err != nil {
+	handed := clipData{Text: "handed over"}
+	if err := setSysClipboard(handed); err != nil {
 		t.Fatal(err)
 	}
 	settle(nil)
-	if got, held := a2.b.(*wlWindow).held(); !held || got != handed {
+	if got, held := a2.b.(*wlWindow).held(); !held || !got.same(handed) {
 		t.Fatalf("the window acted in last holds %q, %v", got, held)
 	}
 	a2.Close()
 	tiles = tiles[:2]
 	settle(nil)
-	if got, err := Clipboard(); err != nil || got != handed {
+	if got, err := sysClipboard(); err != nil || !got.same(handed) {
 		t.Errorf("the program pastes %q, %v", got, err)
 	}
 	into(a)
 	for deadline := time.Now().Add(2 * time.Second); ; time.Sleep(10 * time.Millisecond) {
-		if got, held := wa.held(); held && got == handed {
+		if got, held := wa.held(); held && got.same(handed) {
 			break
 		}
 		if time.Now().After(deadline) {
@@ -732,7 +732,7 @@ func TestWaylandClipboard(t *testing.T) {
 		}
 	}
 	into(b)
-	if got, err := bw.clipboard(); err != nil || got != handed {
+	if got, err := bw.clipboard(); err != nil || !got.same(handed) {
 		t.Errorf("another program pastes %q, %v", got, err)
 	}
 }
@@ -818,7 +818,7 @@ func TestWaylandClipboardProtocol(t *testing.T) {
 		return r
 	}
 
-	if got, err := w.clipboard(); err != nil || got != (Clip{}) {
+	if got, err := w.clipboard(); err != nil || !got.same(clipData{}) {
 		t.Errorf("with no selection: %q %v", got, err)
 	}
 	ev(9, 0, le.AppendUint32(nil, offer))
@@ -826,15 +826,15 @@ func TestWaylandClipboardProtocol(t *testing.T) {
 	ev(offer, 0, str("text/plain"))
 	ev(offer, 0, str("UTF8_STRING"))
 	ev(9, 5, le.AppendUint32(nil, offer))
-	want := Clip{Text: "pasted UTF8_STRING", HTML: "pasted text/html"}
-	if got, err := w.clipboard(); err != nil || got != want {
+	want := clipData{Text: "pasted UTF8_STRING", HTML: "pasted text/html"}
+	if got, err := w.clipboard(); err != nil || !got.same(want) {
 		t.Errorf("pasted %q %v, want %q", got, err, want)
 	}
 	if got, want := took(), []string{"4278190081/1 UTF8_STRING", "4278190081/1 text/html"}; !slices.Equal(got, want) {
 		t.Errorf("receives %q, want %q", got, want)
 	}
 
-	set := Clip{Text: "copied", HTML: "<b>copied</b>"}
+	set := clipData{Text: "copied", HTML: "<b>copied</b>"}
 	if err := w.setClipboard(set); err != nil {
 		t.Fatal(err)
 	}
@@ -843,7 +843,7 @@ func TestWaylandClipboardProtocol(t *testing.T) {
 	if got, want := took(), []string{"8/0", s + "/0 text/plain;charset=utf-8", s + "/0 UTF8_STRING", s + "/0 text/plain", s + "/0 TEXT", s + "/0 STRING", s + "/0 text/html", s + "/0 " + wlOwn, "9/1 " + s + " 77"}; !slices.Equal(got, want) {
 		t.Errorf("setting: %q, want %q", got, want)
 	}
-	if got, err := w.clipboard(); err != nil || got != set {
+	if got, err := w.clipboard(); err != nil || !got.same(set) {
 		t.Errorf("the window holding the selection pastes %q %v", got, err)
 	}
 	for _, c := range []struct{ typ, data string }{{"text/html", set.HTML}, {"UTF8_STRING", set.Text}} {

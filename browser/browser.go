@@ -1380,7 +1380,7 @@ func (b *Tab) handle(e window.Event) bool {
 		p.DragInLeave()
 	case window.Drop:
 		if b.areaAt(e.Y) == inPage {
-			p.DropIn(px, py, dragItems(e.Items), readFiles(e.Paths), m)
+			p.DropIn(px, py, dragItems(e.Items), page.ReadFiles(e.Paths), m)
 		} else {
 			p.DragInLeave()
 		}

@@ -15,35 +15,35 @@ import (
 // again to copy or paste once.
 type childClip struct{ t *testing.T }
 
-func (c childClip) run(op string, clip Clip) (Clip, error) {
+func (c childClip) run(op string, clip clipData) (clipData, error) {
 	dir := c.t.TempDir()
 	in, out := filepath.Join(dir, "in.json"), filepath.Join(dir, "out.json")
 	b, err := json.Marshal(clip)
 	if err != nil {
-		return Clip{}, err
+		return clipData{}, err
 	}
 	if err := os.WriteFile(in, b, 0o600); err != nil {
-		return Clip{}, err
+		return clipData{}, err
 	}
 	exe, err := os.Executable()
 	if err != nil {
-		return Clip{}, err
+		return clipData{}, err
 	}
 	cmd := exec.Command(exe, "-test.run=^TestClipboardChild$", "-test.count=1")
 	cmd.Env = append(os.Environ(), "AVRID_CLIP_CHILD="+op, "AVRID_CLIP_IN="+in, "AVRID_CLIP_OUT="+out)
 	if msg, err := cmd.CombinedOutput(); err != nil {
-		return Clip{}, fmt.Errorf("%v: %s", err, msg)
+		return clipData{}, fmt.Errorf("%v: %s", err, msg)
 	}
-	var got Clip
+	var got clipData
 	if b, err = os.ReadFile(out); err == nil {
 		err = json.Unmarshal(b, &got)
 	}
 	return got, err
 }
 
-func (c childClip) clipboard() (Clip, error) { return c.run("paste", Clip{}) }
+func (c childClip) clipboard() (clipData, error) { return c.run("paste", clipData{}) }
 
-func (c childClip) setClipboard(clip Clip) error {
+func (c childClip) setClipboard(clip clipData) error {
 	_, err := c.run("copy", clip)
 	return err
 }
@@ -55,16 +55,16 @@ func TestClipboardChild(t *testing.T) {
 		t.Skip("childClip runs it")
 	}
 	defer childWindow(t)()
-	var clip Clip
+	var clip clipData
 	b, err := os.ReadFile(os.Getenv("AVRID_CLIP_IN"))
 	if err == nil {
 		err = json.Unmarshal(b, &clip)
 	}
 	if err == nil {
 		if op == "copy" {
-			err = SetClipboard(clip)
+			err = setSysClipboard(clip)
 		} else {
-			clip, err = Clipboard()
+			clip, err = sysClipboard()
 		}
 	}
 	if err == nil {

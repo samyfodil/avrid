@@ -569,8 +569,8 @@ func TestX11KeepClipboard(t *testing.T) {
 		t.Skip("set AVRID_X11_TEST to open a window")
 	}
 	t.Setenv("AVRID_WINDOW", "x11")
-	kept := Clip{Text: "kept", HTML: "<i>kept</i>"}
-	if err := SetClipboard(kept); err != nil {
+	kept := clipData{Text: "kept", HTML: "<i>kept</i>"}
+	if err := setSysClipboard(kept); err != nil {
 		t.Fatal(err)
 	}
 	start := time.Now()
@@ -585,7 +585,7 @@ func TestX11KeepClipboard(t *testing.T) {
 	if rep, err := m.call(request(23, 0, u32s(m.clip.manager))); err != nil || le.Uint32(rep[8:]) != m.win {
 		t.Fatalf("the manager does not hold its selection (%v)", err)
 	}
-	saved := make(chan Clip, 1)
+	saved := make(chan clipData, 1)
 	go func() {
 		for ev := range m.clip.asked {
 			if ev[0]&0x7f != 30 || le.Uint32(ev[16:]) != m.clip.manager || le.Uint32(ev[20:]) != m.clip.saveTargets {
@@ -610,7 +610,7 @@ func TestX11KeepClipboard(t *testing.T) {
 	}
 	select {
 	case got := <-saved:
-		if got != kept {
+		if !got.same(kept) {
 			t.Errorf("the manager took %q, want %q", got, kept)
 		}
 	default:
@@ -625,7 +625,7 @@ func TestX11ClipboardMultiple(t *testing.T) {
 		t.Skip("set AVRID_X11_TEST to open a window")
 	}
 	t.Setenv("AVRID_WINDOW", "x11")
-	if err := SetClipboard(Clip{Text: "several", HTML: "<b>several</b>"}); err != nil {
+	if err := setSysClipboard(clipData{Text: "several", HTML: "<b>several</b>"}); err != nil {
 		t.Fatal(err)
 	}
 	m := bareHelper(t)

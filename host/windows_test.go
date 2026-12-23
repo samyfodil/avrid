@@ -628,17 +628,17 @@ func TestWin32Clipboard(t *testing.T) {
 	// No window is open, nor does the main thread take messages: the
 	// helper window's thread takes those the clipboard sends it.
 	checkClipboard(t, sysClip{}, childClip{t}, nil)
-	if err := SetClipboard(Clip{Text: "ours"}); err != nil {
+	if err := setSysClipboard(clipData{Text: "ours"}); err != nil {
 		t.Fatal(err)
 	}
 	start := time.Now()
-	if err := (childClip{t}).setClipboard(Clip{Text: "from another"}); err != nil {
+	if err := (childClip{t}).setClipboard(clipData{Text: "from another"}); err != nil {
 		t.Fatal(err)
 	}
 	if d := time.Since(start); d > 3*time.Second {
 		t.Errorf("another program copying took %v", d)
 	}
-	if got, err := Clipboard(); err != nil || got.Text != "from another" {
+	if got, err := sysClipboard(); err != nil || got.Text != "from another" {
 		t.Errorf("pasted %q %v", got, err)
 	}
 }

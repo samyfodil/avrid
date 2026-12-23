@@ -10,7 +10,7 @@ import (
 )
 
 // xclip is the helper window's part in X11's CLIPBOARD selection: the
-// atoms of its targets, the text the program holds the clipboard with,
+// atoms of its targets, what the program holds the clipboard with,
 // and the events the event reader passes on, to reading the clipboard
 // (the selection's arrival and, for one sent in pieces, the pieces),
 // which reads take turns at, and to the goroutine that answers other
@@ -18,10 +18,11 @@ import (
 type xclip struct {
 	clipboard, targets, utf8, text, plain, html, incr, prop uint32
 	multiple, atomPair, saveTargets, manager, null          uint32
+	png, uriList, gnomeFiles                                uint32
 	ready                                                   atomic.Bool
 	mu                                                      sync.Mutex
 	owned                                                   bool
-	clip                                                    Clip
+	clip                                                    clipData
 	reads                                                   sync.Mutex
 	got, asked                                              chan [32]byte
 }
@@ -66,7 +67,8 @@ func (w *x11Window) initClip() error {
 		"CLIPBOARD": &c.clipboard, "TARGETS": &c.targets, "UTF8_STRING": &c.utf8, "TEXT": &c.text,
 		"text/plain;charset=utf-8": &c.plain, "text/html": &c.html, "INCR": &c.incr, "AVRID_CLIP": &c.prop,
 		"MULTIPLE": &c.multiple, "ATOM_PAIR": &c.atomPair, "SAVE_TARGETS": &c.saveTargets,
-		"CLIPBOARD_MANAGER": &c.manager, "NULL": &c.null,
+		"CLIPBOARD_MANAGER": &c.manager, "NULL": &c.null, "image/png": &c.png, "text/uri-list": &c.uriList,
+		"x-special/gnome-copied-files": &c.gnomeFiles,
 	} {
 		v, err := w.atom(name)
 		if err != nil {
@@ -127,7 +129,7 @@ func (w *x11Window) clipEvent(pkt []byte) bool {
 	return true
 }
 
-func (w *x11Window) setClipboard(clip Clip) error {
+func (w *x11Window) setClipboard(clip clipData) error {
 	c := &w.clip
 	if !c.ready.Load() {
 		return ErrUnsupported
@@ -150,20 +152,20 @@ func (w *x11Window) setClipboard(clip Clip) error {
 	return nil
 }
 
-func (w *x11Window) clipboard() (Clip, error) {
+func (w *x11Window) clipboard() (clipData, error) {
 	c := &w.clip
 	if !c.ready.Load() {
-		return Clip{}, ErrUnsupported
+		return clipData{}, ErrUnsupported
 	}
 	c.reads.Lock()
 	defer c.reads.Unlock()
 	rep, err := w.call(request(23, 0, u32s(c.clipboard)))
 	if err != nil {
-		return Clip{}, err
+		return clipData{}, err
 	}
 	switch owner := le.Uint32(rep[8:]); owner {
 	case 0:
-		return Clip{}, nil
+		return clipData{}, nil
 	case w.win:
 		c.mu.Lock()
 		defer c.mu.Unlock()
@@ -171,7 +173,7 @@ func (w *x11Window) clipboard() (Clip, error) {
 			return c.clip, nil
 		}
 	}
-	var clip Clip
+	var clip clipData
 	targets := []uint32{c.utf8}
 	if b, typ, err := w.convert(c.targets); err == nil && typ == 4 {
 		targets = targets[:0]
@@ -182,8 +184,11 @@ func (w *x11Window) clipboard() (Clip, error) {
 	for _, t := range []uint32{c.utf8, c.plain, 31} { // 31 is STRING
 		if slices.Contains(targets, t) {
 			b, _, err := w.convert(t)
+			if err == errClipTooBig {
+				break
+			}
 			if err != nil {
-				return Clip{}, err
+				return clipData{}, err
 			}
 			clip.Text = string(b)
 			if t == 31 {
@@ -195,6 +200,16 @@ func (w *x11Window) clipboard() (Clip, error) {
 	if slices.Contains(targets, c.html) {
 		if b, _, err := w.convert(c.html); err == nil {
 			clip.HTML = string(b)
+		}
+	}
+	if slices.Contains(targets, c.png) {
+		if b, _, err := w.convert(c.png); err == nil {
+			clip.PNG = b
+		}
+	}
+	if slices.Contains(targets, c.uriList) {
+		if b, _, err := w.convert(c.uriList); err == nil {
+			clip.Files = uriPaths(string(b))
 		}
 	}
 	return clip, nil
@@ -249,6 +264,9 @@ func (w *x11Window) incoming(timeout *time.Timer) ([]byte, uint32, error) {
 			}
 			if len(b) == 0 {
 				return all, typ, nil
+			}
+			if len(all)+len(b) > clipLimit {
+				return nil, 0, errClipTooBig
 			}
 			all = append(all, b...)
 			timeout.Reset(clipWait)
@@ -348,7 +366,7 @@ type sending struct {
 // answer puts clip as target on property prop of window win, reporting
 // whether it can be: a text too big for a request it starts sending in
 // pieces, adding it to out.
-func (w *x11Window) answer(win, prop, target uint32, clip Clip, out *[]*sending) bool {
+func (w *x11Window) answer(win, prop, target uint32, clip clipData, out *[]*sending) bool {
 	c := &w.clip
 	var data []byte
 	typ, format := target, uint8(8)
@@ -356,20 +374,35 @@ func (w *x11Window) answer(win, prop, target uint32, clip Clip, out *[]*sending)
 	case prop == 0:
 		return false
 	case target == c.targets:
-		ts := []uint32{c.targets, c.multiple, c.saveTargets, c.utf8, c.plain, c.text, 31}
+		ts := []uint32{c.targets, c.multiple, c.saveTargets}
+		if clip.hasText() {
+			ts = append(ts, c.utf8, c.plain, c.text, 31)
+		}
 		if clip.HTML != "" {
 			ts = append(ts, c.html)
+		}
+		if len(clip.PNG) > 0 {
+			ts = append(ts, c.png)
+		}
+		if len(clip.Files) > 0 {
+			ts = append(ts, c.uriList, c.gnomeFiles)
 		}
 		data, typ, format = u32s(ts...), 4, 32
 	case target == c.saveTargets:
 		// A clipboard manager asking whether it may: yes, with nothing.
 		typ, format = c.null, 32
-	case target == c.utf8 || target == c.plain || target == 31:
+	case (target == c.utf8 || target == c.plain || target == 31) && clip.hasText():
 		data = []byte(clip.Text)
-	case target == c.text:
+	case target == c.text && clip.hasText():
 		data, typ = []byte(clip.Text), c.utf8
 	case target == c.html && clip.HTML != "":
 		data = []byte(clip.HTML)
+	case target == c.png && len(clip.PNG) > 0:
+		data = clip.PNG
+	case target == c.uriList && len(clip.Files) > 0:
+		data = []byte(fileURLs(clip.Files, "\r\n"))
+	case target == c.gnomeFiles && len(clip.Files) > 0:
+		data = []byte("copy\n" + fileURLs(clip.Files, "\n"))
 	default:
 		return false
 	}

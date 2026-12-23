@@ -206,27 +206,34 @@ connection of the package's own (`window/dbus_linux.go`), registered with the
 `OnClick` and `OnMenu` are called during a window's `Poll` on Windows and macOS, and on the D-Bus
 connection's goroutine on Linux.
 
-`window.Clipboard` and `window.SetClipboard` read and write the system's clipboard, its text and the
-HTML that goes with it, from any goroutine. The clipboard is the program's, not a window's, as
-GLFW's and fyne's are:
+`host.Clipboard` and `host.SetClipboard` read and write the system's clipboard, from any goroutine,
+as a drag carries data (`DragData`): `text/plain`, `text/html` and `image/png`, the image as PNG's
+bytes, and the paths of the files a file manager copies; `ClipboardText` and `SetClipboardText`
+take the text alone. The clipboard is the program's, not a window's, as GLFW's and fyne's are:
 
 - On X11 a hidden window of the package's, on a connection of its own, owns the `CLIPBOARD`
   selection while the program holds the copy, answering other programs' requests for it
-  (`TARGETS`, `MULTIPLE`, the text and HTML targets), in pieces (ICCCM's `INCR`) for a text too big
-  for a request. As the program's last window closes, it hands the copy to the clipboard manager,
+  (`TARGETS`, `MULTIPLE`, the text and HTML targets, `image/png`, and `text/uri-list` and
+  `x-special/gnome-copied-files` for files), in pieces (ICCCM's `INCR`) for data too big for a
+  request. As the program's last window closes, it hands the copy to the clipboard manager,
   if one runs (`SAVE_TARGETS`), for it to outlive the program.
 - On Wayland the window the user last acted in sets the selection of `wl_data_device`, with the
-  serial of that input, as compositors require. When the window holding the copy closes, the next
-  of the program's windows the keyboard comes to takes it over, unless another program copied
-  meanwhile. There the clipboard needs a window opened first.
-- On macOS it is `NSPasteboard`. On Windows it is `CF_UNICODETEXT` and `CF_HTML`, owned by a hidden
-  message-only window on a thread of its own, so that another program copying never waits on the
-  program's main thread.
+  serial of that input, as compositors require, offering the types X11's helper does. When the
+  window holding the copy closes, the next of the program's windows the keyboard comes to takes it
+  over, unless another program copied meanwhile. There the clipboard needs a window opened first.
+- On macOS it is `NSPasteboard`: `public.png`, and a pasteboard item of each file's
+  `public.file-url`. On Windows it is `CF_UNICODETEXT`, `CF_HTML`, the `PNG` format Chrome reads
+  and writes, with a `CF_DIB` of the image for programs that take a bitmap and read as PNG where
+  there is no `PNG`, and `CF_HDROP` for files, owned by a hidden message-only window on a thread of
+  its own, so that another program copying never waits on the program's main thread.
 
 `host.SystemClipboard` makes it a tab's (`Options.Clipboard`), through `js.NewSystemClipboard`:
-the text and HTML the pages copy go to the system, and they paste what other programs copy, while
-the data of other types, an image, stays with the clipboard for as long as the system holds the
-text copied with it. `desktop` gives its windows the system's.
+the text, HTML and PNG images the pages copy go to the system, and they paste what other programs
+copy, `navigator.clipboard.read` giving an image as `image/png`, and a paste the files a file
+manager copied as its `clipboardData`'s files, read from disk, as Blink's
+`DataObject::CreateFromClipboard` gives them, which the paste does not put in place. The data of
+other types a page copies stays with the clipboard for as long as the system holds what was copied
+with it. `desktop` gives its windows the system's.
 
 `OpenFiles`, `SaveFile`, `Message` and `Prompt` show the system's dialogs and return once the user
 closes them; `PickFiles` and `PickFolder` are `OpenFiles` of a file input's accept types and of a

@@ -17,7 +17,7 @@ import (
 // yet to cancel, with the text each offers, and source, the one that is
 // the selection, if one is.
 type wlClip struct {
-	sources map[uint32]Clip
+	sources map[uint32]clipData
 	source  uint32
 }
 
@@ -89,12 +89,12 @@ func wlClosing(w *wlWindow) {
 // another of the program's to take over.
 var wlOrphan struct {
 	sync.Mutex
-	clip *Clip
+	clip *clipData
 }
 
 // orphan is what a window that closed held on the clipboard, if no one
 // has taken it over yet.
-func orphan() *Clip {
+func orphan() *clipData {
 	wlOrphan.Lock()
 	defer wlOrphan.Unlock()
 	return wlOrphan.clip
@@ -137,7 +137,7 @@ func (w *wlWindow) selected(offer uint32) {
 }
 
 // held is the clipboard w holds, if it does.
-func (w *wlWindow) held() (Clip, bool) {
+func (w *wlWindow) held() (clipData, bool) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	return w.clip.sources[w.clip.source], w.clip.source != 0
@@ -146,10 +146,10 @@ func (w *wlWindow) held() (Clip, bool) {
 // wlClipboard is the clipboard, read through the window the user last
 // acted in, unless one of the program's holds it, reporting whether any
 // window is open on Wayland.
-func wlClipboard() (Clip, bool, error) {
+func wlClipboard() (clipData, bool, error) {
 	open := wlOpen()
 	if len(open) == 0 {
-		return Clip{}, false, nil
+		return clipData{}, false, nil
 	}
 	for _, w := range open {
 		if clip, held := w.held(); held {
@@ -165,7 +165,7 @@ func wlClipboard() (Clip, bool, error) {
 
 // wlSetClipboard puts clip on the clipboard through the window the user
 // last acted in, reporting whether any window is open on Wayland.
-func wlSetClipboard(clip Clip) (bool, error) {
+func wlSetClipboard(clip clipData) (bool, error) {
 	open := wlOpen()
 	if len(open) == 0 {
 		return false, nil
@@ -185,7 +185,7 @@ var wlOwn = fmt.Sprintf("application/x-avrid-clipboard-%d-%d", os.Getpid(), time
 // first it finds of them.
 var wlTextTypes = []string{"text/plain;charset=utf-8", "UTF8_STRING", "text/plain", "TEXT", "STRING"}
 
-func (w *wlWindow) setClipboard(clip Clip) error {
+func (w *wlWindow) setClipboard(clip clipData) error {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	if w.dataManager == 0 || w.dnd.device == 0 {
@@ -193,18 +193,27 @@ func (w *wlWindow) setClipboard(clip Clip) error {
 	}
 	c := &w.clip
 	if c.sources == nil {
-		c.sources = map[uint32]Clip{}
+		c.sources = map[uint32]clipData{}
 	}
 	src := w.newID()
 	if err := w.send(w.dataManager, 0, -1, src); err != nil {
 		return err
 	}
 	c.sources[src], c.source = clip, src
-	types := wlTextTypes
-	if clip.HTML != "" {
-		types = append(slices.Clip(types), "text/html")
+	var types []string
+	if clip.hasText() {
+		types = append(types, wlTextTypes...)
 	}
-	types = append(slices.Clip(types), wlOwn)
+	if clip.HTML != "" {
+		types = append(types, "text/html")
+	}
+	if len(clip.PNG) > 0 {
+		types = append(types, "image/png")
+	}
+	if len(clip.Files) > 0 {
+		types = append(types, "text/uri-list", "x-special/gnome-copied-files")
+	}
+	types = append(types, wlOwn)
 	for _, t := range types {
 		w.send(src, 0, -1, t)
 	}
@@ -213,11 +222,11 @@ func (w *wlWindow) setClipboard(clip Clip) error {
 	return w.send(w.dnd.device, 1, -1, src, w.input)
 }
 
-func (w *wlWindow) clipboard() (Clip, error) {
+func (w *wlWindow) clipboard() (clipData, error) {
 	w.mu.Lock()
 	if w.dnd.device == 0 {
 		w.mu.Unlock()
-		return Clip{}, ErrUnsupported
+		return clipData{}, ErrUnsupported
 	}
 	if w.clip.source != 0 {
 		defer w.mu.Unlock()
@@ -226,7 +235,7 @@ func (w *wlWindow) clipboard() (Clip, error) {
 	offer := w.dnd.selection
 	types := w.dnd.offers[offer]
 	w.mu.Unlock()
-	var clip Clip
+	var clip clipData
 	if offer == 0 {
 		return clip, nil
 	}
@@ -234,7 +243,7 @@ func (w *wlWindow) clipboard() (Clip, error) {
 		if slices.Contains(types, t) {
 			b, err := w.receive(offer, t)
 			if err != nil {
-				return Clip{}, err
+				return clipData{}, err
 			}
 			clip.Text = string(b)
 			break
@@ -243,6 +252,16 @@ func (w *wlWindow) clipboard() (Clip, error) {
 	if slices.Contains(types, "text/html") {
 		if b, err := w.receive(offer, "text/html"); err == nil {
 			clip.HTML = string(b)
+		}
+	}
+	if slices.Contains(types, "image/png") {
+		if b, err := w.receive(offer, "image/png"); err == nil {
+			clip.PNG = b
+		}
+	}
+	if slices.Contains(types, "text/uri-list") {
+		if b, err := w.receive(offer, "text/uri-list"); err == nil {
+			clip.Files = uriPaths(string(b))
 		}
 	}
 	return clip, nil
@@ -269,9 +288,12 @@ func (w *wlWindow) receive(offer uint32, typ string) ([]byte, error) {
 		return nil, err
 	}
 	r.SetReadDeadline(time.Now().Add(clipWait))
-	b, err := io.ReadAll(r)
-	if os.IsTimeout(err) {
+	b, err := io.ReadAll(io.LimitReader(r, clipLimit+1))
+	switch {
+	case os.IsTimeout(err):
 		return nil, errClipTimeout
+	case len(b) > clipLimit:
+		return nil, errClipTooBig
 	}
 	return b, err
 }
@@ -289,9 +311,18 @@ func (w *wlWindow) sourceEvent(src uint32, op uint16, a wlArgs, fds []int) []int
 		f := os.NewFile(uintptr(fds[0]), "clipboard")
 		fds = fds[1:]
 		clip := c.sources[src]
-		data := clip.Text
-		if strings.HasPrefix(typ, "text/html") {
+		var data string
+		switch {
+		case strings.HasPrefix(typ, "text/html"):
 			data = clip.HTML
+		case typ == "image/png":
+			data = string(clip.PNG)
+		case typ == "text/uri-list":
+			data = fileURLs(clip.Files, "\r\n")
+		case typ == "x-special/gnome-copied-files":
+			data = "copy\n" + fileURLs(clip.Files, "\n")
+		case slices.Contains(wlTextTypes, typ):
+			data = clip.Text
 		}
 		// The program pasting reads it as the window writes it, which
 		// takes as long as it takes: not on the reader's goroutine.

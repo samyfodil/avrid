@@ -2,18 +2,18 @@
 
 package host
 
-func sysClipboard() (Clip, error) {
+func sysClipboard() (clipData, error) {
 	if clip, ok, err := wlClipboard(); ok {
 		return clip, err
 	}
 	w, err := x11Clipboard()
 	if err != nil {
-		return Clip{}, err
+		return clipData{}, err
 	}
 	return w.clipboard()
 }
 
-func setSysClipboard(clip Clip) error {
+func setSysClipboard(clip clipData) error {
 	if ok, err := wlSetClipboard(clip); ok {
 		return err
 	}

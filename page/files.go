@@ -1,6 +1,9 @@
 package page
 
 import (
+	"mime"
+	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -17,6 +20,43 @@ type File struct {
 	Modified     time.Time
 	Path         string
 	RelativePath string
+}
+
+// FileType is the MIME type of the file at path by its extension, without
+// parameters, as File.type has it; "" if it is not known.
+func FileType(path string) string {
+	t := mime.TypeByExtension(strings.ToLower(filepath.Ext(path)))
+	if i := strings.IndexByte(t, ';'); i >= 0 {
+		t = t[:i]
+	}
+	return strings.ToLower(strings.TrimSpace(t))
+}
+
+// OpenFile is the file at path named name, as a file input that a
+// traversal gives back its files reads it, if it is still a regular file.
+func OpenFile(path, name string) (File, bool) {
+	st, err := os.Stat(path)
+	if err != nil || !st.Mode().IsRegular() {
+		return File{}, false
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return File{}, false
+	}
+	return File{Name: name, Type: FileType(path), Data: data, Modified: st.ModTime(), Path: path}, true
+}
+
+// ReadFiles reads the files at paths for a page, by their names, skipping
+// those it cannot read and what is not a regular file.
+func ReadFiles(paths []string) []File {
+	var files []File
+	for _, p := range paths {
+		if f, ok := OpenFile(p, filepath.Base(p)); ok {
+			f.Path = ""
+			files = append(files, f)
+		}
+	}
+	return files
 }
 
 // activationLife is how long a press or a key lets a page do what only
