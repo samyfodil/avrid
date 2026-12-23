@@ -1,6 +1,7 @@
 package host
 
 import (
+	"path/filepath"
 	"reflect"
 	"slices"
 	"testing"
@@ -66,8 +67,12 @@ func TestStartDrag(t *testing.T) {
 func TestStartDragOut(t *testing.T) {
 	b := &menuBackend{}
 	w := &Window{b: b}
+	abs, err := filepath.Abs("f.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
 	d := DragData{Items: []DragItem{{Type: "text/uri-list", Data: "#c\nnot a url\nhttps://a.test/x\nhttps://b.test/"}, {Type: "text/html", Data: "<a>x</a>"}},
-		Files: []string{"rel.txt", "/abs/f.txt"}}
+		Files: []string{"rel.txt", abs}}
 	if err := w.StartDrag(d, "copyMove"); err == nil {
 		t.Error("a drag out with no press")
 	}
@@ -79,7 +84,7 @@ func TestStartDragOut(t *testing.T) {
 	if err := w.StartDrag(d, "all"); err == nil {
 		t.Error("a second drag out of the press")
 	}
-	want := offer{text: "https://a.test/x", url: "https://a.test/x", hasText: true, html: "<a>x</a>", hasHTML: true, files: []string{"/abs/f.txt"}}
+	want := offer{text: "https://a.test/x", url: "https://a.test/x", hasText: true, html: "<a>x</a>", hasHTML: true, files: []string{abs}}
 	if !reflect.DeepEqual(b.offers, []offer{want}) || !slices.Equal(b.ops, []int{opCopy | opMove}) {
 		t.Errorf("offered %+v %v, want %+v copy and move", b.offers, b.ops, want)
 	}
