@@ -10,12 +10,18 @@ type (
 // OpenFiles shows a dialog for the user to pick files, or folders for a
 // Directory dialog, one unless Multiple, and returns their paths, none if
 // the user picked none. It returns once the dialog is closed.
-func OpenFiles(d FileDialog) ([]string, error) { return openFiles(d, 0) }
+func OpenFiles(d FileDialog) ([]string, error) {
+	var none dialogParent
+	return openFiles(d, none)
+}
 
 // SaveFile shows a dialog for the user to choose where to save a file,
 // suggesting d.Name, and returns the path chosen, which they agreed to
 // replace a file at, "" if they chose none.
-func SaveFile(d FileDialog) (string, error) { return saveFile(d, 0) }
+func SaveFile(d FileDialog) (string, error) {
+	var none dialogParent
+	return saveFile(d, none)
+}
 
 // OpenFiles is the package's OpenFiles, the dialog the window's where
 // the system has dialogs of windows: in front of it and keeping input
@@ -27,12 +33,14 @@ func (w *Window) OpenFiles(d FileDialog) ([]string, error) { return openFiles(d,
 func (w *Window) SaveFile(d FileDialog) (string, error) { return saveFile(d, w.owner()) }
 
 // owner is what the system's dialogs take as the window they are of: its
-// HWND on Windows, 0 where they take none.
-func (w *Window) owner() uintptr {
-	if o, ok := w.b.(interface{ dialogOwner() uintptr }); ok {
+// HWND on Windows, its NSWindow on macOS, its handle for the desktop
+// portal on Linux, none where they take none.
+func (w *Window) owner() dialogParent {
+	if o, ok := w.b.(interface{ dialogOwner() dialogParent }); ok {
 		return o.dialogOwner()
 	}
-	return 0
+	var none dialogParent
+	return none
 }
 
 // dialogFilter is a filter a dialog offers: its name and its files'

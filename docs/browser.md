@@ -232,15 +232,18 @@ text copied with it. `desktop` gives its windows the system's.
 closes them; `PickFiles` and `PickFolder` are `OpenFiles` of a file input's accept types and of a
 folder. A `FileDialog` gives the title, the folder the dialog starts in, the name a save dialog
 suggests, the kinds of files offered, by a file input's accept types, and whether it picks several
-or folders. `Window.OpenFiles` and `Window.SaveFile` show them in front of the window where the
-system has dialogs of windows, on Windows, which owns them and keeps its input while they are open;
-and on macOS, as sheets on it, the app running while they are open; elsewhere they are the app's.
-On Linux they are zenity's, or kdialog's; on macOS a window's are AppKit's `NSOpenPanel` and
-`NSSavePanel`, their filters' types all allowed at once, and those of no window AppKit's through
-`osascript`, the text passed as the script's arguments, not quoted into it; on Windows the shell's `IFileOpenDialog` and `IFileSaveDialog`, and
-`MessageBoxW`, on a thread of their own with COM set up. Windows has no dialog for a line of text,
-so `Prompt` returns `ErrUnsupported` there. A `browser.Options.Picker` shows a tab's file inputs'
-dialogs; without one, a tab whose window shows dialogs shows them in front of it.
+or folders. `Window.OpenFiles` and `Window.SaveFile` show them in front of the window: on Windows,
+which owns them and keeps its input while they are open; on macOS, as sheets on it, the app running
+while they are open; on Linux, as the portal's dialogs of it. On Linux they are the desktop's own,
+through xdg-desktop-portal's `FileChooser` over the package's D-Bus client, which works on Wayland
+and in Flatpak and Snap sandboxes, of the window by its X11 id or its toplevel exported with
+`xdg_foreign`; where no portal answers they are zenity's, or kdialog's. On macOS a window's are
+AppKit's `NSOpenPanel` and `NSSavePanel`, their filters' types all allowed at once, and those of no
+window AppKit's through `osascript`, the text passed as the script's arguments, not quoted into it;
+on Windows the shell's `IFileOpenDialog` and `IFileSaveDialog`, and `MessageBoxW`, on a thread of
+their own with COM set up. Windows has no dialog for a line of text, so `Prompt` returns
+`ErrUnsupported` there. A `browser.Options.Picker` shows a tab's file inputs' dialogs; without one,
+a tab whose window shows dialogs shows them in front of it.
 
 ## Identity
 

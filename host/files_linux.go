@@ -3,6 +3,7 @@
 package host
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -52,9 +53,16 @@ func home() string {
 	return "."
 }
 
-// openFiles shows GNOME's file dialog through zenity, or KDE's through
+// dialogParent is a dialog's window as the desktop portal takes one.
+type dialogParent = string
+
+// openFiles shows the desktop's file dialog through xdg-desktop-portal,
+// or where no portal answers GNOME's through zenity, or KDE's through
 // kdialog, whichever the system has.
-func openFiles(d FileDialog, _ uintptr) ([]string, error) {
+func openFiles(d FileDialog, parent string) ([]string, error) {
+	if paths, err := portalFiles(false, d, parent); !errors.Is(err, errNoPortal) {
+		return paths, err
+	}
 	title := d.Title
 	if title == "" {
 		title = "Open"
@@ -87,7 +95,13 @@ func openFiles(d FileDialog, _ uintptr) ([]string, error) {
 	return paths, err
 }
 
-func saveFile(d FileDialog, _ uintptr) (string, error) {
+func saveFile(d FileDialog, parent string) (string, error) {
+	if paths, err := portalFiles(true, d, parent); !errors.Is(err, errNoPortal) {
+		if len(paths) == 0 {
+			return "", err
+		}
+		return paths[0], err
+	}
 	title := d.Title
 	if title == "" {
 		title = "Save"

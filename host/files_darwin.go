@@ -7,6 +7,9 @@ import (
 	"strings"
 )
 
+// dialogParent is the NSWindow a dialog is a sheet on.
+type dialogParent = uintptr
+
 // kindUTIs are the uniform type identifiers of the files of each kind.
 var kindUTIs = map[string]string{"image": "public.image", "video": "public.movie", "audio": "public.audio"}
 

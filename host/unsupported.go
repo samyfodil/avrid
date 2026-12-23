@@ -9,6 +9,8 @@ func open(Options) (backend, error) { return nil, ErrUnsupported }
 // Dark reports whether the system is set to a dark appearance.
 func Dark() bool { return false }
 
+type dialogParent = uintptr
+
 func openFiles(FileDialog, uintptr) ([]string, error) { return nil, ErrUnsupported }
 
 func message(MessageKind, string, string, bool) (bool, error) { return false, ErrUnsupported }

@@ -18,6 +18,8 @@ func TestDialogsLinux(t *testing.T) {
 	script := fmt.Sprintf("#!/bin/sh\nfor a in \"$@\"; do echo \"$a\"; done > %s\n[ -z \"$ANSWER\" ] && exit 1\necho \"$ANSWER\"\n", log)
 	t.Setenv("PATH", dir)
 	t.Setenv("HOME", "/home/u")
+	// No desktop portal answers: the dialogs fall back to the tools.
+	t.Setenv("DBUS_SESSION_BUS_ADDRESS", "unix:path="+filepath.Join(dir, "no-bus"))
 	tool := func(name string) {
 		os.Remove(filepath.Join(dir, "zenity"))
 		os.Remove(filepath.Join(dir, "kdialog"))

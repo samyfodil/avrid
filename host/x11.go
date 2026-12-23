@@ -487,6 +487,9 @@ func (w *x11Window) property(prop, typ uint32, format uint8, data []byte) error 
 	return w.send(request(18, 0, head, data))
 }
 
+// dialogOwner is the window as the desktop portal takes a dialog's.
+func (w *x11Window) dialogOwner() string { return fmt.Sprintf("x11:%x", w.win) }
+
 func (w *x11Window) setTitle(title string) error {
 	utf8, err := w.atom("UTF8_STRING")
 	if err != nil {
