@@ -70,6 +70,10 @@ type backend interface {
 	// drag hands the window to the window system to resize from edge as
 	// the pointer moves, with the main button held, or to move for edge 0.
 	drag(edge Edge) error
+	// dragOut hands the window system a drag of o out of the window, for
+	// the operations ops allows, with the main button held, ending it
+	// with a DragEnd event.
+	dragOut(o offer, ops int) error
 }
 
 // Options are what OpenWith opens a window with.

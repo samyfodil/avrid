@@ -57,6 +57,7 @@ type wlWindow struct {
 	pointer, keyboard, shapeDevice uint32
 	dataManager                    uint32
 	dnd                            wlDnd
+	out                            wlDragOut
 	clip                           wlClip
 	// input is the serial of the last input the window had, which the
 	// compositor asks of one that takes the selection; press is that of
@@ -354,6 +355,9 @@ func (w *wlWindow) event(obj uint32, op uint16, a wlArgs, fds []int, out []Event
 	}
 	if _, ok := w.clip.sources[obj]; ok {
 		return out, w.sourceEvent(obj, op, a, fds)
+	}
+	if obj != 0 && obj == w.out.source {
+		return w.outEvent(op, a, fds, out)
 	}
 	switch obj {
 	case 1:

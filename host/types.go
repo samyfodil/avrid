@@ -34,6 +34,7 @@ const (
 	Closed     = window.Closed
 	Move       = window.Move
 	Menu       = window.Menu
+	DragEnd    = window.DragEnd
 
 	NoHandle = window.NoHandle
 	Xlib     = window.Xlib

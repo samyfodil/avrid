@@ -107,6 +107,9 @@ message OpenRequest {
   ProxyOptions proxy = 19;
   repeated string permissions = 20;
   bytes emoji_font = 21;
+  // drag has the drags the mouse takes out of the pages asked of the
+  // parent, as DragOut questions.
+  bool drag = 22;
 }
 
 message HTTPCredentials {
@@ -133,7 +136,22 @@ message EventsRequest {
     NavigationAnswer navigation = 3;
     FetchAnswer fetch = 4;
     RouteAnswer route = 5;
+    DragOutAnswer drag_out = 6;
   }
+}
+
+// DragOut is a drag the mouse took out of a page: what it carries and
+// the operations its source allows, as effectAllowed names them.
+message DragOut {
+  repeated DragItem items = 1;
+  repeated string files = 2;
+  string allowed = 3;
+}
+
+// DragOutAnswer is what the drop that ended a DragOut did with it.
+message DragOutAnswer {
+  string effect = 1;
+  string error = 2;
 }
 
 // RouteAnswer is how a route's handler in the parent answered: kind 0
@@ -193,6 +211,7 @@ message EventsResponse {
     PageOpened page_opened = 20;
     PageClosed page_closed = 21;
     Download download = 22;
+    DragOut drag_out = 23;
   }
 }
 

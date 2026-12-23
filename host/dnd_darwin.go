@@ -48,6 +48,12 @@ func (w *cocoaWindow) acceptDrops() {
 		} {
 			cocoa.addMethod(dnd.class, sel(m.sel), cfunc.Callback3(m.fn), &cstring(m.types)[0])
 		}
+		// The view is the source of the drags out of the window, as
+		// NSDraggingSource has it.
+		cocoa.addMethod(dnd.class, sel("draggingSession:sourceOperationMaskForDraggingContext:"),
+			cfunc.Callback4(dragOutOps), &cstring("Q@:@q")[0])
+		cocoa.addMethod(dnd.class, sel("draggingSession:endedAtPoint:operation:"),
+			cfunc.Callback6(dragOutEnded), &cstring("v@:@{CGPoint=dd}Q")[0])
 		cocoa.registerClass(dnd.class)
 		dnd.base, dnd.views = base, map[uintptr]*cocoaWindow{}
 	}

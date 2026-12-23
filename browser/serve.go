@@ -18,6 +18,7 @@ import (
 
 	browserv1 "github.com/samyfodil/avrid/gen/avrid/browser/v1"
 	"github.com/samyfodil/avrid/gen/avrid/browser/v1/browserv1connect"
+	"github.com/samyfodil/avrid/window"
 )
 
 // childEnv names the environment variable that marks a process as a
@@ -233,6 +234,9 @@ func (s *server) Open(ctx context.Context, req *connect.Request[browserv1.OpenRe
 			}
 			return nil
 		}
+	}
+	if m.Drag {
+		opt.Drag = askedDrag{s}
 	}
 	if m.Fetch {
 		opt.Fetch = func(r *Request) ([]byte, error) {
@@ -704,4 +708,27 @@ func (s *server) StorageState(ctx context.Context, req *connect.Request[browserv
 		return err
 	})
 	return reply(s, out, err)
+}
+
+// askedDrag takes drags out of the pages by asking the parent, whose
+// context's Dragger takes them.
+type askedDrag struct{ s *server }
+
+func (d askedDrag) StartDrag(_ context.Context, data window.DragData, allowed string) (string, error) {
+	q := &browserv1.DragOut{Files: data.Files, Allowed: allowed}
+	for _, it := range data.Items {
+		q.Items = append(q.Items, &browserv1.DragItem{Type: it.Type, Data: it.Data})
+	}
+	a := d.s.ask(0, &browserv1.EventsResponse{Event: &browserv1.EventsResponse_DragOut{DragOut: q}})
+	if a == nil {
+		return "", ErrClosed
+	}
+	da := a.GetDragOut()
+	if da == nil {
+		return "none", nil
+	}
+	if da.Error != "" {
+		return "", errors.New(da.Error)
+	}
+	return da.Effect, nil
 }

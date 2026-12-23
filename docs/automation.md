@@ -153,6 +153,14 @@ checks this against Chrome 143 with files its DevTools protocol drags in.
 `Files`, as Chrome does. A text field, or content the page edits, that the drop is not canceled
 on takes the text where it is dropped, as `insertFromDrop`.
 
+A drag the page starts that the mouse takes out of the viewport leaves the page, as it leaves
+Chrome's window for another program: the element under the mouse gets `dragleave`, and the
+drag goes to `ContextOptions.Drag`, a `Dragger` whose `StartDrag` gets its `text/plain`,
+`text/uri-list` and `text/html` data, the paths of its files and its `effectAllowed`, and
+returns the effect the drop had. The source then gets `dragend` with that `dropEffect`, or
+`none` if `StartDrag` failed. Without a `Dragger` the drag stays in the page, unless the tab's
+window takes it, as a `host.Window` does: it hands it to the window system.
+
 ## Input
 
 `Mouse` and `Keyboard` are Playwright's `page.mouse` and `page.keyboard`. The mouse is where
