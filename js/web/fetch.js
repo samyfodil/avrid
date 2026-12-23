@@ -136,7 +136,8 @@ function entry(name, value, filename, what) {
 const entryList = list => list.map(e => [e[0], e.length === 2 ? e[1] : e.length === 1
 	? new g.File([], '', { type: 'application/octet-stream' })
 	: e.length === 3 ? api.filesOf(api.wrap(e[1]))[e[2]]
-	: new g.File([e[3]], e[1], { type: e[2], lastModified: e[4] })]);
+	: relativeTo(new g.File([e[3]], e[1], { type: e[2], lastModified: e[4] }), e[5])]);
+const relativeTo = (f, path) => (path && internal.relativePath(f, path), f);
 
 // fireFormData fires formdata at form with fire, for its listeners to
 // change entry list list through a FormData of it.
@@ -151,7 +152,7 @@ function fireFormData(form, list, fire) {
 internal.formdata = (form, list, fire) => {
 	const l = entryList(list);
 	fireFormData(form, l, fire);
-	return l.map(([k, v]) => typeof v === 'string' ? [k, v] : [k, v.name, v.type, internal.blobBytes(v), v.lastModified]);
+	return l.map(([k, v]) => typeof v === 'string' ? [k, v] : [k, v.name, v.type, internal.blobBytes(v), v.lastModified, v.webkitRelativePath]);
 };
 
 class FormData {
@@ -244,7 +245,7 @@ function multipart(fd) {
 		if (typeof v === 'string') {
 			parts.push(enc(`${head}\r\n\r\n${v.replace(/\r\n|\r|\n/g, '\r\n')}\r\n`));
 		} else {
-			head += `; filename="${esc(v.name)}"\r\nContent-Type: ${v.type || 'application/octet-stream'}\r\n\r\n`;
+			head += `; filename="${esc(v.webkitRelativePath || v.name)}"\r\nContent-Type: ${v.type || 'application/octet-stream'}\r\n\r\n`;
 			parts.push(enc(head), internal.blobBytes(v), enc('\r\n'));
 		}
 	}

@@ -1004,11 +1004,14 @@ const fileList = files => new FileList(fileListKey, files);
 // fileLists are the FileLists of file inputs, until the files picked for
 // one change.
 const fileLists = S.fileLists ??= new WeakMap();
+// fileOf is the File of [name, type, data, modified, relative path] from
+// the host, as web.js makes one.
+let fileOf = ([name, type, data, modified]) => new g.File([data], name, { type, lastModified: modified });
 function pickedFiles(input) {
 	const gen = h.fileGen(ref(input));
 	let c = fileLists.get(input);
 	if (!c || c.gen !== gen) {
-		const files = h.files(ref(input)).map(([name, type, data, modified]) => new g.File([data], name, { type, lastModified: modified }));
+		const files = h.files(ref(input)).map(f => fileOf(f));
 		fileLists.set(input, c = { gen, list: fileList(files) });
 	}
 	return c;
@@ -12049,6 +12052,7 @@ return {
 			},
 		},
 		setEventClass(f) { eventClass = f; },
+		setFileOf(f) { fileOf = f; },
 		// interfacesMade notes the window's interfaces made, those on it.
 		interfacesMade() {
 			for (const k of Object.getOwnPropertyNames(g)) {

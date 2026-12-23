@@ -124,6 +124,16 @@ firing `input` and `change` that are not trusted, even for the same files. No fi
 input. An input without `multiple` takes one file. On a text input avrid fails where Playwright
 sets nothing and says nothing.
 
+An input with `webkitdirectory` takes a folder, given alone by its `Path`, as Playwright's does, and
+refuses files; others refuse folders. It gets the files under the folder as Chrome 143 lists them
+for a folder picked (`FileSelectHelper` over `net::DirectoryLister`): a folder's files in the order
+the system reads them, then those of the folder found last of the ones not yet listed, a folder
+listed once, and without links or what is in a linked folder, as `FileChooserImpl`'s
+`RemoveSymlinks` drops them. Each has its path from the folder's parent as its `webkitRelativePath`
+(`top/sub/a.txt`), which a form or `FormData` sends as its file name, and which `structuredClone`
+keeps. The same folder again fires `cancel`. A picker for such an input asks for a folder, titled
+"Select Folder to Upload"; Chrome's prompt to confirm the upload is not shown.
+
 A page asks for files when the user clicks a file input or its label. With `OnFileChooser` set,
 or while `ExpectFileChooser` waits, the page shows no picker: the handler gets a `FileChooser`
 whose `Element` is the input's ref, which `aria-ref=` locators find, whose `IsMultiple` says

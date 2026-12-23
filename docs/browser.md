@@ -242,8 +242,9 @@ AppKit's `NSOpenPanel` and `NSSavePanel`, their filters' types all allowed at on
 window AppKit's through `osascript`, the text passed as the script's arguments, not quoted into it;
 on Windows the shell's `IFileOpenDialog` and `IFileSaveDialog`, and `MessageBoxW`, on a thread of
 their own with COM set up. Windows has no dialog for a line of text, so `Prompt` returns
-`ErrUnsupported` there. A `browser.Options.Picker` shows a tab's file inputs' dialogs; without one,
-a tab whose window shows dialogs shows them in front of it.
+`ErrUnsupported` there. A `browser.Options.Picker` shows a tab's file inputs' dialogs, a folder's
+for an input with `webkitdirectory`, whose files the input gets; without one, a tab whose window
+shows dialogs shows them in front of it.
 
 ## Identity
 

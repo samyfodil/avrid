@@ -879,22 +879,25 @@ message WatchRequestsRequest {
 message WatchRequestsResponse {}
 
 // InputFile is a file for a file input. path, if set, is where it was
-// read from.
+// read from; relative_path its path from the folder it was in, if it was
+// given in one.
 message InputFile {
   string name = 1;
   string mime_type = 2;
   bytes data = 3;
   int64 last_modified_ms = 4;
   string path = 5;
+  string relative_path = 6;
 }
 
 // SetInputFilesRequest gives the file input target is files, read from
-// their paths if from_paths is set.
+// their paths if from_paths is set, those of a folder if folder is.
 message SetInputFilesRequest {
   uint64 page_id = 1;
   Target target = 2;
   repeated InputFile files = 3;
   bool from_paths = 4;
+  bool folder = 5;
 }
 
 message SetInputFilesResponse {}

@@ -1417,7 +1417,7 @@ func (r *Runtime) host() wjs.Value {
 			if err != nil {
 				return undef, err
 			}
-			vs[i] = array(val(f.Name), val(f.Type), data, val(f.Modified.UnixMilli()))
+			vs[i] = array(val(f.Name), val(f.Type), data, val(f.Modified.UnixMilli()), val(f.RelativePath))
 		}
 		return array(vs...), nil
 	}
@@ -1455,7 +1455,11 @@ func (r *Runtime) host() wjs.Value {
 			}
 			data, _ := vm.Bytes(at(2))
 			ms, _ := at(3).ToNumber()
-			fs = append(fs, page.File{Name: at(0).String(), Type: at(1).String(), Data: append([]byte(nil), data...), Modified: time.UnixMilli(int64(ms))})
+			f := page.File{Name: at(0).String(), Type: at(1).String(), Data: append([]byte(nil), data...), Modified: time.UnixMilli(int64(ms))}
+			if rel := at(4); rel.IsString() {
+				f.RelativePath = rel.String()
+			}
+			fs = append(fs, f)
 		}
 		node(c, 0).SetFiles(fs, false)
 		return undef, nil

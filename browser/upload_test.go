@@ -8,7 +8,9 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -165,7 +167,7 @@ func TestUploadChrome(t *testing.T) {
 		{"a text input", "#text", []InputFile{a}, "not a file input"},
 		{"paths and buffers", "#many", []InputFile{a, {Path: x}}, "files given by path and whole together"},
 		{"a missing file", "#one", []InputFile{{Path: x + ".gone"}}, "no such file"},
-		{"a directory", "#one", []InputFile{{Path: filepath.Dir(x)}}, "is not a regular file"},
+		{"a directory", "#one", []InputFile{{Path: filepath.Dir(x)}}, "does not support directories"},
 	} {
 		if err := p.Locator(c.sel).SetInputFiles(ctx, c.files...); err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("files for %s: %v, want an error with %q", c.name, err, c.want)
@@ -294,4 +296,119 @@ func TestDropFilesChrome(t *testing.T) {
 	if err := p.Locator("#ta").Drop(ctx, nil); err == nil {
 		t.Error("nothing to drop: no error")
 	}
+}
+
+// folderTree makes a folder top for an upload whose listing is the same
+// whatever order the system reads folders in, as Chrome 143 lists it: a
+// file, then a folder's, then its folder's, the links and what is in a
+// linked folder left out.
+func folderTree(t *testing.T) string {
+	dir := t.TempDir()
+	top := filepath.Join(dir, "top")
+	for name, data := range map[string]string{"top/m.txt": "mm", "top/sub/s.json": "{}", "top/sub/deep/d.txt": "ddd", "out/o.txt": "o"} {
+		p := filepath.Join(dir, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(data), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Windows may not let the test make links; the listing is the same.
+	if err := os.Symlink("m.txt", filepath.Join(top, "link.txt")); err != nil {
+		t.Log("no links:", err)
+		return top
+	}
+	if err := os.Symlink(filepath.Join(dir, "out"), filepath.Join(top, "outdir")); err != nil {
+		t.Fatal(err)
+	}
+	return top
+}
+
+// TestUploadFolder sets a folder on an input with webkitdirectory, as
+// Playwright does and Chrome 143 lists it (zz_loc/dirprobe/dirprobe.mjs): its files,
+// with their paths from it, which forms and FormData send as their names;
+// set again, the same files cancel. A folder on an input without
+// webkitdirectory, files on one with it, and a folder with files are
+// refused, as Playwright refuses them.
+func TestUploadFolder(t *testing.T) {
+	var mu sync.Mutex
+	var names []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost {
+			body, _ := io.ReadAll(r.Body)
+			mu.Lock()
+			for _, m := range regexp.MustCompile(`filename="([^"]*)"`).FindAllStringSubmatch(string(body), -1) {
+				names = append(names, r.URL.Path+" "+m[1])
+			}
+			mu.Unlock()
+		}
+		w.Header().Set("Content-Type", "text/html")
+		io.WriteString(w, `<!doctype html><form method=post enctype=multipart/form-data action=/form><input type=file webkitdirectory id=dir name=f></form><input type=file id=plain multiple>
+<script>
+window.log = [];
+for (const t of ['input', 'change', 'cancel']) dir.addEventListener(t, e => log.push(t + ' trusted=' + e.isTrusted));
+</script>`)
+	}))
+	defer srv.Close()
+	top := folderTree(t)
+	b, err := Launch(LaunchOptions{Process: os.Getenv(inChildEnv) != ""})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer b.Close()
+	c, err := b.NewContext(ContextOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := c.NewPage()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	if _, err := p.Goto(ctx, srv.URL+"/", GotoOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	eval := func(src string) string {
+		t.Helper()
+		v, err := p.Evaluate(ctx, src, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(v)
+	}
+	if err := p.Locator("#dir").SetInputFiles(ctx, InputFile{Path: top}); err != nil {
+		t.Fatal(err)
+	}
+	want := `{"log":["input trusted=true","change trusted=true"],"files":[["m.txt","top/m.txt","text/plain",2],["s.json","top/sub/s.json","application/json",2],["d.txt","top/sub/deep/d.txt","text/plain",3]],"clone":"top/m.txt"}`
+	if got := eval(`({log, files: [...dir.files].map(f => [f.name, f.webkitRelativePath, f.type, f.size]), clone: structuredClone(dir.files[0]).webkitRelativePath})`); got != want {
+		t.Errorf("a folder:\n%s\nwant\n%s", got, want)
+	}
+	if err := p.Locator("#dir").SetInputFiles(ctx, InputFile{Path: top}); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := eval(`log.slice(2)`), `["cancel trusted=true"]`; got != want {
+		t.Errorf("the folder again: %s, want %s", got, want)
+	}
+	if err := p.Locator("#plain").SetInputFiles(ctx, InputFile{Path: top}); err == nil || !strings.Contains(err.Error(), "does not support directories") {
+		t.Errorf("a folder on an input without webkitdirectory: %v", err)
+	}
+	if err := p.Locator("#dir").SetInputFiles(ctx, InputFile{Path: top}, InputFile{Path: filepath.Join(top, "m.txt")}); err == nil {
+		t.Error("a folder with a file")
+	}
+	if err := p.Locator("#dir").SetInputFiles(ctx, InputFile{Path: filepath.Join(top, "m.txt")}); err == nil || !strings.Contains(err.Error(), "takes the path of a folder") {
+		t.Errorf("a file on an input with webkitdirectory: %v", err)
+	}
+	eval(`(async () => { const fd = new FormData(); fd.append('a', dir.files[1]); fd.append('b', dir.files[1], 'renamed'); await fetch('/fetch', { method: 'POST', body: fd }); })()`)
+	eval(`document.forms[0].submit()`)
+	want = "/fetch top/sub/s.json|/fetch renamed|/form top/m.txt|/form top/sub/s.json|/form top/sub/deep/d.txt"
+	for end := time.Now().Add(10 * time.Second); time.Now().Before(end); time.Sleep(10 * time.Millisecond) {
+		mu.Lock()
+		got := strings.Join(names, "|")
+		mu.Unlock()
+		if got == want {
+			return
+		}
+	}
+	t.Errorf("file names sent %q, want %q", strings.Join(names, "|"), want)
 }

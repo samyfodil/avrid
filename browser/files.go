@@ -3,6 +3,7 @@ package browser
 import (
 	"context"
 	"fmt"
+	"io/fs"
 	"mime"
 	"os"
 	"path/filepath"
@@ -23,8 +24,9 @@ type picked struct {
 }
 
 // pickFiles has the user pick files for file input in of the page rt
-// runs, in pk's dialog, which runs while the page does.
-func (b *Tab) pickFiles(pk FilePicker, rt *js.Runtime, in page.Node, accept string, multiple bool) {
+// runs, in pk's dialog, which runs while the page does: a folder, if dir,
+// whose files the input takes, as one with webkitdirectory does.
+func (b *Tab) pickFiles(pk FilePicker, rt *js.Runtime, in page.Node, accept string, multiple, dir bool) {
 	b.picking = true
 	ctx, cancel := context.WithCancel(context.Background())
 	stop := b.stop
@@ -37,11 +39,22 @@ func (b *Tab) pickFiles(pk FilePicker, rt *js.Runtime, in page.Node, accept stri
 	}()
 	panics.Go(func() {
 		defer cancel()
-		paths, err := pk.OpenFiles(ctx, acceptDialog(accept, multiple))
+		d := acceptDialog(accept, multiple)
+		if dir {
+			d = window.FileDialog{Title: "Select Folder to Upload", Directory: true}
+		}
+		paths, err := pk.OpenFiles(ctx, d)
 		if err != nil {
 			b.logError(fmt.Errorf("file dialog: %w", err))
 		}
-		b.picked <- picked{rt, in, readFiles(paths)}
+		files := readFiles(paths)
+		if dir {
+			files = nil
+			if len(paths) > 0 {
+				files = folderFiles(paths[0])
+			}
+		}
+		b.picked <- picked{rt, in, files}
 	}, func(err error) {
 		b.logError(fmt.Errorf("file dialog: %w", err))
 		b.picked <- picked{rt, in, nil}
@@ -62,6 +75,75 @@ func readFiles(paths []string) []page.File {
 			continue
 		}
 		files = append(files, page.File{Name: filepath.Base(p), Type: fileType(p), Data: data, Modified: st.ModTime()})
+	}
+	return files
+}
+
+// folderFiles are the files under folder dir, each with its path from
+// dir's parent, as Chrome lists a folder picked for an input with
+// webkitdirectory: by net::DirectoryLister's NO_SORT_RECURSIVE listing, a
+// folder's entries in the order the system reads them, then the folder
+// found last of those not yet listed, links followed and a folder listed
+// once; then, as FileChooserImpl's RemoveSymlinks, without the links and
+// what is in a linked folder, so that a folder listed first through a link
+// is not there at all. What cannot be read is left out, and of what is not
+// a folder all but regular files, which a pipe, say, would not end.
+func folderFiles(dir string) []page.File {
+	dir, err := filepath.Abs(dir)
+	if err != nil {
+		return nil
+	}
+	root := filepath.Dir(dir)
+	cut := len(root)
+	if !strings.HasSuffix(root, string(filepath.Separator)) {
+		cut++
+	}
+	if root == dir {
+		cut = 0
+	}
+	seen := map[string]bool{}
+	if real, err := filepath.EvalSymlinks(dir); err == nil {
+		seen[real] = true
+	}
+	type folder struct {
+		path   string
+		linked bool
+	}
+	var files []page.File
+	pending := []folder{{dir, false}}
+	for len(pending) > 0 {
+		d := pending[len(pending)-1]
+		pending = pending[:len(pending)-1]
+		f, err := os.Open(d.path)
+		if err != nil {
+			continue
+		}
+		ents, _ := f.ReadDir(-1)
+		f.Close()
+		for _, e := range ents {
+			p := filepath.Join(d.path, e.Name())
+			st, err := os.Stat(p)
+			if err != nil {
+				continue
+			}
+			linked := d.linked || e.Type()&fs.ModeSymlink != 0
+			if st.IsDir() {
+				if real, err := filepath.EvalSymlinks(p); err == nil && !seen[real] {
+					seen[real] = true
+					pending = append(pending, folder{p, linked})
+				}
+				continue
+			}
+			if linked || !st.Mode().IsRegular() {
+				continue
+			}
+			data, err := os.ReadFile(p)
+			if err != nil {
+				continue
+			}
+			files = append(files, page.File{Name: e.Name(), Type: fileType(p), Data: data, Modified: st.ModTime(), Path: p,
+				RelativePath: filepath.ToSlash(p[cut:])})
+		}
 	}
 	return files
 }

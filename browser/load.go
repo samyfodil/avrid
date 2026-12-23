@@ -646,7 +646,7 @@ func (b *Tab) start(to navigation, from string) {
 					in.SetFiles(nil, true)
 					return false
 				}
-				b.pickFiles(pk, rt, in, accept, multiple)
+				b.pickFiles(pk, rt, in, accept, multiple, in.HasAttr("webkitdirectory"))
 				return true
 			})
 		}

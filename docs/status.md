@@ -403,6 +403,9 @@ page's `dragend` gets the effect of the drop. The drag shows no image; the windo
 draw while OLE's loop runs on Windows; and only the X11 source is tested against a real
 window system, the others against a fake compositor, a session with no button held, and
 the data object read back.
+A file input with `webkitdirectory` takes a folder picked, or given by `SetInputFiles`, as
+Chrome 143 lists it; a folder dropped on one is not listed, and a folder picked that holds no
+files cancels, where Chrome would clear an input that had files.
 
 ### Memory and speed
 
