@@ -1176,7 +1176,7 @@ func (b *Tab) setCursor() {
 }
 
 func (b *Tab) areaAt(y float64) area {
-	if y < float64(b.barH()) {
+	if h := b.barH(); h > 0 && y < float64(h) {
 		return inToolbar
 	}
 	return inPage

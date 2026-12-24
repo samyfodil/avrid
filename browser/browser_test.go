@@ -797,6 +797,28 @@ func TestNavigateWhileParsing(t *testing.T) {
 	}
 }
 
+// TestAboveChromelessPage moves the mouse above a tab without a toolbar,
+// as a drag or a resize from the window's top edge does: it stays in the
+// page.
+func TestAboveChromelessPage(t *testing.T) {
+	win := &fakeWindow{w: 640, h: 300}
+	b, err := New(win, Options{Fetch: func(*Request) ([]byte, error) {
+		return []byte(`<!doctype html><a href=#>link</a>`), nil
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer b.Close()
+	b.visit("https://a.test/")
+	step(b)
+	step(b, window.Event{Kind: window.MouseMove, X: 20, Y: -5})
+	step(b, window.Event{Kind: window.MouseMove, X: 20, Y: 10}, window.Event{Kind: window.MouseDown, X: 20, Y: 10}, window.Event{Kind: window.MouseMove, X: 20, Y: -40})
+	step(b, window.Event{Kind: window.MouseUp, X: 20, Y: -40})
+	if b.over != inPage {
+		t.Errorf("over %v, want the page", b.over)
+	}
+}
+
 func TestCoalesceWheels(t *testing.T) {
 	w := func(x, y, dy float64) window.Event { return window.Event{Kind: window.Wheel, X: x, Y: y, DY: dy} }
 	got := coalesce([]window.Event{w(5, 5, 10), w(5, 5, 20), w(5, 5, -5), {Kind: window.MouseMove, X: 6, Y: 6}, w(6, 6, 7), w(9, 9, 1)})
