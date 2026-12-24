@@ -181,6 +181,11 @@ type Options struct {
 	// Chrome grants without asking: "clipboard-read" lets its scripts
 	// read the clipboard.
 	Permissions []string
+	// SecureOrigins are origins whose documents are secure contexts though
+	// their URLs are not potentially trustworthy, as Chrome's
+	// --unsafely-treat-insecure-origin-as-secure has them, such as
+	// "http://test".
+	SecureOrigins []string
 	// ServiceWorker is the client of a service worker the page is, which
 	// fetched it: Origins.ServiceWorkerClient's for its URL, nil if none.
 	ServiceWorker *ServiceWorkerClient

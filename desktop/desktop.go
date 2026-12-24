@@ -358,6 +358,12 @@ func (a *App) tabOptions(w *Window) browser.Options {
 	if a.native && opt.Picker == nil {
 		opt.Picker = windowPicker{w}
 	}
+	if a.native && opt.Crash.Open == nil {
+		opt.Crash.Open = host.OpenURL
+	}
+	if a.native && opt.Crash.Save == nil {
+		opt.Crash.Save = w.saveCrash
+	}
 	if a.native && opt.Dialog == nil {
 		opt.Dialog = w.pageDialog
 	}
@@ -540,6 +546,16 @@ func clash(bound []glue.Type) error {
 		}
 	}
 	return nil
+}
+
+// saveCrash saves the report of what the window's page crashed with,
+// name suggested, where the user chooses.
+func (w *Window) saveCrash(name string, report []byte) (bool, error) {
+	path, err := w.SaveFile(FileDialog{Name: name})
+	if err != nil || path == "" {
+		return false, err
+	}
+	return true, os.WriteFile(path, report, 0o644)
 }
 
 // stayHome refuses a navigation away from Origin.

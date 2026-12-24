@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -834,6 +835,12 @@ func (r *Runtime) deserialize(data []byte, buffers []wjs.Value, ports wjs.Value)
 	return d.ReadValue()
 }
 
+// trustworthy reports whether u is potentially trustworthy, or of one of
+// Options.SecureOrigins.
+func (r *Runtime) trustworthy(u *url.URL) bool {
+	return Trustworthy(u) || slices.Contains(r.opt.SecureOrigins, u.Scheme+"://"+u.Host)
+}
+
 // secure reports whether the runtime's global is a secure context, as
 // HTML has it: its URL potentially trustworthy, and those of the
 // documents its frame is in. A document at about: or blob: has its
@@ -847,11 +854,11 @@ func (r *Runtime) secure() bool {
 		switch u.Scheme {
 		case "about", "":
 		case "blob":
-			if inner, err := url.Parse(u.Opaque); err != nil || !Trustworthy(inner) {
+			if inner, err := url.Parse(u.Opaque); err != nil || !r.trustworthy(inner) {
 				return false
 			}
 		default:
-			if !Trustworthy(u) {
+			if !r.trustworthy(u) {
 				return false
 			}
 		}

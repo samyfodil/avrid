@@ -7,7 +7,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"html"
 	"io"
 	"net/http"
 	"net/url"
@@ -503,7 +502,7 @@ func (b *Tab) start(to navigation, from string) {
 			}
 		})
 	}
-	opt := js.Options{Console: b.opt.Console, Error: b.opt.Error, Dialog: b.opt.Dialog, Origins: b.origins, Tab: b.tab, Cookies: b.cookies, Clipboard: b.opt.Clipboard, Permissions: b.opt.Permissions, UserAgent: b.opt.UserAgent, Languages: b.opt.Languages, Timeout: max(b.opt.ScriptTimeout, 0), Clock: true,
+	opt := js.Options{Console: b.opt.Console, Error: b.opt.Error, Dialog: b.opt.Dialog, Origins: b.origins, Tab: b.tab, Cookies: b.cookies, Clipboard: b.opt.Clipboard, Permissions: b.opt.Permissions, SecureOrigins: b.opt.SecureOrigins, UserAgent: b.opt.UserAgent, Languages: b.opt.Languages, Timeout: max(b.opt.ScriptTimeout, 0), Clock: true,
 		InitScripts:   slices.Clip(b.opt.InitScripts),
 		Bindings:      b.opt.Bindings,
 		Workers:       b.opt.Workers,
@@ -594,7 +593,7 @@ func (b *Tab) start(to navigation, from string) {
 	panics.Go(func() {
 		var err error
 		if perr := panics.Try(func() error {
-			src := crashPage(to.crashed)
+			src := b.crashPage(to.crashed, &opt)
 			if to.crashed == nil {
 				var at string
 				src, at = b.fetchDocument(to, u, from, began, l, &opt, swc)
@@ -634,7 +633,7 @@ func (b *Tab) start(to navigation, from string) {
 			err = nil
 			// A page that crashes as it loads shows that it did.
 			opt.Refresh, popt.ReferrerPolicyError = "", ""
-			rt, err = js.Parse(crashPage(perr), popt, opt)
+			rt, err = js.Parse(b.crashPage(perr, &opt), popt, opt)
 		}
 		if pk := b.picker(); err == nil && (pk != nil || b.opt.chooser != nil) {
 			rt.Page().OnPickFiles(func(in page.Node, accept string, multiple bool) bool {
@@ -980,18 +979,6 @@ func forbiddenHeader(k string) bool {
 		return true
 	}
 	return strings.HasPrefix(k, "Proxy-") || strings.HasPrefix(k, "Sec-")
-}
-
-// crashPage is the page shown in place of one that crashed with err, as
-// Chrome shows its sad tab: nil if err is.
-func crashPage(err error) []byte {
-	if err == nil {
-		return nil
-	}
-	return []byte(`<!doctype html><title>Aw, Snap!</title>
-<body style="font: 15px sans-serif; color: #3c4043; margin: 48px">
-<h2 style="font-weight: 500">Aw, Snap!</h2><p>Something went wrong while displaying this webpage.</p>
-<pre style="white-space: pre-wrap; font-size: 12px">` + html.EscapeString(err.Error()) + `</pre>`)
 }
 
 // landed is the URL a document asked for at u came from, at the end of

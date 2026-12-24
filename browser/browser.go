@@ -146,10 +146,15 @@ type Options struct {
 	// Permissions are the permissions pages have, as js.Options has them:
 	// "clipboard-read" lets their scripts read the clipboard.
 	Permissions []string
+	// SecureOrigins are origins whose pages are secure contexts though
+	// they are not on https or the local host, as js.Options has them.
+	SecureOrigins []string
 	// Clipboard is what the tab's pages copy to and paste from, such as
 	// the system's, js.NewSystemClipboard; nil gives the tab one of its
 	// own. The tabs NewTab makes share the tab's.
 	Clipboard *js.Clipboard
+	// Crash is what the page shown in place of one that crashed offers.
+	Crash Crash
 
 	// intercept, if set, routes each request, and routed reports whether
 	// any route is set up; observe is told what happens to each request
