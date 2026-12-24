@@ -3,8 +3,8 @@ module github.com/samyfodil/avrid/desktop
 go 1.27.0
 
 require (
-	github.com/samyfodil/avrid v0.3.0
-	github.com/samyfodil/avrid/host v0.0.0-00010101000000-000000000000
+	github.com/samyfodil/avrid v0.4.0
+	github.com/samyfodil/avrid/host v0.4.0
 	github.com/samyfodil/warp v0.3.0
 	golang.org/x/tools v0.53.0
 )

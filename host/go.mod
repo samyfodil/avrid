@@ -3,7 +3,7 @@ module github.com/samyfodil/avrid/host
 go 1.27.0
 
 require (
-	github.com/samyfodil/avrid v0.3.0
+	github.com/samyfodil/avrid v0.4.0
 	github.com/samyfodil/jit v0.2.0
 	golang.org/x/sys v0.51.0
 )
