@@ -50,6 +50,8 @@ func TestFailed(t *testing.T) {
 	}()
 	if err := r2.Failed(); err == nil {
 		t.Fatal("a fault in a method of the runtime did not fail it")
+	} else if !strings.Contains(err.Error(), "failed_test.go") {
+		t.Fatalf("a fault in a method of the runtime failed it with no stack: %v", err)
 	}
 }
 

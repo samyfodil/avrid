@@ -1145,10 +1145,16 @@ func goFault(p any) bool {
 
 func (r *Runtime) guard() {
 	if err := recovered(recover()); err != nil {
-		r.report(err)
 		var re runtime.Error
 		var pe *panics.Error
-		if errors.As(err, &re) || errors.As(err, &pe) {
+		fault := errors.As(err, &pe)
+		if !fault && errors.As(err, &re) {
+			// The stack still holds where it panicked, which a fault needs
+			// to be found.
+			err, fault = &panics.Error{Value: err, Stack: debug.Stack()}, true
+		}
+		r.report(err)
+		if fault {
 			r.fail(err)
 		}
 	}
