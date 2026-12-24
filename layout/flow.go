@@ -193,7 +193,8 @@ func (f *Flow) shift(at []int32, ext0, ext *style.Ext) bool {
 			}
 		}
 	}
-	f.rewrap()
+	f.e.list = &f.l
+	f.e.rewrap()
 	return true
 }
 

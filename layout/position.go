@@ -432,6 +432,7 @@ func (e *engine) contentEnd(bs *boxState, s *style.Style, px, py, pw, ph float32
 				w := e.list.Cmds.At(int(i))
 				w.X, w.Y, w.W, w.H = m.X, m.Y, m.W, m.H
 				*(*LayerMask)(e.mem.Ptr(w.Mask)) = *lm
+				e.wraps.Push([2]int32{i, bs.maskAt})
 			}
 			e.rwraps.Truncate(int(rc.wraps))
 			e.rclips.Truncate(int(bs.rclips))
@@ -1127,7 +1128,12 @@ func (e *engine) stickyEnd(bs *boxState, s *style.Style, px, py, pw, ph float32)
 		return
 	}
 	if e.port >= 0 && e.ports.At(int(e.port)).mark == noMark && bs.port != e.port {
-		e.ports.At(int(e.port)).mark, e.ports.At(int(e.port)).w, e.ports.At(int(e.port)).h = e.mark(px, py), pw, ph
+		// Its boxes stick within its scrollport less its padding, as
+		// LayoutBox::ComputeStickyConstrainingRect has it; the padding
+		// holds the scroll bars' room.
+		p, pad := e.ports.At(int(e.port)), s.Pad
+		p.mark = e.mark(px+pad[style.Left], py+pad[style.Top])
+		p.w, p.h = max(pw-pad[style.Left]-pad[style.Right], 0), max(ph-pad[style.Top]-pad[style.Bottom], 0)
 	}
 	if e.unplaced.Len() > 0 {
 		cx0, cy0 := px+s.Pad[style.Left], py+s.Pad[style.Top]
@@ -1239,6 +1245,9 @@ func (e *engine) placeSticky(vw, vh, sx, sy float32) {
 		e.stickies.At(i).moved = to
 	}
 	slices.SortFunc(e.list.Stickies.Slice(), func(a, b Sticky) int { return cmp.Compare(a.Lo, b.Lo) })
+	// A sticky box moved the masks in it of the rounded clips around it,
+	// which stay where their boxes are.
+	e.rewrap()
 }
 
 // layerSticky reports whether the boxes sticky in the viewport may be

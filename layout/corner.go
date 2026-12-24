@@ -346,20 +346,11 @@ func bleedSide(sh, c *Cmd) int {
 // rewrap puts the masks that clip boxes painting outside the groups of
 // rounded clips back over those clips, as the clips' boxes put them when
 // they end, for those boxes moved since.
-func (f *Flow) rewrap() {
-	e := &f.e
-	ws := e.cornerWraps.Slice()
-	for _, c := range e.corners.Slice() {
-		if c.kind != cornerMask || c.wraps[0] == c.wraps[1] {
-			continue
-		}
-		m := f.l.Cmds.At(int(c.cmd))
-		lm := (*LayerMask)(e.mem.Ptr(m.Mask))
-		for _, i := range ws[c.wraps[0]:c.wraps[1]] {
-			w := f.l.Cmds.At(int(i))
-			w.X, w.Y, w.W, w.H = m.X, m.Y, m.W, m.H
-			*(*LayerMask)(e.mem.Ptr(w.Mask)) = *lm
-		}
+func (e *engine) rewrap() {
+	for _, k := range e.wraps.Slice() {
+		m, w := e.list.Cmds.At(int(k[1])), e.list.Cmds.At(int(k[0]))
+		w.X, w.Y, w.W, w.H = m.X, m.Y, m.W, m.H
+		*(*LayerMask)(e.mem.Ptr(w.Mask)) = *(*LayerMask)(e.mem.Ptr(m.Mask))
 	}
 }
 

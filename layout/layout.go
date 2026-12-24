@@ -58,6 +58,9 @@ type engine struct {
 	itemLast float32 // see layoutItem
 	rclips   pagemem.Vec[roundClip]
 	rwraps   pagemem.Vec[int32] // the cmdMasks of groups a rounded clip clips outside its own
+	// wraps are those masks once their clips end, each with its clip's
+	// cmdMask.
+	wraps    pagemem.Vec[[2]int32]
 	ports    pagemem.Vec[scrollPort]
 	port     int32              // the scroll container being laid out in, or -1
 	unplaced pagemem.Vec[int32] // the stickies without their containing block's room yet
@@ -760,6 +763,7 @@ func layout(d *dom.Document, fc *font.Cache, frame, scratch *pagemem.Arena, widt
 		pins:       pagemem.NewVec[[2]uint32](scratch, 0),
 		rclips:     pagemem.NewVec[roundClip](scratch, 0),
 		rwraps:     pagemem.NewVec[int32](scratch, 0),
+		wraps:      pagemem.NewVec[[2]int32](scratch, 0),
 		ports:      pagemem.NewVec[scrollPort](scratch, 0),
 		natives:    pagemem.NewVec[uint32](scratch, 0),
 		fixedBgs:   pagemem.NewVec[fixedBg](scratch, 0),

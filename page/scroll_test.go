@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"fmt"
 	"image"
+	"image/color"
 	"os"
 	"slices"
 	"strings"
@@ -357,8 +358,9 @@ func TestBoxScrollBars(t *testing.T) {
 			t.Fatalf("scrolled to %v: differs from a page laid out there", top)
 		}
 		_, y, _, _, _ := p.ElementByID("s").Bounds()
-		// In the flow below the padding, until it sticks to the top.
-		if want := float64(max(sb.Y, sb.Y+4-sb.Top)); y != want {
+		// Below the padding, where it is in the flow and where it sticks
+		// within it, as Chrome 143 has it.
+		if want := float64(sb.Y + 4); y != want {
 			t.Fatalf("scrolled to %v: the sticky box is at %v, want %v", top, y, want)
 		}
 	}
@@ -1545,5 +1547,84 @@ func TestStickyScroller(t *testing.T) {
 		if got := [3]float64{y("side"), y("cur"), y("head")}; got != [3]float64{c.side, c.cur, c.head} {
 			t.Errorf("scrolled to %v: side, current link and header at %v, want %v", c.scroll, got, [3]float64{c.side, c.cur, c.head})
 		}
+	}
+}
+
+// TestStickyPaddedScroller checks that boxes sticky in a scrolled box
+// stick within its scrollport less its padding, where Chrome 143's
+// getBoundingClientRect has them.
+func TestStickyPaddedScroller(t *testing.T) {
+	src := `<!doctype html><style>body{margin:0}
+.page{position:absolute;left:8px;top:8px;width:400px;height:200px;overflow:auto;padding:12px 18px 7px 5px;border:1px solid #555;border-radius:8px}
+.head{position:sticky;top:-12px;height:20px;background:#a00}
+.foot{position:sticky;bottom:3px;height:10px;background:#0a0}
+.side{position:sticky;left:2px;width:30px;height:10px;background:#00a}
+.row{height:40px;margin:4px 0;width:600px}</style>
+<div class=page id=p><div class=head id=head></div><div class=side id=side></div><div>` + strings.Repeat("<div class=row></div>", 12) + `</div><div class=foot id=foot></div></div>`
+	p, err := Open([]byte(src), Options{Width: 600, Height: 400})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	at := func(id string) [2]float64 {
+		x, y, _, _, _ := p.ElementByID(id).Bounds()
+		return [2]float64{x, y}
+	}
+	for _, c := range []struct {
+		left, top        int
+		head, foot, side [2]float64
+	}{
+		{0, 0, [2]float64{14, 21}, [2]float64{14, 193}, [2]float64{16, 41}},
+		{0, 100, [2]float64{14, 9}, [2]float64{14, 193}, [2]float64{16, -59}},
+		{50, 300, [2]float64{-36, 9}, [2]float64{-36, 193}, [2]float64{16, -259}},
+	} {
+		p.ElementByID("p").ScrollBoxTo(float64(c.left), float64(c.top))
+		if err := p.Render(); err != nil {
+			t.Fatal(err)
+		}
+		if got := [3][2]float64{at("head"), at("foot"), at("side")}; got != [3][2]float64{c.head, c.foot, c.side} {
+			t.Errorf("scrolled to %d, %d: head, foot and side at %v, want %v", c.left, c.top, got, [3][2]float64{c.head, c.foot, c.side})
+		}
+	}
+}
+
+// TestStickyInRoundedScroller checks that a box sticky in a scrolled box
+// with rounded corners stays drawn when the page is laid out again: the
+// mask of the corners that clips it stays over the scroller as it
+// sticks, not moved with it.
+func TestStickyInRoundedScroller(t *testing.T) {
+	const style = `<!doctype html><style>body{margin:0}
+.page{position:absolute;left:8px;top:8px;width:400px;height:200px;overflow:auto;padding:12px 18px;background:#222;border:1px solid #555;border-radius:8px}
+.head{position:sticky;top:-12px;height:20px;background:#a00}
+.row{height:40px;margin:4px 0;background:#335}</style>`
+	// Rows rows, scrolled: its layout moved, not laid out again.
+	open := func(rows int) *Page {
+		src := style + `<div class=page id=p><div class=head></div><div id=rows>` + strings.Repeat("<div class=row></div>", rows) + `</div></div>`
+		p, err := Open([]byte(src), Options{Width: 500, Height: 300})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { p.Close() })
+		if err := p.Render(); err != nil {
+			t.Fatal(err)
+		}
+		p.ElementByID("p").ScrollBoxTo(0, 100)
+		if err := p.Render(); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	relaid, want := open(12), open(13)
+	d, _ := relaid.CreateElement("div")
+	d.SetAttr("class", "row")
+	relaid.ElementByID("rows").AppendChild(d)
+	if err := relaid.Render(); err != nil {
+		t.Fatal(err)
+	}
+	if c := relaid.Image().RGBAAt(40, 15); c != (color.RGBA{0xaa, 0, 0, 0xff}) {
+		t.Errorf("the stuck header laid out again is %v under the scroller's top", c)
+	}
+	if a, b := relaid.Image(), want.Image(); !bytes.Equal(a.Pix, b.Pix) {
+		t.Error("the scroller laid out again draws unlike it scrolled")
 	}
 }
