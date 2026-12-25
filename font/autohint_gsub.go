@@ -250,13 +250,16 @@ func (c ahCoverage) index(g uint32) (int, bool) {
 	return 0, false
 }
 
+// ahNewTags are the OpenType script tags of the scripts that have new
+// (version 2) shaping.
+var ahNewTags = map[string]string{
+	"Beng": "bng2", "Deva": "dev2", "Gujr": "gjr2", "Guru": "gur2", "Knda": "knd2",
+	"Mlym": "mlm2", "Mymr": "mym2", "Orya": "ory2", "Taml": "tml2", "Telu": "tel2",
+}
+
 // ahScriptTags matches read-fonts' ScriptTags::from_unicode.
 func ahScriptTags(unicode string) (tags [3]uint32, n int) {
-	newTags := map[string]string{
-		"Beng": "bng2", "Deva": "dev2", "Gujr": "gjr2", "Guru": "gur2", "Knda": "knd2",
-		"Mlym": "mlm2", "Mymr": "mym2", "Orya": "ory2", "Taml": "tml2", "Telu": "tel2",
-	}
-	if t, ok := newTags[unicode]; ok {
+	if t, ok := ahNewTags[unicode]; ok {
 		if t != "mym2" {
 			tags[n] = ahTag(t[:3] + "3")
 			n++
