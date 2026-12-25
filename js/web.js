@@ -989,7 +989,7 @@ function restore(e) {
 	const kept = (e.restoration ?? 'auto') === 'auto' && e.scroll;
 	if (e.url.includes('#')) scrollToFragment(fragmentOf(e.url), !kept);
 	else api.host.target(0);
-	if (kept) g.scrollTo(e.scroll[0], e.scroll[1]);
+	if (kept) g.scrollTo({left: e.scroll[0], top: e.scroll[1], behavior: 'instant'});
 }
 
 // histories holds of each window's History the session history it works

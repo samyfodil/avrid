@@ -560,6 +560,11 @@ type Page struct {
 	// scrollEnds are the scrolls whose scrollend events are due as this
 	// frame renders, endsNext as the next one does.
 	scrollEnds, endsNext []scrollTarget
+	// scrollOrder are the targets scroll events are due for, in the
+	// order they came due.
+	scrollOrder []scrollTarget
+	// smoothing is what the scrolls of the Scrolling call running moved.
+	smoothing *smoothing
 	// lists are the states of the list boxes the user or a script
 	// selected in, and showOpts the option each list box is to scroll to
 	// show at the next layout.

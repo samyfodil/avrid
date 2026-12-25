@@ -135,3 +135,67 @@ func TestKeysAnimate(t *testing.T) {
 		t.Errorf("the next frame ends the scrolls of %v (animating %v), want the document's", ns, p.Animating())
 	}
 }
+
+// TestSmoothScroll checks a script's smooth scroll waits for the next
+// frame, then glides as Chrome's does, 290px of 340 150ms on, and ends
+// as the frame after it comes to rest renders.
+func TestSmoothScroll(t *testing.T) {
+	p := openScrolled(t, boxSrc("auto", "", ""), 300, 250)
+	y := func() float64 { _, y := p.ScrollPosition(); return y }
+	p.AnimateScrolls(0)
+	p.Scrolling(ScrollSmooth, func() { p.ScrollTo(0, 340) })
+	if got := y(); got != 0 {
+		t.Fatalf("the scroll moved to %v at once", got)
+	}
+	p.AnimateScrolls(10 * time.Millisecond)
+	if got := y(); got != 0 {
+		t.Errorf("the scroll moved to %v as its first frame began", got)
+	}
+	p.AnimateScrolls(160 * time.Millisecond)
+	if got := y(); got < 288 || got > 292 {
+		t.Errorf("150ms on, the scroll is at %v, Chrome's at 290", got)
+	}
+	p.AnimateScrolls(330 * time.Millisecond)
+	if got := y(); got != 340 {
+		t.Errorf("the scroll came to rest at %v, want 340", got)
+	}
+	p.AnimateScrolls(346 * time.Millisecond)
+	if ns := p.EndedScrolls(); len(ns) != 1 || ns[0] != p.Document() {
+		t.Errorf("the scrolls of %v ended, want the document's", ns)
+	}
+}
+
+// TestSmoothScrollIntoView checks a smooth scrollIntoView glides each
+// box and viewport it moves to where an instant one puts them.
+func TestSmoothScrollIntoView(t *testing.T) {
+	where := func(b ScrollBehavior) (int, float64) {
+		p := openScrolled(t, boxSrc("auto", "#b{margin-top:600px}", ""), 300, 250)
+		el := p.ElementByID("b").FirstChild()
+		for el.Type() != ElementNode {
+			el = el.NextSibling()
+		}
+		for range 6 {
+			el = el.NextSibling()
+			for el.Type() != ElementNode {
+				el = el.NextSibling()
+			}
+		}
+		p.AnimateScrolls(0)
+		p.Scrolling(b, func() { el.ScrollIntoView(ScrollStart, ScrollNearest) })
+		if b == ScrollSmooth {
+			if sb, _ := p.ElementByID("b").ScrollBox(); sb.Top != 0 {
+				t.Errorf("the box moved to %d at once", sb.Top)
+			}
+			p.AnimateScrolls(time.Millisecond)
+			p.AnimateScrolls(2 * time.Second)
+		}
+		sb, _ := p.ElementByID("b").ScrollBox()
+		_, y := p.ScrollPosition()
+		return sb.Top, y
+	}
+	bi, vi := where(ScrollInstant)
+	bs, vs := where(ScrollSmooth)
+	if bi == 0 || vi == 0 || bs != bi || vs != vi {
+		t.Errorf("smooth, the box and viewport came to %d %v; instant, to %d %v", bs, vs, bi, vi)
+	}
+}

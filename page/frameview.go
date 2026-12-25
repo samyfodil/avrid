@@ -141,6 +141,7 @@ func (p *Page) viewOf(doc dom.Ref, opt Options) *Page {
 			fd := p.frameDocs[doc]
 			fd.scroll, fd.scrolled = v.scroll, true
 			p.frameDocs[doc] = fd
+			p.due(scrollTarget{toFrameDoc, doc})
 			err = v.renderView()
 		}
 		v.ungenerate()
@@ -476,18 +477,7 @@ func (p *Page) setFrameDocScroll(doc dom.Ref, s int) {
 	}
 	fd.scroll, fd.scrolled = s, true
 	p.frameDocs[doc] = fd
+	p.due(scrollTarget{toFrameDoc, doc})
 	p.viewsDue = true
 	p.changed()
-}
-
-// FrameDocScrolled reports whether the viewport of document doc scrolled
-// since the last call, for its scroll event.
-func (p *Page) FrameDocScrolled(doc Node) bool {
-	fd, ok := p.frameDocs[doc.ref()]
-	if doc.p != p || !ok || !fd.scrolled {
-		return false
-	}
-	fd.scrolled = false
-	p.frameDocs[doc.ref()] = fd
-	return true
 }

@@ -104,7 +104,6 @@ rx
 ry
 scrollbar-color
 scrollbar-gutter
-scroll-behavior
 scroll-initial-target
 scroll-marker-group
 scroll-snap-align

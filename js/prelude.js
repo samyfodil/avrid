@@ -3182,14 +3182,17 @@ class Element extends Node {
 	get scrollLeft() { if (viewportOf(this)) return h.scroll(true)[0]; const s = h.scrollBox(ref(this)); return s ? s[0] : 0; }
 	set scrollLeft(v) { scrollElement(this, +v || 0, undefined, false); }
 	scrollIntoView(arg = undefined) {
-		let block = 'start', inline = 'nearest';
+		let block = 'start', inline = 'nearest', b = 0;
 		if (arg === false) block = 'end';
-		else if (arg && typeof arg === 'object') {
-			if (arg.block) block = String(arg.block);
-			if (arg.inline) inline = String(arg.inline);
+		else if (arg !== null && typeof arg === 'object') {
+			// A value Chrome does not know scrolls nothing.
+			if ((b = scrollBehavior(arg.behavior)) < 0) return;
+			if (arg.block !== undefined) block = String(arg.block);
+			if (arg.inline !== undefined) inline = String(arg.inline);
 		}
-		const align = {end: 1, center: 2, nearest: 3};
-		h.scrollIntoView(ref(this), align[block] ?? 0, align[inline] ?? 0);
+		const align = ['start', 'end', 'center', 'nearest'];
+		if (!align.includes(block) || !align.includes(inline)) return;
+		h.scrollIntoView(ref(this), align.indexOf(block), align.indexOf(inline), b);
 	}
 	scrollIntoViewIfNeeded(centerIfNeeded = true) { const a = centerIfNeeded ? 5 : 4; h.scrollIntoView(ref(this), a, a); }
 	scrollTo(x = undefined, y = undefined) { scrollWith(this, x, y, false); }
@@ -5343,32 +5346,42 @@ function viewportOf(el) {
 }
 
 // scrollViewport scrolls the viewport as window.scrollTo(x, y) does, or
-// scrollBy if by: x may be a dictionary of left and top.
-function scrollViewport(x, y, by) {
-	if (x !== null && typeof x === 'object') scrollElement(null, x.left === undefined ? undefined : +x.left || 0,
-		x.top === undefined ? undefined : +x.top || 0, by);
-	else if (x !== undefined) scrollElement(null, +x || 0, +y || 0, by);
+// scrollBy if by: x may be a dictionary of behavior, left and top.
+function scrollViewport(x, y, by) { scrollWith(null, x, y, by); }
+
+// scrollWith scrolls el, or the viewport if el is null, as its
+// scrollTo(x, y) does, or scrollBy if by: x may be a dictionary of
+// behavior, left and top, read in that order as WebIDL reads
+// ScrollToOptions. A behavior Chrome does not know scrolls nothing.
+function scrollWith(el, x, y, by) {
+	if (x !== null && typeof x === 'object') {
+		const b = scrollBehavior(x.behavior);
+		if (b < 0) return;
+		let l = x.left;
+		l = l === undefined ? undefined : +l || 0;
+		let t = x.top;
+		t = t === undefined ? undefined : +t || 0;
+		scrollElement(el, l, t, by, b);
+	} else if (x !== undefined) scrollElement(el, +x || 0, +y || 0, by);
 }
 
-// scrollWith scrolls el as its scrollTo(x, y) does, or scrollBy if by.
-function scrollWith(el, x, y, by) {
-	if (viewportOf(el)) scrollViewport(x, y, by);
-	else if (x !== null && typeof x === 'object') scrollElement(el, x.left === undefined ? undefined : +x.left || 0,
-		x.top === undefined ? undefined : +x.top || 0, by);
-	else if (x !== undefined) scrollElement(el, +x || 0, +y || 0, by);
+// scrollBehavior is the h behavior of ScrollBehavior v: 0 for auto, as
+// for undefined, 1 for instant, 2 for smooth, -1 for another.
+function scrollBehavior(v) {
+	return v === undefined ? 0 : ['auto', 'instant', 'smooth'].indexOf(String(v));
 }
 
 // scrollElement scrolls el, or the viewport if el is null or the
-// scrolling element, to left and top, or by them if by; either may be
-// undefined to keep it.
-function scrollElement(el, left, top, by) {
+// scrolling element, to left and top, or by them if by, as behavior b
+// says; either may be undefined to keep it.
+function scrollElement(el, left, top, by, b = 0) {
 	const port = !el || viewportOf(el);
 	const sc = port ? h.scroll(true) : h.scrollBox(ref(el));
 	if (!sc) return;
 	let l = left === undefined ? sc[0] : by ? sc[0] + left : left;
 	let t = top === undefined ? sc[1] : by ? sc[1] + top : top;
-	if (port) h.scrollTo(l, t);
-	else h.scrollBoxTo(ref(el), l, t);
+	if (port) h.scrollTo(l, t, b);
+	else h.scrollBoxTo(ref(el), l, t, b);
 }
 
 // XPath, as Chrome's document.evaluate has it: h.xpath compiles an

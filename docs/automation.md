@@ -200,7 +200,14 @@ The page then does what Chrome does with that input:
 - A scroll the keys ask for eases over 150ms, as Chrome's does; the wheel scrolls at once, as
   Chrome's Input domain has it. Each scroll ends with `scrollend` once it is still, after its
   `scroll` events, at the document for the viewport and at a box for its own, and none for one
-  that goes nowhere (`TestScrollEndChrome`).
+  that goes nowhere (`TestScrollEndChrome`). The scroll and `scrollend` events of scrolls in one
+  frame fire in the order the scrolls came (`TestScrollEventOrderChrome`).
+- A script's scroll with `behavior: 'smooth'`, or `auto` where `scroll-behavior` is `smooth` (the
+  root element's for the viewport, not the body's), glides from the next frame along Chrome's
+  desktop curve, over √distance/60 s up to 1.5 s; so do `scrollIntoView` and fragment scrolls.
+  Another smooth scroll starts again from where it is, one to the same place changes nothing, and
+  an instant scroll, the wheel or the keys stop it. An unknown `behavior` or `scrollIntoView`
+  alignment scrolls nothing (`TestSmoothScrollChrome`).
 - Key events carry Chrome's `keyCode`, `charCode`, `which` and `location`, and `repeat` for a key
   pressed again while held.
 - The arrows, `PageUp`, `PageDown`, `Home`, `End` and Space scroll unless the `keydown` (for Space

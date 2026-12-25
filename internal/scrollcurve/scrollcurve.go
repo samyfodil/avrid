@@ -1,7 +1,8 @@
-// Package scrollcurve animates a scroll of the wheel or the keys as
-// Chrome does, by the curve cc's ScrollOffsetAnimationCurve draws for
-// one: ease-in-out, for a wheel shorter the farther it goes, and keeping
-// its speed as each notch or key moves its target on.
+// Package scrollcurve animates a scroll of the wheel, the keys or a
+// script as Chrome does, by the curve cc's ScrollOffsetAnimationCurve
+// draws for one: ease-in-out, for a wheel shorter the farther it goes,
+// for a script longer, and keeping its speed as each notch or key moves
+// its target on.
 package scrollcurve
 
 import (
@@ -15,18 +16,41 @@ type Curve struct {
 	bez       bezier
 	from, to  [2]float64
 	dur, last time.Duration
-	keys      bool
+	kind      kind
+}
+
+type kind uint8
+
+const (
+	wheel kind = iota
+	keys
+	script
+)
+
+// points are the control points of kind k's ease-in-out: for a script's
+// scroll, as desktop Chrome's ProgrammaticScrollAnimationOverride has
+// them.
+func (k kind) points() (x1, x2, y2 float64) {
+	if k == script {
+		return 0.4, 0, 1
+	}
+	return 0.42, 0.58, 1
 }
 
 // New is the curve of a wheel's scroll from offset from to offset to.
-func New(from, to [2]float64) Curve { return newCurve(from, to, false) }
+func New(from, to [2]float64) Curve { return newCurve(from, to, wheel) }
 
 // NewKeys is the curve of a scroll the keys ask for, by a line, a page
 // or to an end, from offset from to offset to.
-func NewKeys(from, to [2]float64) Curve { return newCurve(from, to, true) }
+func NewKeys(from, to [2]float64) Curve { return newCurve(from, to, keys) }
 
-func newCurve(from, to [2]float64, keys bool) Curve {
-	c := Curve{bez: newBezier(0.42, 0, 0.58, 1), from: from, to: to, keys: keys}
+// NewScript is the curve of a smooth scroll a script asks for, from
+// offset from to offset to.
+func NewScript(from, to [2]float64) Curve { return newCurve(from, to, script) }
+
+func newCurve(from, to [2]float64, k kind) Curve {
+	x1, x2, y2 := k.points()
+	c := Curve{bez: newBezier(x1, 0, x2, y2), from: from, to: to, kind: k}
 	c.dur = c.segment(sub(to, from))
 	return c
 }
@@ -81,7 +105,8 @@ func (c *Curve) Retarget(t time.Duration, to [2]float64) {
 		return
 	}
 	slope := min(max(v*d.Seconds()/maxDim(delta), -1000), 1000)
-	c.bez = newBezier(0.42, 0.42*slope, 0.58, 1)
+	x1, x2, y2 := c.kind.points()
+	c.bez = newBezier(x1, x1*slope, x2, y2)
 	c.from, c.to, c.dur, c.last = at, to, t+d, t
 }
 
@@ -114,11 +139,15 @@ func velocityBound(v float64, delta [2]float64) time.Duration {
 func seconds(s float64) time.Duration { return time.Duration(s*1e6) * time.Microsecond }
 
 // segment is how long cc animates a scroll by delta: for the keys, 9
-// frames of 60 a second; for a wheel, 12 up to 120 px, falling to 6 by
+// frames of 60 a second; for a script, the square root of its px, up to
+// desktop Chrome's 1.5s; for a wheel, 12 up to 120 px, falling to 6 by
 // 480.
 func (c *Curve) segment(delta [2]float64) time.Duration {
-	if c.keys {
+	switch c.kind {
+	case keys:
 		return seconds(9.0 / 60)
+	case script:
+		return seconds(min(math.Sqrt(math.Abs(maxDim(delta))), 1.5*60) / 60)
 	}
 	const slope = (6.0 - 12.0) / (480.0 - 120.0)
 	frames := min(max(12-120*slope+math.Abs(maxDim(delta))*slope, 6), 12)

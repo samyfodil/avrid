@@ -879,6 +879,13 @@ func (a *applier) apply(p Prop, mem *pagemem.Memory, toks []css.Token) bool {
 		}
 		a.ext().Isolate = isolate
 		return true
+	case pScrollBehavior:
+		smooth := r.keyword("smooth")
+		if !smooth && !r.keyword("auto") || !r.done() {
+			return false
+		}
+		a.ext().SmoothScroll = smooth
+		return true
 	case pMixBlendMode:
 		w, ok := r.ident()
 		if !ok || !r.done() {

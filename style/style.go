@@ -935,6 +935,9 @@ type Ext struct {
 	// Isolate is isolation: isolate, which makes the box a stacking
 	// context.
 	Isolate bool
+	// SmoothScroll is scroll-behavior smooth: the box, or the viewport for
+	// the root, scrolls smoothly for a scroll whose behavior is auto.
+	SmoothScroll bool
 	// Blend is mix-blend-mode, as an index in BlendModes, 0 for normal: a
 	// box with another is a stacking context, blended into what is under
 	// it in the nearest one around it.

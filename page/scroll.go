@@ -171,7 +171,8 @@ func (p *Page) scrollToX(x float64) {
 	// Rounded as window.scrollX counts it, as Chrome rounds an offset.
 	s := min(max(int(math.Round(x-float64(p.originX)))+p.originX, 0), p.maxScrollX())
 	if s != p.scrollX {
-		p.scrollX, p.scrolled = s, true
+		p.scrollX = s
+		p.viewportScrolled()
 		p.repin()
 		// Layout sticks boxes across where the viewport is scrolled.
 		if p.list != nil && (p.list.FixedBg || p.list.Stickies.Len() > 0) {
@@ -185,7 +186,8 @@ func (p *Page) scrollTo(y float64) {
 	s := min(max(int(math.Round(y)), 0), p.maxScroll())
 	if s != p.scroll {
 		p.scrolledUp = s < p.scroll
-		p.scroll, p.scrolled = s, true
+		p.scroll = s
+		p.viewportScrolled()
 		p.repin()
 		if p.contentMoved(s) {
 			p.changed()
@@ -483,11 +485,13 @@ func (p *Page) userScrolls() bool {
 // layout.
 func (p *Page) keepScroll() {
 	if s := min(p.scroll, p.maxScroll()); s != p.scroll {
-		p.scroll, p.scrolled = s, true
+		p.scroll = s
+		p.viewportScrolled()
 		p.repin()
 	}
 	if s := min(p.scrollX, p.maxScrollX()); s != p.scrollX {
-		p.scrollX, p.scrolled = s, true
+		p.scrollX = s
+		p.viewportScrolled()
 		p.repin()
 	}
 }
@@ -1160,6 +1164,50 @@ func (p *Page) boxMoved(n dom.Ref) {
 	if !slices.Contains(p.boxScrolled, n) {
 		p.boxScrolled = append(p.boxScrolled, n)
 	}
+	p.due(scrollTarget{toBox, n})
+}
+
+// viewportScrolled notes that the viewport scrolled, for its scroll
+// event.
+func (p *Page) viewportScrolled() {
+	p.scrolled = true
+	p.due(scrollTarget{kind: toViewport})
+}
+
+// due notes a scroll event due for t, in the order they come due, as
+// Blink queues them for the next frame, where a second one for the same
+// target is not queued again.
+func (p *Page) due(t scrollTarget) {
+	if !slices.Contains(p.scrollOrder, t) {
+		p.scrollOrder = append(p.scrollOrder, t)
+	}
+}
+
+// ScrollEvents are where the scroll events due since the last call
+// fire, in the order they came due: at the document for the viewport and
+// for the viewport of a frame, and at a box for its own.
+func (p *Page) ScrollEvents() []Node {
+	var ns []Node
+	for _, t := range p.scrollOrder {
+		switch t.kind {
+		case toViewport:
+			if p.scrolled {
+				ns = append(ns, p.Document())
+			}
+		case toBox:
+			if slices.Contains(p.boxScrolled, t.n) {
+				ns = append(ns, p.node(t.n))
+			}
+		case toFrameDoc:
+			if fd, ok := p.frameDocs[t.n]; ok && fd.scrolled {
+				fd.scrolled = false
+				p.frameDocs[t.n] = fd
+				ns = append(ns, p.node(t.n))
+			}
+		}
+	}
+	p.scrolled, p.boxScrolled, p.scrollOrder = false, p.boxScrolled[:0], p.scrollOrder[:0]
+	return ns
 }
 
 // ScrolledBoxes are the boxes that scrolled since the last call, for

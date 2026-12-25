@@ -630,7 +630,7 @@ func (r *Runtime) host() wjs.Value {
 		return array(val(float64(w.Min.X)), val(float64(w.Min.Y))), nil
 	})
 	set("scrollTo", func(c wjs.FunctionCall) (wjs.Value, error) {
-		p.ScrollWindowTo(num(c, 0), num(c, 1))
+		p.Scrolling(behavior(c, 2), func() { p.ScrollWindowTo(num(c, 0), num(c, 1)) })
 		return undef, nil
 	})
 	set("scrollBox", func(c wjs.FunctionCall) (wjs.Value, error) {
@@ -651,13 +651,14 @@ func (r *Runtime) host() wjs.Value {
 		return val(node(c, 0).CSSZoom()), nil
 	})
 	set("scrollIntoView", func(c wjs.FunctionCall) (wjs.Value, error) {
-		node(c, 0).ScrollIntoView(page.ScrollAlign(num(c, 1)), page.ScrollAlign(num(c, 2)))
+		n := node(c, 0)
+		p.Scrolling(behavior(c, 3), func() { n.ScrollIntoView(page.ScrollAlign(num(c, 1)), page.ScrollAlign(num(c, 2))) })
 		return undef, nil
 	})
 	set("scrollBoxTo", func(c wjs.FunctionCall) (wjs.Value, error) {
 		n := node(c, 0)
 		z := n.CSSZoom()
-		n.ScrollBoxTo(num(c, 1)*z, num(c, 2)*z)
+		p.Scrolling(behavior(c, 3), func() { n.ScrollBoxTo(num(c, 1)*z, num(c, 2)*z) })
 		return undef, nil
 	})
 	set("viewportSize", func(wjs.FunctionCall) (wjs.Value, error) {
@@ -1856,4 +1857,16 @@ func orNull(s string) any {
 		return nil
 	}
 	return s
+}
+
+// behavior is argument i, the behavior of a scroll's options the
+// prelude passes: 1 for instant, 2 for smooth, else auto.
+func behavior(c wjs.FunctionCall, i int) page.ScrollBehavior {
+	switch v, _ := c.Argument(i).ToInteger(); v {
+	case 1:
+		return page.ScrollInstant
+	case 2:
+		return page.ScrollSmooth
+	}
+	return page.ScrollAuto
 }

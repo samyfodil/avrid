@@ -375,3 +375,79 @@ for (const ty of ['scroll', 'scrollend']) { addEventListener(ty, e => L('win', e
 	}
 	compareSteps(t, want, got)
 }
+
+// TestSmoothScrollChrome checks scrolls scripts ask to be smooth, by
+// their behavior or the scroll-behavior of what scrolls, against what
+// Chrome 143 does: where the scroll is as the call returns, where it
+// comes to rest and the scrollend events it ends with.
+func TestSmoothScrollChrome(t *testing.T) {
+	p, srv := newAutomated(t, ContextOptions{Width: 400, Height: 300}, map[string]string{"/": `<!doctype html><html><body style="margin:0">
+<div id=b style="height:150px;width:200px;overflow:auto"><div style="height:2000px"></div></div><div style="height:3000px"></div><div id=far>far</div><div style="height:3000px"></div><script>
+window.ends = [];
+addEventListener('scrollend', () => ends.push('win ' + scrollY));
+b.addEventListener('scrollend', () => ends.push('b ' + b.scrollTop));
+</script>`})
+	ctx := context.Background()
+	if _, err := p.Goto(ctx, srv.URL+"/", GotoOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct{ name, js, want string }{
+		{"scrollTo", "scrollTo({top: 340, behavior: 'smooth'})", "0 0 / 340 0 / win 340"},
+		{"scrollBy twice", "scrollBy({top: 100, behavior: 'smooth'}); scrollBy({top: 100, behavior: 'smooth'})", "0 0 / 100 0 / win 100"},
+		{"root's style", "document.documentElement.style.scrollBehavior = 'smooth'; document.documentElement.scrollTop = 200", "0 0 / 200 0 / win 200"},
+		{"body's style", "document.body.style.scrollBehavior = 'smooth'; scrollTo(0, 200)", "200 0 / 200 0 / win 200"},
+		{"box's style", "b.style.scrollBehavior = 'smooth'; b.scrollTop = 100", "0 0 / 0 100 / b 100"},
+		{"box's style, instant", "b.style.scrollBehavior = 'smooth'; b.scrollTo({top: 100, behavior: 'instant'})", "0 100 / 0 100 / b 100"},
+		{"into view", "far.scrollIntoView({behavior: 'smooth'})", "0 0 / 3150 0 / win 3150"},
+		{"fragment", "document.documentElement.style.scrollBehavior = 'smooth'; location.hash = '#far'", "0 0 / 3150 0 / win 3150"},
+		{"instant stops it", "scrollTo({top: 400, behavior: 'smooth'}); setTimeout(() => scrollTo({top: 50, behavior: 'instant'}), 100)", "0 0 / 50 0 / win 50"},
+		{"same again", "scrollTo({top: 400, behavior: 'smooth'}); setTimeout(() => scrollTo({top: 400, behavior: 'smooth'}), 100)", "0 0 / 400 0 / win 400"},
+		{"scrollBy on the way", "scrollTo({top: 400, behavior: 'smooth'}); setTimeout(() => { window.mid = scrollY; scrollBy({top: 100, behavior: 'smooth'}) }, 100)", "0 0 / mid+100 0 / win mid+100"},
+		{"unknown behavior", "let r = []; scrollTo({get behavior() { r.push('behavior'); return 'fast'; }, get top() { r.push('top'); return 9; }}); b.scrollIntoView({behavior: 'fast'}); b.scrollIntoView({block: 'bogus'}); window.read = r.join()", "0 0 / 0 0 / "},
+	} {
+		evalString(t, p, `() => { scrollTo({top: 0, behavior: 'instant'}); b.scrollTo({top: 0, behavior: 'instant'}); history.replaceState(null, '', '/');
+			document.documentElement.style.scrollBehavior = b.style.scrollBehavior = document.body.style.scrollBehavior = ''; return '' }`, nil)
+		evalString(t, p, "() => new Promise(r => setTimeout(() => requestAnimationFrame(() => requestAnimationFrame(() => { ends.length = 0; window.mid = undefined; r(''); })), 100))", nil)
+		sync := evalString(t, p, "() => { "+c.js+"; return scrollY + ' ' + b.scrollTop }", nil)
+		rest := evalString(t, p, `() => new Promise(r => setTimeout(() => requestAnimationFrame(() => requestAnimationFrame(() => {
+			let s = scrollY + ' ' + b.scrollTop + ' / ' + ends.join();
+			if (window.mid !== undefined) s = s.replaceAll(String(window.mid + 100), 'mid+100');
+			r(s);
+		})), 1300))`, nil)
+		if got := sync + " / " + rest; got != c.want {
+			t.Errorf("%s: got %q, Chrome gives %q", c.name, got, c.want)
+		}
+	}
+	if got := evalString(t, p, "() => window.read", nil); got != "behavior" {
+		t.Errorf("an unknown behavior read %q of the options, Chrome reads %q", got, "behavior")
+	}
+	if got := evalString(t, p, "() => { document.documentElement.style.scrollBehavior = 'smooth'; return [getComputedStyle(document.documentElement).scrollBehavior, getComputedStyle(document.body).scrollBehavior].join() }", nil); got != "smooth,auto" {
+		t.Errorf("computed scroll-behavior %q, want smooth,auto", got)
+	}
+}
+
+// TestScrollEventOrderChrome checks the scroll and scrollend events of
+// scrolls in one frame fire in the order the scrolls came, as Chrome
+// 143's do, each scrollend after its scroll.
+func TestScrollEventOrderChrome(t *testing.T) {
+	p, srv := newAutomated(t, ContextOptions{Width: 400, Height: 300}, map[string]string{"/": `<!doctype html><body style="margin:0">
+<div id=b style="height:150px;width:200px;overflow:auto"><div style="height:2000px"></div></div><div style="height:5000px"></div><script>
+window.log = [];
+for (const ty of ['scroll', 'scrollend']) { addEventListener(ty, e => log.push(ty + ' ' + (e.target === document ? 'doc' : e.target.id))); b.addEventListener(ty, () => log.push(ty + ' b')); }
+</script>`})
+	ctx := context.Background()
+	if _, err := p.Goto(ctx, srv.URL+"/", GotoOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	settle := "() => new Promise(r => setTimeout(() => requestAnimationFrame(() => requestAnimationFrame(() => r(log.splice(0).join()))), 100))"
+	for _, c := range []struct{ js, want string }{
+		{"scrollTo(0, 100); b.scrollTop = 50", "scroll doc,scrollend doc,scroll b,scrollend b"},
+		{"b.scrollTop = 60; scrollTo(0, 110)", "scroll b,scrollend b,scroll doc,scrollend doc"},
+		{"scrollTo(0, 120); b.scrollTop = 70; scrollTo(0, 130)", "scroll doc,scrollend doc,scroll b,scrollend b"},
+	} {
+		evalString(t, p, "() => { "+c.js+"; return '' }", nil)
+		if got := evalString(t, p, settle, nil); got != c.want {
+			t.Errorf("%s: %q, Chrome fires %q", c.js, got, c.want)
+		}
+	}
+}

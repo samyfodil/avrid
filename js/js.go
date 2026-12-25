@@ -2716,16 +2716,8 @@ func (r *Runtime) render() error {
 			n.Dispatch(&page.Event{Type: "scrollend", Bubbles: doc, Trusted: true})
 		}
 	}
-	for _, n := range r.page.ScrolledBoxes() {
-		scrolled(n, false)
-	}
-	if r.page.Scrolled() {
-		scrolled(r.page.Document(), true)
-	}
-	for _, b := range r.blanks {
-		if r.page.FrameDocScrolled(b.doc) {
-			scrolled(b.doc, true)
-		}
+	for _, n := range r.page.ScrollEvents() {
+		scrolled(n, n.Type() == page.DocumentNode)
 	}
 	for _, n := range r.page.EndedScrolls() {
 		n.Dispatch(&page.Event{Type: "scrollend", Bubbles: n.Type() == page.DocumentNode, Trusted: true})

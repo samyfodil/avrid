@@ -355,6 +355,11 @@ func (c *computed) value(prop string) string {
 		return "auto"
 	case "mix-blend-mode":
 		return style.BlendModes[x.Blend]
+	case "scroll-behavior":
+		if x.SmoothScroll {
+			return "smooth"
+		}
+		return "auto"
 	case "background-blend-mode":
 		n := 0
 		for ref := c.s.BgImage; ref != 0; ref = c.imageNext(ref) {

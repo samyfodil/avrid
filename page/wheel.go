@@ -29,11 +29,14 @@ const (
 func (t scrollTarget) inner() bool { return t.kind == toBox || t.kind == toFrameDoc }
 
 // A wheelAnim is a scroll a wheel animates, as Blink's ScrollAnimator
-// does a notch's: of t, along c from start on the page's clock.
+// does a notch's, or the keys, or a script's smooth scroll, which script
+// says: of t, along c from start on the page's clock, or from the next
+// frame while waits.
 type wheelAnim struct {
-	t     scrollTarget
-	c     scrollcurve.Curve
-	start time.Duration
+	t             scrollTarget
+	c             scrollcurve.Curve
+	start         time.Duration
+	script, waits bool
 }
 
 // A wheelLatch is the target the notches of a wheel's turn scroll, as
@@ -140,6 +143,7 @@ func (p *Page) animOf(t scrollTarget) int {
 // stopWheel ends t's wheel animation, if it has one, where it is, as a
 // scroll that is not the wheel's cancels it in Blink.
 func (p *Page) stopWheel(t scrollTarget) {
+	p.moving(t)
 	if i := p.animOf(t); i >= 0 {
 		p.wheelAnims = slices.Delete(p.wheelAnims, i, i+1)
 	}
@@ -165,6 +169,9 @@ func (p *Page) scrollNow() time.Duration {
 // reports whether t took the scroll: it has an animation, which latches
 // a gesture's notches to it even once it goes no farther, or it can move.
 func (p *Page) userScroll(t scrollTarget, d [2]float64, keys bool) bool {
+	if i := p.animOf(t); i >= 0 && p.wheelAnims[i].script {
+		p.wheelAnims = slices.Delete(p.wheelAnims, i, i+1)
+	}
 	if i := p.animOf(t); i >= 0 {
 		a := &p.wheelAnims[i]
 		to := a.c.Target()
@@ -197,6 +204,9 @@ func (p *Page) AnimateScrolls(t time.Duration) {
 	p.scrollEnds, p.endsNext = append(p.scrollEnds, p.endsNext...), p.endsNext[:0]
 	keep := p.wheelAnims[:0]
 	for _, a := range p.wheelAnims {
+		if a.waits {
+			a.start, a.waits = t, false
+		}
 		e := t - a.start
 		p.scrollTargetTo(a.t, p.clampTo(a.t, a.c.At(e)))
 		switch {

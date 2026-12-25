@@ -34,6 +34,20 @@ func TestKeysDuration(t *testing.T) {
 	}
 }
 
+// TestScriptDuration checks a script's smooth scroll takes the square
+// root of its px in frames, as cc's kDeltaBased has it, up to 1.5s.
+func TestScriptDuration(t *testing.T) {
+	for _, c := range []struct {
+		d    float64
+		want time.Duration
+	}{{100, 166666 * time.Microsecond}, {3600, time.Second}, {90000, 1500 * time.Millisecond}} {
+		cv := NewScript([2]float64{0, 0}, [2]float64{0, c.d})
+		if got := cv.Duration(); got != c.want {
+			t.Errorf("%v px: %v, want %v", c.d, got, c.want)
+		}
+	}
+}
+
 // TestEaseInOut checks the curve eases in and out about its middle.
 func TestEaseInOut(t *testing.T) {
 	c := New([2]float64{0, 200}, [2]float64{0, 80})

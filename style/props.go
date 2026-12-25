@@ -271,6 +271,7 @@ const (
 	pMixBlendMode
 	pBackgroundBlendMode
 	pZoom
+	pScrollBehavior
 
 	numLonghands
 )
@@ -489,7 +490,7 @@ var propNames = map[string]Prop{
 	"-webkit-mask-origin": pMaskOrigin, "mask-clip": pMaskClip, "-webkit-mask-clip": pMaskClip,
 	"mask-mode": pMaskMode, "mask-composite": pMaskComposite, "-webkit-mask-composite": pMaskComposite,
 	"mask-type": pMaskType, "vector-effect": pVectorEffect, "dominant-baseline": pDominantBaseline, "alignment-baseline": pAlignmentBaseline,
-	"accent-color": pAccentColor, "caret-color": pCaretColor, "appearance": pAppearance, "-webkit-appearance": pAppearance, "resize": pResize, "isolation": pIsolation, "mix-blend-mode": pMixBlendMode, "background-blend-mode": pBackgroundBlendMode,
+	"accent-color": pAccentColor, "caret-color": pCaretColor, "appearance": pAppearance, "-webkit-appearance": pAppearance, "resize": pResize, "isolation": pIsolation, "scroll-behavior": pScrollBehavior, "mix-blend-mode": pMixBlendMode, "background-blend-mode": pBackgroundBlendMode,
 	"text-overflow": pTextOverflow, "-webkit-line-clamp": pLineClamp, "-webkit-box-orient": pBoxOrient,
 	"container-type": pContainerType, "container-name": pContainerName, "container": pContainer, "contain": pContain,
 	"contain-intrinsic-width": pContainIntrinsicWidth, "contain-intrinsic-height": pContainIntrinsicHeight,
@@ -960,6 +961,8 @@ func copyExt(p Prop, dst, src *Ext) bool {
 		dst.NoResize = src.NoResize
 	case pIsolation:
 		dst.Isolate = src.Isolate
+	case pScrollBehavior:
+		dst.SmoothScroll = src.SmoothScroll
 	case pMixBlendMode:
 		dst.Blend = src.Blend
 	case pBackgroundBlendMode:
