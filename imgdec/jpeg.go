@@ -33,16 +33,13 @@ var natural = [64 + 16]uint8{
 	63, 63, 63, 63, 63, 63, 63, 63, 63, 63, 63, 63, 63, 63, 63, 63,
 }
 
-const lookBits = 9
+const lookBits = kern.JPEGLookBits
 
 // huffTable decodes codes of up to lookBits bits with one lookup (entry:
 // length<<8 | symbol, 0 for longer codes) and longer ones canonically.
 type huffTable struct {
-	look    [1 << lookBits]uint16
-	maxcode [18]int32 // largest code of each length, -1 if none
-	delta   [17]int32 // symbol index minus code, per length
-	vals    [256]uint8
-	ok      bool
+	kern.JPEGTable
+	ok bool
 }
 
 type jpegTabs struct {
@@ -351,34 +348,9 @@ func (j *jpegDec) dht(b []byte) error {
 }
 
 func buildJPEGHuffman(t *huffTable, counts, vals []byte) error {
-	clear(t.look[:])
-	copy(t.vals[:], vals)
-	code, k := int32(0), int32(0)
-	for l := 1; l <= 16; l++ {
-		n := int32(counts[l-1])
-		t.delta[l] = k - code
-		if code+n > 1<<l {
-			return errJPEGHuffman
-		}
-		if n == 0 {
-			t.maxcode[l] = -1
-		} else {
-			for i := range n {
-				c := code + i
-				if l <= lookBits {
-					shift := lookBits - l
-					for f := c << shift; f < (c+1)<<shift; f++ {
-						t.look[f] = uint16(l)<<8 | uint16(vals[k+i])
-					}
-				}
-			}
-			code += n
-			k += n
-			t.maxcode[l] = code - 1
-		}
-		code <<= 1
+	if !t.Build((*[16]uint8)(counts), vals) {
+		return errJPEGHuffman
 	}
-	t.maxcode[17] = 1<<31 - 1
 	t.ok = true
 	return nil
 }
@@ -443,7 +415,7 @@ func (b *bitReader) decode(t *huffTable) (uint8, error) {
 	if b.nb < 32 {
 		b.fill()
 	}
-	if e := t.look[b.bits>>(64-lookBits)]; e != 0 {
+	if e := t.Look[b.bits>>(64-lookBits)]; e != 0 {
 		n := uint(e >> 8)
 		b.bits <<= n
 		b.nb -= n
@@ -451,10 +423,10 @@ func (b *bitReader) decode(t *huffTable) (uint8, error) {
 	}
 	for l := lookBits + 1; l <= 16; l++ {
 		code := int32(b.bits >> (64 - l))
-		if code <= t.maxcode[l] {
+		if code <= t.MaxCode[l] {
 			b.bits <<= uint(l)
 			b.nb -= uint(l)
-			return t.vals[uint8(code+t.delta[l])], nil
+			return t.Vals[uint8(code+t.Delta[l])], nil
 		}
 	}
 	// As libjpeg: a code longer than 16 bits reads 17 and decodes as 0.
@@ -642,6 +614,20 @@ func (j *jpegDec) checkShort() {
 }
 
 func (j *jpegDec) baseline(c *jpegComp, blk *[64]int16) error {
+	if br := &j.br; !br.marker {
+		s := kern.JPEGBits{Bits: br.bits, NB: br.nb, Pos: br.pos}
+		if kern.JPEGBlock(&s, br.src, &j.t.huff[0][c.td].JPEGTable, &j.t.huff[1][c.ta].JPEGTable, &c.pred, blk) {
+			br.bits, br.nb, br.pos = s.Bits, s.NB, s.Pos
+			return nil
+		}
+		clear(blk[:])
+	}
+	return j.baselineBits(c, blk)
+}
+
+// baselineBits is baseline with the bit reader, for what kern.JPEGBlock
+// leaves to it: markers, the end of the data and bad codes.
+func (j *jpegDec) baselineBits(c *jpegComp, blk *[64]int16) error {
 	t := &j.t.huff[0][c.td]
 	s, err := j.br.decode(t)
 	if err != nil {
