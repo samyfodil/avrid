@@ -721,6 +721,84 @@ func TestWheelGlides(t *testing.T) {
 	}
 }
 
+// stagedWindow hands the tab the events of each stage once the page's
+// title is the stage's, and closes once it is the last stage's, or after
+// a while.
+type stagedWindow struct {
+	fakeWindow
+	stages []stage
+	start  time.Time
+}
+
+type stage struct {
+	at  string
+	evs []window.Event
+}
+
+func (w *stagedWindow) Poll(wait time.Duration) []window.Event {
+	if wait < 0 || wait > 10*time.Millisecond {
+		wait = 10 * time.Millisecond
+	}
+	time.Sleep(wait)
+	if time.Since(w.start) > 5*time.Second {
+		return []window.Event{{Kind: window.Close}}
+	}
+	if len(w.stages) > 0 && w.title == w.stages[0].at {
+		evs := w.stages[0].evs
+		w.stages = w.stages[1:]
+		if evs == nil {
+			return []window.Event{{Kind: window.Close}}
+		}
+		return evs
+	}
+	return nil
+}
+
+// TestWheelScrollsBox turns the wheel, after the mouse moves, over a box
+// that scrolls, in a page whose viewport cannot scroll and in one whose
+// viewport can: the box scrolls a whole notch each way, up from where it
+// is as down, and the viewport stays put, as in Chrome.
+func TestWheelScrollsBox(t *testing.T) {
+	for name, rest := range map[string]string{"fixed": "", "scrolls": `<div style="height:3000px"></div>`} {
+		t.Run(name, func(t *testing.T) {
+			at := func(x, y float64) []window.Event {
+				return []window.Event{{Kind: window.MouseMove, X: x, Y: y}}
+			}
+			turn := func(dy float64) []window.Event {
+				return append(at(100, 100), window.Event{Kind: window.Wheel, X: 100, Y: 100, DY: dy})
+			}
+			win := &stagedWindow{fakeWindow: fakeWindow{w: 640, h: 300}, start: time.Now(), stages: []stage{
+				{"200 0", turn(-53)},
+				{"147 0", append(at(120, 120), turn(53)...)},
+				{"200 0", nil},
+			}}
+			app := "#app{height:100%;overflow:hidden}"
+			if rest != "" {
+				app = ""
+			}
+			b, err := New(win, Options{Fetch: func(r *Request) ([]byte, error) {
+				return []byte(`<!doctype html><style>html,body{height:100%;margin:0}` + app + `#box{height:200px;overflow:auto}</style>
+<div id=app><div id=box><div style="height:2000px"></div></div>` + rest + `</div><script>
+const show = () => document.title = box.scrollTop + ' ' + scrollY;
+box.scrollTop = 200;
+show();
+box.onscroll = onscroll = show;
+</script>`), nil
+			}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer b.Close()
+			if err := b.Run("http://test/box"); err != nil {
+				t.Fatal(err)
+			}
+			if len(win.stages) > 0 {
+				t.Fatalf("the page's title is %q, waiting for %q", win.title, win.stages[0].at)
+			}
+		})
+	}
+}
+
 // titleWindow closes once its title is want, or after a while.
 type titleWindow struct {
 	fakeWindow

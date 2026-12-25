@@ -44,12 +44,13 @@ type mainLoop struct {
 
 	// The rest is the window goroutine's. base is where the frame last
 	// handed over is scrolled to, and userScrolls whether the wheel
-	// scrolls the page then; pos is where the wheel has scrolled it to
-	// since, as the page will once it takes the events queued, and
-	// scrolled where the frame last drawn is.
+	// scrolls the page then, maxScroll how far; pos is where the wheel
+	// has scrolled it to since, as the page will once it takes the events
+	// queued, and scrolled where the frame last drawn is.
 	base, viewH   int
 	top           int
 	userScrolls   bool
+	maxScroll     int
 	pos, scrolled int
 	// glide is the wheel's scroll under way, and at where the wheel was
 	// turned.
@@ -95,6 +96,18 @@ func (m *mainLoop) wheel(dy float64, t time.Time) {
 	}
 	to = max(to+dy, 0)
 	m.glide = glide{from: from, to: to, start: t, on: true}
+}
+
+// glides reports whether a wheel of dy glides the viewport: not one that
+// cannot scroll, nor up from its top, which go on to the page as they are
+// for the boxes in it to scroll, as Chrome's compositor scrolls the
+// viewport only when it can.
+func (m *mainLoop) glides(dy float64) bool {
+	to := float64(m.pos)
+	if m.glide.on {
+		to = m.glide.to
+	}
+	return m.userScrolls && m.maxScroll > 0 && (dy > 0 || to > 0)
 }
 
 // step queues the page's viewport scrolled to where the glide is at t,
@@ -325,7 +338,7 @@ func (m *mainLoop) turn(evs []window.Event) (bool, error) {
 	for _, e := range evs {
 		switch e.Kind {
 		case window.Wheel:
-			if e.Y >= float64(m.top) && e.DY != 0 && !m.inner && !m.resized && m.userScrolls && !e.Mods.Ctrl && !e.Mods.Meta {
+			if e.Y >= float64(m.top) && e.DY != 0 && !m.inner && !m.resized && m.glides(e.DY) && !e.Mods.Ctrl && !e.Mods.Meta {
 				m.at = [2]float64{e.X, e.Y}
 				m.wheel(e.DY, now)
 				continue
@@ -379,7 +392,7 @@ func (b *Tab) present() {
 		p := b.rt.Page()
 		_, y := p.ScrollPosition()
 		m.base, m.viewH, m.top = int(y), b.h-b.barH(), b.barH()
-		_, m.userScrolls = p.UserScroll()
+		m.maxScroll, m.userScrolls = p.UserScroll()
 		// Where the page would be had it scrolled only as the glide had
 		// it: if it is elsewhere, scrolled by a script or the keys or
 		// stopped short, the glide stops there.
@@ -389,6 +402,11 @@ func (b *Tab) present() {
 			want -= int(q.dy)
 		}
 		if want != m.base {
+			// A box the wheel scrolled instead takes the rest of the
+			// glide at once.
+			if rest := m.glide.to - float64(m.pos); m.glide.on && b.innerWheel && rest != 0 {
+				m.queue = append(m.queue, queued{e: window.Event{Kind: window.Wheel, X: m.at[0], Y: m.at[1], DY: rest}})
+			}
 			m.glide.on = false
 			m.pos += m.base - want
 		}
