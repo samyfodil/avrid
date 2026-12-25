@@ -57,7 +57,7 @@ func (r *Runtime) host() wjs.Value {
 		return p.NodeOf(uint32(num(c, i)))
 	}
 	str := func(c wjs.FunctionCall, i int) string { return c.Argument(i).String() }
-	handle := func(n page.Node) wjs.Value { return val(r.give(n)) }
+	handle := func(n page.Node) wjs.Value { return r.handleOf(n) }
 	handles := func(ns []page.Node) wjs.Value {
 		vs := make([]wjs.Value, len(ns))
 		for i, n := range ns {
@@ -252,12 +252,12 @@ func (r *Runtime) host() wjs.Value {
 		_, sys := n.DoctypeIDs()
 		return sys
 	})
-	get("local", func(n page.Node) any { return n.LocalName() })
-	get("ns", func(n page.Node) any {
-		if s := n.Namespace(); s != "" {
-			return s
+	set("local", func(c wjs.FunctionCall) (wjs.Value, error) { return r.atom(node(c, 0).LocalName()), nil })
+	set("ns", func(c wjs.FunctionCall) (wjs.Value, error) {
+		if s := node(c, 0).Namespace(); s != "" {
+			return r.atom(s), nil
 		}
-		return nil
+		return val(nil), nil
 	})
 	nodeOf("parent", page.Node.Parent)
 	nodeOf("first", page.Node.FirstChild)
@@ -466,6 +466,9 @@ func (r *Runtime) host() wjs.Value {
 			return val(v), nil
 		}
 		return val(nil), nil
+	})
+	set("hasToken", func(c wjs.FunctionCall) (wjs.Value, error) {
+		return r.vm.Bool(node(c, 0).HasToken(str(c, 1), str(c, 2))), nil
 	})
 	set("setAttr", func(c wjs.FunctionCall) (wjs.Value, error) {
 		n := node(c, 0)

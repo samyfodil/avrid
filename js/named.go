@@ -37,7 +37,7 @@ func (w windowNamed) Get(_, key wjs.Value) (wjs.Value, bool, error) {
 	}
 	hs := make([]wjs.Value, len(ns))
 	for i, n := range ns {
-		hs[i] = r.val(r.give(n))
+		hs[i] = r.handleOf(n)
 	}
 	clear(ns)
 	arr, err := r.vm.NewArray(hs...)
@@ -100,7 +100,7 @@ func (r *Runtime) namedDocument(c wjs.FunctionCall) (wjs.Value, error) {
 			}
 			hs := make([]wjs.Value, len(ns))
 			for i, n := range ns {
-				hs[i] = r.val(r.give(n))
+				hs[i] = r.handleOf(n)
 			}
 			clear(ns)
 			arr, err := r.vm.NewArray(hs...)

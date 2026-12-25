@@ -171,6 +171,16 @@ type Page struct {
 	// One arena per data lifetime; scratch holds a stage's working state and
 	// is reset after each stage.
 	docArena, styleArena, frameArena, scratch pagemem.Arena
+	// names are the element names LocalName gave.
+	names map[string]string
+	// paths and listening hold the paths of the events being dispatched
+	// and the listeners each calls, innermost last.
+	paths     []Node
+	listening []*listener
+	// supportSheet is the sheet supports checks a declaration with, and
+	// supported the answers it gave.
+	supportSheet css.Sheet
+	supported    map[[2]string]bool
 	// sheetArena holds the author style sheet, kept from render to render
 	// while sheetKey, the hash of what it was read from, is unchanged;
 	// sheetMark is where it ends there.

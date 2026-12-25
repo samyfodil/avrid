@@ -22,7 +22,7 @@ func (r *Runtime) fullscreenHost(set func(string, func(c wjs.FunctionCall) (wjs.
 		if n.IsZero() {
 			return r.val(0), nil
 		}
-		return r.val(r.give(n)), nil
+		return r.handleOf(n), nil
 	})
 	// fsRequest(el, prefixed, done) asks for element el to be shown
 	// fullscreen: it is why el cannot be, after queueing its error event,

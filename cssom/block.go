@@ -142,21 +142,36 @@ func systemFont(v string) bool {
 	return is(v, "caption", "icon", "menu", "message-box", "small-caption", "status-bar")
 }
 
-// A block is a declaration block's declarations, found by name.
+// A block is a declaration block's declarations, found by name: the last
+// of a name, by a scan of a short block or a map of a long one.
 type block struct {
 	ds  []Decl
 	pos map[string]int
 }
 
-func newBlock(ds []Decl) *block {
-	b := &block{ds: ds, pos: make(map[string]int, len(ds))}
-	for i, d := range ds {
-		b.pos[d.Name] = i
+// blockScan is how many declarations a block finds by a scan.
+const blockScan = 16
+
+func newBlock(ds []Decl) block {
+	b := block{ds: ds}
+	if len(ds) > blockScan {
+		b.pos = make(map[string]int, len(ds))
+		for i, d := range ds {
+			b.pos[d.Name] = i
+		}
 	}
 	return b
 }
 
 func (b *block) get(name string) (Decl, bool) {
+	if b.pos == nil {
+		for i := len(b.ds) - 1; i >= 0; i-- {
+			if b.ds[i].Name == name {
+				return b.ds[i], true
+			}
+		}
+		return Decl{}, false
+	}
 	i, ok := b.pos[name]
 	if !ok {
 		return Decl{}, false
@@ -227,9 +242,14 @@ func Value(ds []Decl, name string) string {
 // of them already written, make.
 func Text(ds []Decl) string {
 	b := newBlock(ds)
-	done := map[string]bool{}
-	tried := map[*shorthand]bool{}
+	var done map[string]bool
+	var tried map[*shorthand]bool
 	var out strings.Builder
+	n := 0
+	for _, d := range ds {
+		n += len(d.Name) + len(d.Value) + len(": ; !important")
+	}
+	out.Grow(n)
 	add := func(name, v string, important bool) {
 		if out.Len() > 0 {
 			out.WriteByte(' ')
@@ -251,12 +271,18 @@ next:
 			if tried[sh] {
 				continue
 			}
+			if tried == nil {
+				tried = map[*shorthand]bool{}
+			}
 			tried[sh] = true
 			if slices.ContainsFunc(sh.longs, func(l string) bool { return done[l] }) {
 				continue
 			}
 			if v := b.value(sh); v != "" {
 				add(sh.name, v, d.Important)
+				if done == nil {
+					done = map[string]bool{}
+				}
 				for _, l := range sh.longs {
 					done[l] = true
 				}

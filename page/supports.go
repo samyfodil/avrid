@@ -27,8 +27,28 @@ func IsProperty(name string) bool {
 // SupportsDecl reports whether property prop takes value, as
 // CSS.supports(property, value) answers.
 func (p *Page) SupportsDecl(prop, value string) bool {
-	return p.supports(func(s *css.Sheet) bool { return s.SupportsDecl(prop, value) })
+	k := [2]string{prop, value}
+	if ok, found := p.supported[k]; found {
+		return ok
+	}
+	ok := p.supports(func(s *css.Sheet) bool { return s.SupportsDecl(prop, value) })
+	if p.failed != nil {
+		return ok
+	}
+	if len(p.supported) >= maxSupported {
+		clear(p.supported)
+	}
+	if p.supported == nil {
+		p.supported = make(map[[2]string]bool, 64)
+	}
+	p.supported[k] = ok
+	return ok
 }
+
+// maxSupported is how many answers of SupportsDecl a page keeps: those a
+// script asks again, as its style sets do the same few values and the
+// checks for zero, are not parsed again.
+const maxSupported = 1024
 
 func (p *Page) supports(f func(*css.Sheet) bool) (ok bool) {
 	if p.failed != nil {
@@ -37,7 +57,7 @@ func (p *Page) supports(f func(*css.Sheet) bool) (ok bool) {
 	var err error
 	defer p.failOutOfMemory(&err)
 	defer p.scratch.Reset()
-	var s css.Sheet
+	s := &p.supportSheet
 	s.Init(&p.scratch, css.Media{}, style.Props)
-	return f(&s)
+	return f(s)
 }

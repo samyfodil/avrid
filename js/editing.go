@@ -15,7 +15,7 @@ func (r *Runtime) edited(n page.Node, op, data string) bool {
 	if b := r.blankIn(n); b != nil {
 		fn = b.edit
 	}
-	v, err := fn.Call(wjs.Value{}, r.val(r.give(n)), r.val(op), r.val(data))
+	v, err := fn.Call(wjs.Value{}, r.handleOf(n), r.val(op), r.val(data))
 	if err != nil {
 		r.report(err)
 		return false

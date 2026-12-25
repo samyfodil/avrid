@@ -119,6 +119,18 @@ var namespaces = map[string]dom.Namespace{
 	"http://www.w3.org/1998/Math/MathML": dom.NSMathML,
 }
 
+// namespaceURLs are the URLs of namespaces, by Namespace.
+var namespaceURLs = func() []string {
+	var urls []string
+	for k, v := range namespaces {
+		for int(v) >= len(urls) {
+			urls = append(urls, "")
+		}
+		urls[v] = k
+	}
+	return urls
+}()
+
 // CreateElementNS makes an element named name in namespace ns, out of the
 // tree. An HTML name is taken in lower case.
 func (p *Page) CreateElementNS(ns, name string) (Node, error) {
@@ -233,7 +245,55 @@ func (n Node) LocalName() string {
 	if n.Type() != ElementNode {
 		return ""
 	}
-	return string(n.p.doc.Name(n.ref()))
+	return n.p.name(n.p.doc.Name(n.ref()))
+}
+
+// name is element name b as a string, the same string for each element
+// of a name.
+func (p *Page) name(b []byte) string {
+	if s, ok := p.names[string(b)]; ok {
+		return s
+	}
+	s := string(b)
+	if len(p.names) < maxNames {
+		if p.names == nil {
+			p.names = map[string]string{}
+		}
+		p.names[s] = s
+	}
+	return s
+}
+
+// maxNames is how many element names a page keeps, as many as a page
+// made by people uses, short of one that makes names for each element.
+const maxNames = 4096
+
+// HasToken reports whether attribute attr of an element, as a set of
+// tokens split at ASCII white space, has token, as DOMTokenList's
+// contains finds it.
+func (n Node) HasToken(attr, token string) bool {
+	if token == "" {
+		return false
+	}
+	i := n.attr(attr)
+	if i < 0 {
+		return false
+	}
+	v := n.p.doc.AttrValue(&n.p.doc.Attrs(n.ref())[i])
+	for len(v) > 0 {
+		j := 0
+		for j < len(v) && !asciiSpace(rune(v[j])) {
+			j++
+		}
+		if string(v[:j]) == token {
+			return true
+		}
+		for j < len(v) && asciiSpace(rune(v[j])) {
+			j++
+		}
+		v = v[j:]
+	}
+	return false
 }
 
 // NodeName is the DOM's nodeName: an HTML element's name in upper case.
@@ -275,11 +335,8 @@ func (n Node) Namespace() string {
 	if n.Type() != ElementNode {
 		return ""
 	}
-	sp := n.p.doc.NS(n.ref())
-	for k, v := range namespaces {
-		if v == sp {
-			return k
-		}
+	if sp := n.p.doc.NS(n.ref()); int(sp) < len(namespaceURLs) {
+		return namespaceURLs[sp]
 	}
 	return ""
 }
@@ -363,19 +420,43 @@ func (n Node) PreviousSibling() Node {
 
 // ChildNodes are n's children, in order.
 func (n Node) ChildNodes() []Node {
-	var out []Node
-	for c := n.FirstChild(); !c.IsZero(); c = c.NextSibling() {
-		out = append(out, c)
+	if !n.node() {
+		return nil
+	}
+	d := n.p.doc
+	k := 0
+	for r := d.FirstChild(n.ref()); r != 0; r = d.Next(r) {
+		k++
+	}
+	if k == 0 {
+		return nil
+	}
+	out := make([]Node, 0, k)
+	for r := d.FirstChild(n.ref()); r != 0; r = d.Next(r) {
+		out = append(out, n.wrap(r))
 	}
 	return out
 }
 
 // Children are n's element children, in order.
 func (n Node) Children() []Node {
-	var out []Node
-	for c := n.FirstChild(); !c.IsZero(); c = c.NextSibling() {
-		if c.Type() == ElementNode {
-			out = append(out, c)
+	if !n.node() {
+		return nil
+	}
+	d := n.p.doc
+	k := 0
+	for r := d.FirstChild(n.ref()); r != 0; r = d.Next(r) {
+		if d.IsElement(r) {
+			k++
+		}
+	}
+	if k == 0 {
+		return nil
+	}
+	out := make([]Node, 0, k)
+	for r := d.FirstChild(n.ref()); r != 0; r = d.Next(r) {
+		if d.IsElement(r) {
+			out = append(out, n.wrap(r))
 		}
 	}
 	return out

@@ -38,7 +38,7 @@ func (r *Runtime) formEntriesValue(es []page.FormEntry) (wjs.Value, error) {
 			if at < 0 {
 				vs[i], err = r.vm.NewArray(r.val(e.Name))
 			} else {
-				vs[i], err = r.vm.NewArray(r.val(e.Name), r.val(r.give(e.Control)), r.val(at))
+				vs[i], err = r.vm.NewArray(r.val(e.Name), r.handleOf(e.Control), r.val(at))
 			}
 		}
 		if err != nil {
@@ -90,7 +90,7 @@ func (r *Runtime) firedFormData(f page.Node, es []page.FormEntry, user bool) []p
 		r.report(err)
 		return es
 	}
-	out, err := r.formdata.Call(wjs.Value{}, r.val(r.give(f)), v, r.val(user))
+	out, err := r.formdata.Call(wjs.Value{}, r.handleOf(f), v, r.val(user))
 	if err != nil {
 		r.report(err)
 		return es

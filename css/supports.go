@@ -121,31 +121,52 @@ func (c *sheetCtx) supportsSelector(p *parser, from, to int) bool {
 // Supports reports whether cond, the condition of an @supports rule,
 // holds, or holds in parentheses, as CSS.supports(conditionText) answers.
 func (s *Sheet) Supports(cond string) bool {
-	holds := func(c *sheetCtx, p *parser) bool {
-		v, ok := c.supportsCondition(p)
-		return ok && v && p.peek() == EOF
-	}
-	return s.evalTemp(cond, holds) || s.evalTemp("("+cond+")", holds)
+	return s.condHolds("", cond, "") || s.condHolds("(", cond, ")")
+}
+
+func (s *Sheet) condHolds(open, cond, close string) bool {
+	s.init()
+	outer := s.beginTemp()
+	defer s.endTemp(outer)
+	c, p := s.tempTokens(open, cond, close)
+	v, ok := c.supportsCondition(&p)
+	return ok && v && p.peek() == EOF
 }
 
 // SupportsDecl reports whether property prop, named as written, takes
 // value, as CSS.supports(property, value) answers.
 func (s *Sheet) SupportsDecl(prop, value string) bool {
-	return s.evalTemp(prop+":"+value, func(c *sheetCtx, p *parser) bool { return c.supportsDecl(p, false) })
+	outer := s.beginTemp()
+	defer s.endTemp(outer)
+	c, p := s.tempTokens(prop, ":", value)
+	return c.supportsDecl(&p, false)
 }
 
-// evalTemp gives f the tokens of src, kept in memory freed when it returns.
-func (s *Sheet) evalTemp(src string, f func(*sheetCtx, *parser) bool) bool {
-	s.init()
+// beginTemp starts memory for tokens parsed for a moment, freed by
+// endTemp(outer).
+func (s *Sheet) beginTemp() pagemem.Arena {
 	outer := s.tmp
 	s.tmp.Init(s.Mem)
-	defer func() {
-		s.tmp.Reset()
-		s.tmp = outer
-	}()
+	return outer
+}
+
+func (s *Sheet) endTemp(outer pagemem.Arena) {
+	s.tmp.Reset()
+	s.tmp = outer
+}
+
+// tempTokens is the context and parser of the tokens of a, b and c, one
+// after the other, kept in the memory beginTemp started.
+func (s *Sheet) tempTokens(a, b, c string) (sheetCtx, parser) {
 	tmp := &s.tmp
-	toks := pagemem.NewVec[Token](tmp, len(src)/4+8)
-	Tokenize(tmp, tmp.Bytes([]byte(src)), uint32(len(src)), &toks)
-	p := parser{t: toks.Slice(), mem: s.Mem, end: toks.Len() - 1, ends: blockEnds(tmp, toks.Slice())}
-	return f(&sheetCtx{s: s, tokBase: toks.Ref(), tmp: tmp}, &p)
+	n := len(a) + len(b) + len(c)
+	toks := pagemem.NewVec[Token](tmp, n/4+8)
+	var src pagemem.Ref
+	if n > 0 {
+		src = tmp.AllocUninit(uint32(n), 1)
+		dst := s.Mem.Slice(src, uint32(n))
+		copy(dst[copy(dst[copy(dst, a):], b)+len(a):], c)
+	}
+	Tokenize(tmp, src, uint32(n), &toks)
+	return sheetCtx{s: s, tokBase: toks.Ref(), tmp: tmp}, parser{t: toks.Slice(), mem: s.Mem, end: toks.Len() - 1, ends: blockEnds(tmp, toks.Slice())}
 }

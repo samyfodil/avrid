@@ -145,12 +145,12 @@ func (r *Runtime) presented() {
 			if err != nil {
 				continue
 			}
-			r.call(r.elementPainted, r.val(r.give(t.Node)), r.val(t.Image), rect, r.val(t.W), r.val(t.H), r.val(t.URL), load(t),
+			r.call(r.elementPainted, r.handleOf(t.Node), r.val(t.Image), rect, r.val(t.W), r.val(t.H), r.val(t.URL), load(t),
 				r.val(now), r.val(t.Shadow))
 		}
 		r.timedPaints = timed
 		if ok {
-			r.call(r.contentful, r.val(r.give(c.Node)), r.val(c.Size), r.val(c.URL), load(c), r.val(now), r.val(c.Shadow))
+			r.call(r.contentful, r.handleOf(c.Node), r.val(c.Size), r.val(c.URL), load(c), r.val(now), r.val(c.Shadow))
 		}
 	}
 	if !r.hidden {
@@ -169,7 +169,7 @@ func (r *Runtime) presented() {
 // frame reports.
 func (r *Runtime) eventTimed(e *page.Event, start float64) {
 	r.eventsWait = true
-	r.call(r.eventTimer, r.val(e.Type), r.val(r.give(e.Target)), r.val(e.Cancelable), r.val(e.Stamp), r.val(start), r.val(r.ms()),
+	r.call(r.eventTimer, r.val(e.Type), r.handleOf(e.Target), r.val(e.Cancelable), r.val(e.Stamp), r.val(start), r.val(r.ms()),
 		r.val(e.Code), r.val(e.Detail))
 }
 
@@ -196,7 +196,7 @@ func (r *Runtime) shifted(now float64) {
 	for _, sh := range r.page.LayoutShifts(now) {
 		sources := make([]wjs.Value, 0, len(sh.Sources))
 		for _, src := range sh.Sources {
-			v, err := r.vm.NewArray(r.val(r.give(src.Node)), r.val(src.Shadow), r.val(src.Before[0]), r.val(src.Before[1]), r.val(src.Before[2]),
+			v, err := r.vm.NewArray(r.handleOf(src.Node), r.val(src.Shadow), r.val(src.Before[0]), r.val(src.Before[1]), r.val(src.Before[2]),
 				r.val(src.Before[3]), r.val(src.After[0]), r.val(src.After[1]), r.val(src.After[2]), r.val(src.After[3]))
 			if err == nil {
 				sources = append(sources, v)

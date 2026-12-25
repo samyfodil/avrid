@@ -276,7 +276,7 @@ func (r *Runtime) closeBlank(b *blankWin) {
 	if r.forget.IsUndefined() {
 		return
 	}
-	r.call(r.forget, r.val(r.give(b.target)), r.val(r.give(b.doc)), r.val(b.win))
+	r.call(r.forget, r.handleOf(b.target), r.handleOf(b.doc), r.val(b.win))
 }
 
 // scripted reports whether node n is of a document scripts run in, whose
@@ -409,7 +409,7 @@ func (r *Runtime) blankHost(b *blankWin) wjs.Value {
 		}
 		put(name, f)
 	}
-	handle := func(n page.Node) wjs.Value { return r.val(r.give(n)) }
+	handle := func(n page.Node) wjs.Value { return r.handleOf(n) }
 	// num is argument i, a number the prelude passes, and node the node
 	// whose handle it is.
 	num := func(c wjs.FunctionCall, i int) float64 {
@@ -613,7 +613,7 @@ func (r *Runtime) blankWebHost(b *blankWin) wjs.Value {
 		name, _ := b.el.Attr("name")
 		return r.val(name), nil
 	})
-	set("frameElement", func(wjs.FunctionCall) (wjs.Value, error) { return r.val(r.give(b.el)), nil })
+	set("frameElement", func(wjs.FunctionCall) (wjs.Value, error) { return r.handleOf(b.el), nil })
 	return h
 }
 
@@ -643,8 +643,8 @@ func (r *Runtime) openDoc(b *blankWin) {
 		b.stream.Abandon()
 		b.stream = nil
 	}
-	r.call(r.erase, r.val(r.give(b.doc)))
-	r.call(r.erase, r.val(r.give(b.target)))
+	r.call(r.erase, r.handleOf(b.doc))
+	r.call(r.erase, r.handleOf(b.target))
 	s, err := r.page.OpenDocument(b.doc, r.frameScript(b))
 	if err != nil {
 		r.report(err)

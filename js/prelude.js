@@ -2332,7 +2332,7 @@ class DOMTokenList {
 	get value() { const [el, attr] = tokensOf(this); return el.getAttribute(attr) || ''; }
 	set value(v) { const [el, attr] = tokensOf(this); el.setAttribute(attr, String(v)); }
 	item(i) { return [...new Set(attrTokens(...tokensOf(this)))][i >>> 0] ?? null; }
-	contains(t) { return attrTokens(...tokensOf(this)).includes(String(t)); }
+	contains(t) { const [el, attr] = tokensOf(this); return h.hasToken(ref(el), attr, String(t)); }
 	add(...ts) {
 		const [el, attr] = tokensOf(this);
 		setAttrTokens(el, attr, [...attrTokens(el, attr), ...ts.map(String)]);

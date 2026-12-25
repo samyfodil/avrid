@@ -10,30 +10,65 @@ import (
 // their own. Comments are dropped, strings double-quoted and url()s
 // quoted, as Chrome writes them.
 func split(v string) []string {
-	var out []string
-	var b strings.Builder
-	depth := 0
-	flush := func() {
-		if b.Len() > 0 {
-			out = append(out, quoteURL(b.String()))
-			b.Reset()
+	n := 1
+	for i := 0; i < len(v); i++ {
+		if c := v[i]; isSpace(c) || c == '/' || c == ',' {
+			n++
 		}
 	}
+	out := make([]string, 0, n)
+	// A component is v[from:i] while it is v's text as it is; one that
+	// had to be written another way is b's.
+	var b strings.Builder
+	from, built := -1, false
+	add := func(c byte, i int) {
+		if !built {
+			if from < 0 {
+				from = i
+			}
+			return
+		}
+		b.WriteByte(c)
+	}
+	rewrite := func(i int) {
+		if !built {
+			b.Reset()
+			if from >= 0 {
+				b.WriteString(v[from:i])
+			}
+			built = true
+		}
+	}
+	flush := func(i int) {
+		switch {
+		case built:
+			if b.Len() > 0 {
+				out = append(out, quoteURL(b.String()))
+			}
+		case from >= 0:
+			out = append(out, quoteURL(v[from:i]))
+		}
+		from, built = -1, false
+	}
+	depth := 0
 	for i := 0; i < len(v); i++ {
 		c := v[i]
 		switch {
 		case c == '/' && i+1 < len(v) && v[i+1] == '*':
+			if depth == 0 {
+				flush(i)
+			} else {
+				rewrite(i)
+			}
 			end := strings.Index(v[i+2:], "*/")
 			if end < 0 {
 				i = len(v)
 			} else {
 				i += end + 3
 			}
-			if depth == 0 {
-				flush()
-			}
 			continue
 		case c == '"' || c == '\'':
+			rewrite(i)
 			j := i + 1
 			var s strings.Builder
 			for ; j < len(v) && v[j] != c; j++ {
@@ -46,10 +81,10 @@ func split(v string) []string {
 			i = j
 			continue
 		case c == '\\':
-			b.WriteByte(c)
+			add(c, i)
 			if i+1 < len(v) {
 				i++
-				b.WriteByte(v[i])
+				add(v[i], i)
 			}
 			continue
 		case c == '(' || c == '[' || c == '{':
@@ -57,16 +92,16 @@ func split(v string) []string {
 		case (c == ')' || c == ']' || c == '}') && depth > 0:
 			depth--
 		case depth == 0 && isSpace(c):
-			flush()
+			flush(i)
 			continue
 		case depth == 0 && (c == '/' || c == ','):
-			flush()
-			out = append(out, string(c))
+			flush(i)
+			out = append(out, v[i:i+1])
 			continue
 		}
-		b.WriteByte(c)
+		add(c, i)
 	}
-	flush()
+	flush(len(v))
 	return out
 }
 
@@ -106,7 +141,15 @@ func quoteURL(p string) string {
 // join is components ps written as a value: separated by spaces, a comma
 // right after the component before it.
 func join(ps []string) string {
+	if len(ps) == 1 {
+		return ps[0]
+	}
 	var b strings.Builder
+	n := 0
+	for _, p := range ps {
+		n += len(p) + 1
+	}
+	b.Grow(n)
 	for _, p := range ps {
 		if b.Len() > 0 && p != "," {
 			b.WriteByte(' ')

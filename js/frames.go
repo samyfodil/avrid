@@ -918,7 +918,7 @@ func (r *Runtime) frameHost(set func(string, func(c wjs.FunctionCall) (wjs.Value
 	set("frameDocument", func(c wjs.FunctionCall) (wjs.Value, error) {
 		el := r.receiver(uint32(num(c, 0)), true)
 		if b := r.blankFor(el, true); b != nil && sameOrigin(el) {
-			return r.val(r.give(b.doc)), nil
+			return r.handleOf(b.doc), nil
 		}
 		if fd := r.frameOf(el); fd != nil && fd.rt != nil && fd.rt.vmRuntime() == r.vmRuntime() {
 			return fd.rt.Value(fd.rt.page.Document())

@@ -1,6 +1,8 @@
 package style
 
 import (
+	"sync"
+
 	"github.com/samyfodil/avrid/css"
 	"github.com/samyfodil/avrid/pagemem"
 )
@@ -525,13 +527,23 @@ func validProp(prop uint16, mem *pagemem.Memory, toks []css.Token) bool {
 	if globalKeyword(mem, toks) != kwNone {
 		return true
 	}
-	var s Style
-	ps := Root()
-	s = inherit(&ps)
-	x := initialExt
-	a := applier{s: &s, ps: &ps, ua: &ps, x: &x, rem: 16, vw: 8, vh: 6}
+	v := validating.Get().(*validation)
+	defer validating.Put(v)
+	v.ps = Root()
+	v.s = inherit(&v.ps)
+	v.x = initialExt
+	a := applier{s: &v.s, ps: &v.ps, ua: &v.ps, x: &v.x, rem: 16, vw: 8, vh: 6}
 	return a.apply(logical(Prop(prop), 0, false), mem, toks)
 }
+
+// A validation is the styles validProp applies a declaration to, which
+// are too large to make for each.
+type validation struct {
+	s, ps Style
+	x     Ext
+}
+
+var validating = sync.Pool{New: func() any { return new(validation) }}
 
 // propLogical marks a property name given as the physical property it is
 // in horizontal left-to-right text: its top side is the block-start one,

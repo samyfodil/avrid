@@ -198,7 +198,7 @@ func (r *Runtime) source(from *Runtime, el page.Node) wjs.Value {
 	if from != r {
 		return r.val(nil)
 	}
-	return r.val(r.give(el))
+	return r.handleOf(el)
 }
 
 // sendPost sends the POST to u of the body of form submission id, unless

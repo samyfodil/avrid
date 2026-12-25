@@ -10,6 +10,7 @@ import (
 // BenchmarkHostCalls is a script that walks and edits the DOM, so that
 // nearly all its time is in calls from the prelude to Go.
 func BenchmarkHostCalls(b *testing.B) {
+	asShipped(b)
 	src := "<body>"
 	for i := range 100 {
 		src += `<div class="c" data-i="` + strconv.Itoa(i) + `"><span>t</span></div>`

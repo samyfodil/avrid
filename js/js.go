@@ -477,6 +477,9 @@ type Runtime struct {
 	// given holds the nodes whose Handles went to scripts since the page
 	// last collected, which a node object then holds.
 	given map[uint32]page.Node
+	// atoms are the script strings of names the page gives again and
+	// again, made once.
+	atoms map[string]wjs.Value
 	// named is the buffer of the elements the window's and document's
 	// named properties look up.
 	named []page.Node
@@ -1309,8 +1312,31 @@ func (r *Runtime) Value(n page.Node) (wjs.Value, error) {
 		})
 		return v, err
 	}
-	return r.wrap.Call(wjs.Value{}, r.val(r.give(n)))
+	return r.wrap.Call(wjs.Value{}, r.handleOf(n))
 }
+
+// atom is the script string of s, a name such as an element's, made the
+// first time it is given.
+func (r *Runtime) atom(s string) wjs.Value {
+	if v, ok := r.atoms[s]; ok {
+		return v
+	}
+	v := r.val(s)
+	if len(r.atoms) < maxAtoms {
+		if r.atoms == nil {
+			r.atoms = map[string]wjs.Value{}
+		}
+		v = v.Keep()
+		r.atoms[s] = v
+	}
+	return v
+}
+
+// maxAtoms is how many names atom keeps.
+const maxAtoms = 4096
+
+// handleOf is the script value of n's Handle, given as give gives it.
+func (r *Runtime) handleOf(n page.Node) wjs.Value { return r.vm.Number(float64(r.give(n))) }
 
 // give is n's Handle, held until the page next collects.
 func (r *Runtime) give(n page.Node) uint32 {
@@ -1567,7 +1593,7 @@ func (r *Runtime) mediaElement(n page.Node) {
 		if b := r.blankIn(n); b != nil {
 			hook = b.mediaed
 		}
-		r.call(hook, r.val(r.give(n)))
+		r.call(hook, r.handleOf(n))
 	}
 }
 
@@ -1593,7 +1619,7 @@ func (r *Runtime) image(n page.Node) {
 		if b := r.blankIn(n); b != nil {
 			hook = b.imaged
 		}
-		r.call(hook, r.val(r.give(n)))
+		r.call(hook, r.handleOf(n))
 	}
 }
 
@@ -1604,7 +1630,7 @@ func (r *Runtime) resetFace(n page.Node) {
 	if b := r.blankIn(n); b != nil {
 		hook = b.faceReset
 	}
-	r.call(hook, r.val(r.give(n)))
+	r.call(hook, r.handleOf(n))
 }
 
 // restoreFace restores form-associated custom element n's state st, as a
@@ -1623,7 +1649,7 @@ func (r *Runtime) restoreFace(n page.Node, st []string) {
 		r.report(err)
 		return
 	}
-	r.call(hook, r.val(r.give(n)), a)
+	r.call(hook, r.handleOf(n), a)
 }
 
 func (r *Runtime) link(ns []page.Node) {
@@ -1634,7 +1660,7 @@ func (r *Runtime) link(ns []page.Node) {
 			if b := r.blankIn(n); b != nil {
 				hook = b.linked
 			}
-			r.call(hook, r.val(r.give(n)))
+			r.call(hook, r.handleOf(n))
 		}
 	}
 }
@@ -1671,7 +1697,7 @@ func (r *Runtime) bindAll(ns []page.Node) {
 			if b := r.blankIn(n); b != nil {
 				bind = b.bindInline
 			}
-			r.call(bind, r.val(r.give(n)))
+			r.call(bind, r.handleOf(n))
 		}
 	}
 }
@@ -1823,13 +1849,13 @@ func (r *Runtime) exec(s page.Node) {
 	}
 	start := r.scriptBegins()
 	if b := r.blankIn(s); b != nil {
-		r.call(b.setCurrent, r.val(r.give(s)))
+		r.call(b.setCurrent, r.handleOf(s))
 		if _, err := r.vm.RunScriptInContext(b.g, name, src, wjs.Value{}); err != nil {
 			r.uncaught(b.reportErr, err)
 		}
 		r.call(b.setCurrent, r.val(0))
 	} else {
-		r.call(r.setCurrent, r.val(r.give(s)))
+		r.call(r.setCurrent, r.handleOf(s))
 		if _, err := r.evalScript(name, src); err != nil {
 			r.uncaught(r.reportErr, err)
 		}
@@ -1887,7 +1913,7 @@ func (r *Runtime) runModule(s page.Node, src string, external bool) {
 		r.report(err)
 		return
 	}
-	r.call(r.settle, p, r.val(r.give(s)), r.val(external))
+	r.call(r.settle, p, r.handleOf(s), r.val(external))
 }
 
 // scriptURL is the URL of the file of a script element whose src is src.
@@ -1980,7 +2006,7 @@ func (r *Runtime) registerImportMap(s page.Node) {
 		return
 	}
 	if s.HasAttr("src") {
-		r.call(r.fireLater, r.val(r.give(s)), r.val("error"))
+		r.call(r.fireLater, r.handleOf(s), r.val("error"))
 		return
 	}
 	warn := func(msg string) {
@@ -2949,18 +2975,21 @@ func (r *Runtime) object(ev *page.Event) *ringEntry {
 		return r.events.add(ev, v)
 	}
 	x := r.events.add(ev, wjs.Value{})
-	b := func(v bool) wjs.Value { return r.val(v) }
-	n := func(v float64) wjs.Value { return r.val(v) }
+	b, n := r.vm.Bool, r.vm.Number
 	sx, sy := r.page.ScrollPosition()
 	if !ev.Target.IsZero() {
 		sx, sy = ev.Target.ClientOrigin()
 	}
-	obj, err := r.mkEvent.Call(wjs.Value{}, n(float64(x.id)), r.val(ev.Type), b(ev.Bubbles), b(ev.Cancelable),
+	data := r.atom("")
+	if ev.InputData != "" {
+		data = r.val(ev.InputData)
+	}
+	obj, err := r.mkEvent.Call(wjs.Value{}, n(float64(x.id)), r.atom(ev.Type), b(ev.Bubbles), b(ev.Cancelable),
 		b(ev.Trusted), n(ev.X-sx), n(ev.Y-sy), n(float64(ev.Button)), n(float64(ev.Buttons)), n(float64(ev.Detail)),
-		n(float64(r.give(ev.RelatedTarget))), r.val(ev.Key), r.val(ev.Code), b(ev.Repeat),
+		r.handleOf(ev.RelatedTarget), r.atom(ev.Key), r.atom(ev.Code), b(ev.Repeat),
 		b(ev.Alt), b(ev.Ctrl), b(ev.Meta), b(ev.Shift), b(ev.IsComposed()), b(ev.Type == "input" && ev.InputType == ""),
-		r.val(ev.Name), n(ev.Elapsed), n(float64(r.give(r.viewOf(ev.Target)))), r.val(ev.OldState), r.val(ev.NewState), n(ev.Stamp),
-		r.val(ev.InputType), r.val(ev.InputData), n(ev.DeltaX), n(ev.DeltaY))
+		r.atom(ev.Name), n(ev.Elapsed), r.handleOf(r.viewOf(ev.Target)), r.atom(ev.OldState), r.atom(ev.NewState), n(ev.Stamp),
+		r.atom(ev.InputType), data, n(ev.DeltaX), n(ev.DeltaY))
 	if err != nil {
 		r.report(err)
 	}
@@ -2984,11 +3013,11 @@ func (r *Runtime) listener(lid *page.ListenerID) page.Listener {
 			}
 		}
 		start := r.scriptBegins()
-		r.call(r.invoke, r.val(uint64(*lid)), x.obj, r.val(x.id),
-			r.val(r.give(t)), r.val(r.give(ev.CurrentTarget)), r.val(int(ev.Phase)))
+		r.call(r.invoke, r.vm.Number(float64(*lid)), x.obj, r.vm.Number(float64(x.id)),
+			r.handleOf(t), r.handleOf(ev.CurrentTarget), r.vm.Number(float64(ev.Phase)))
 		r.uiEventCalled(ev)
 		if end := r.scriptEnds(start); end >= 0 {
-			r.call(r.listenerTimed, r.val(ev.Type), r.val(start), r.val(end))
+			r.call(r.listenerTimed, r.atom(ev.Type), r.vm.Number(start), r.vm.Number(end))
 		}
 	}
 }

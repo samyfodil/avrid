@@ -13,8 +13,8 @@ func (r *Runtime) openPage() {
 		r.opened = nil
 	}
 	doc := r.page.Document()
-	r.call(r.erase, r.val(r.give(doc)))
-	r.call(r.erase, r.val(r.give(r.page.Window())))
+	r.call(r.erase, r.handleOf(doc))
+	r.call(r.erase, r.handleOf(r.page.Window()))
 	s, err := r.page.OpenDocument(doc, r.parsed)
 	if err != nil {
 		r.report(err)

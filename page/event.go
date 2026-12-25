@@ -260,7 +260,12 @@ func (n Node) Dispatch(e *Event) bool {
 		return true
 	}
 	p := n.p
-	path := []Node{n}
+	base := len(p.paths)
+	p.paths = append(p.paths, n)
+	defer func() {
+		clear(p.paths[base:])
+		p.paths = p.paths[:base]
+	}()
 	shadows := false
 	if n.ref() != windowRef {
 		p.ungenerate()
@@ -268,7 +273,7 @@ func (n Node) Dispatch(e *Event) bool {
 		shadows = d.Shadows() > 0
 		if !shadows {
 			for r := d.Parent(n.ref()); r != 0; r = d.Parent(r) {
-				path = append(path, p.node(r))
+				p.paths = append(p.paths, p.node(r))
 			}
 		} else {
 			composed := e.IsComposed()
@@ -287,20 +292,21 @@ func (n Node) Dispatch(e *Event) bool {
 				if q := p.node(next); !e.RelatedTarget.IsZero() && p.retarget(e.RelatedTarget, q) == q {
 					break
 				}
-				path = append(path, p.node(next))
+				p.paths = append(p.paths, p.node(next))
 				r = next
 			}
 		}
 		// A document's parent is its window but for load events (DOM), so
 		// that an element's load does not reach the window's listeners.
-		if last := path[len(path)-1].ref(); e.Type != "load" {
+		if last := p.paths[len(p.paths)-1].ref(); e.Type != "load" {
 			if last == p.doc.Root {
-				path = append(path, p.Window())
+				p.paths = append(p.paths, p.Window())
 			} else if f, ok := p.frameDocs[last]; ok {
-				path = append(path, p.node(f.window))
+				p.paths = append(p.paths, p.node(f.window))
 			}
 		}
 	}
+	path := p.paths[base:]
 	// A mouse press, release or click reaches no disabled form control
 	// nor what holds it: Blink's EventPath::AdjustForDisabledFormControl
 	// ends the path below the first.
@@ -519,7 +525,15 @@ func (p *Page) invoke(n Node, e *Event, phase Phase, at bool) {
 	if len(ls) == 0 {
 		return
 	}
-	ls = append([]*listener(nil), ls...)
+	// The listeners as they were, while those that run add and remove
+	// others.
+	from := len(p.listening)
+	p.listening = append(p.listening, ls...)
+	ls = p.listening[from:]
+	defer func() {
+		clear(p.listening[from:])
+		p.listening = p.listening[:from]
+	}()
 	e.CurrentTarget, e.Phase = n, phase
 	if at {
 		e.Phase = PhaseTarget

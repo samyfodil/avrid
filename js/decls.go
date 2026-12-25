@@ -13,6 +13,11 @@ import (
 
 func declsText(ds []cssom.Decl) string {
 	var b strings.Builder
+	n := 0
+	for _, d := range ds {
+		n += len(d.Name) + len(d.Value) + len(d.Sub) + 4
+	}
+	b.Grow(n)
 	for i, d := range ds {
 		if i > 0 {
 			b.WriteByte(0)
@@ -34,10 +39,15 @@ func declsOf(s string) []cssom.Decl {
 	if s == "" {
 		return nil
 	}
-	f := strings.Split(s, "\x00")
-	ds := make([]cssom.Decl, 0, len(f)/4)
-	for i := 0; i+3 < len(f); i += 4 {
-		ds = append(ds, cssom.Decl{Name: f[i], Value: f[i+1], Important: f[i+2] != "", Sub: f[i+3]})
+	ds := make([]cssom.Decl, 0, (strings.Count(s, "\x00")+1)/4)
+	for {
+		var f [4]string
+		for i := range f {
+			f[i], s, _ = strings.Cut(s, "\x00")
+		}
+		ds = append(ds, cssom.Decl{Name: f[0], Value: f[1], Important: f[2] != "", Sub: f[3]})
+		if s == "" {
+			return ds
+		}
 	}
-	return ds
 }

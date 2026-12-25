@@ -165,12 +165,28 @@ func canonNumber(p string) (string, bool) {
 		return "", false
 	}
 	unit := p[end:]
+	upper := false
 	for i := 0; i < len(unit); i++ {
-		if c := unit[i]; !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c == '%') {
+		c := unit[i]
+		if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c == '%') {
 			return "", false
 		}
+		upper = upper || c >= 'A' && c <= 'Z'
 	}
-	return formatNumber(f) + strings.ToLower(unit), true
+	var nb [32]byte
+	n := appendNumber(nb[:0], f)
+	if !upper && string(n) == p[:end] {
+		return p, true
+	}
+	return string(append(n, strings.ToLower(unit)...)), true
+}
+
+// appendNumber appends f to b as formatNumber writes it.
+func appendNumber(b []byte, f float64) []byte {
+	if f == 0 {
+		return append(b, '0')
+	}
+	return strconv.AppendFloat(b, f, 'g', 6, 64)
 }
 
 // formatNumber is f with at most six significant digits, in exponent
@@ -199,18 +215,36 @@ func canonFunc(p string) string {
 	if open <= 0 {
 		return p
 	}
-	name := strings.ToLower(p[:open])
-	if _, ok := mathFns[name]; ok {
+	raw := p[:open]
+	var lb [24]byte
+	var l []byte
+	if len(raw) <= len(lb) {
+		l = lb[:len(raw)]
+		for i := range len(raw) {
+			c := raw[i]
+			if c >= 'A' && c <= 'Z' {
+				c += 'a' - 'A'
+			}
+			l[i] = c
+		}
+	} else {
+		l = []byte(strings.ToLower(raw))
+	}
+	if _, ok := mathFns[string(l)]; ok {
 		return canonMath(p)
 	}
-	switch name {
+	switch string(l) {
 	case "url", "var", "env", "attr", "format", "local":
 		return p
 	}
-	if n, ok := camelFns[name]; ok {
+	name := raw
+	if n, ok := camelFns[string(l)]; ok {
 		name = n
+	} else if string(l) != raw {
+		name = string(l)
 	}
-	args := split(p[open+1 : len(p)-1])
+	inner := p[open+1 : len(p)-1]
+	args := split(inner)
 	if name == "rgb" || name == "rgba" {
 		if c, good := rgbColor(args); good {
 			return c
@@ -226,7 +260,10 @@ func canonFunc(p string) string {
 			}
 		}
 	}
-	return name + "(" + join(args) + ")"
+	if in := join(args); name != raw || in != inner {
+		return name + "(" + in + ")"
+	}
+	return p
 }
 
 // hexColor is the rgb() or rgba() of hex color digits h.
