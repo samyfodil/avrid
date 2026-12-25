@@ -293,6 +293,11 @@ type Options struct {
 	// it runs in there.
 	guestOf *Runtime
 	realm   wjs.Value
+	// adopt is the global object of the initial about:blank window of the
+	// frame a document of its origin replaced, which the document's window
+	// takes what scripts gave over from, and adoptTables the tables of the
+	// page's windows that window shared.
+	adopt, adoptTables wjs.Value
 }
 
 // The Flags package js keeps on nodes: a script that ran, as the HTML

@@ -5272,6 +5272,10 @@ define('postMessage', h.incumbent('postMessage', 1, function(incumbent, msg, tar
 		transfer = target.transfer;
 		target = target.targetOrigin ?? '/';
 	}
+	// Kept past the document that replaced it in its frame, this, the
+	// frame's initial about:blank window, posts to that document's, as
+	// Chrome's WindowProxy goes on to the frame's new window.
+	if (sameVM.get(myWin) !== g) return new WindowProxy(internal, myWin).postMessage(msg, target, transfer);
 	target = String(target);
 	const t = transferList(transfer, 'postMessage', 'Window');
 	const origin = h.origin() || here().origin;
@@ -6281,6 +6285,32 @@ function plan(form, go, drop = () => {}) {
 		planned.delete(form);
 		go();
 	});
+}
+
+// A document that replaced the initial about:blank window of its frame
+// keeps that window, as the HTML Standard's navigation keeps the Window
+// of a document of the same origin replacing the initial about:blank
+// one: what scripts gave the old window's global, the own properties the
+// platform did not, its event handlers and its listeners, in their order,
+// are this one's.
+const platformKeys = S.platformKeys ??= new WeakMap();
+if (scope === null && h.initialWindow()) platformKeys.set(g, new Set(Reflect.ownKeys(g)));
+if (scope === null) {
+	// The old window's tables are its page's, which a document in a realm
+	// of its own does not share.
+	const [old, T] = h.adopting() ?? [];
+	const platform = old && T.platformKeys?.get(old);
+	if (platform) {
+		for (const k of Reflect.ownKeys(old)) {
+			const d = platform.has(k) || Object.hasOwn(g, k) ? undefined : Reflect.getOwnPropertyDescriptor(old, k);
+			if (d) Object.defineProperty(g, k, d);
+		}
+		for (const l of T.lists.get(old) ?? []) {
+			const fn = T.handlerFns.get(l.cb);
+			if (fn) g['on' + l.type] = fn;
+			else g.addEventListener(l.type, l.cb, { capture: l.capture, once: l.once, passive: l.passive });
+		}
+	}
 }
 
 const captureFrames = () => shared.captureFrames?.();

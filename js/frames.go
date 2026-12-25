@@ -774,6 +774,17 @@ func (r *Runtime) arrivedFrames() {
 			child, err = parse(l.src, popt, opt, r.grp, fd.win)
 			return err
 		}
+		// The initial about:blank window the frame showed while the
+		// document was on its way goes; one of its origin takes it over,
+		// as the HTML Standard's navigation keeps the Window of a
+		// document that is the initial about:blank one.
+		opt.adopt, opt.adoptTables = wjs.Value{}, wjs.Value{}
+		if b := r.initialOf(fd); b != nil {
+			if b.url == "" && b.stream == nil && r.sharesVM(fd, l) {
+				opt.adopt, opt.adoptTables = b.g, r.shared
+			}
+			r.closeBlank(b)
+		}
 		if r.sharesVM(fd, l) {
 			if opt.realm, err = r.guestContext(); err == nil {
 				opt.guestOf = r.vmRuntime()
@@ -900,6 +911,18 @@ func (r *Runtime) frameHost(set func(string, func(c wjs.FunctionCall) (wjs.Value
 		return int(f)
 	}
 	set("window", func(wjs.FunctionCall) (wjs.Value, error) { return r.val(r.win), nil })
+	// adopting is, once, the initial about:blank window the window's
+	// document takes over and the tables of the window it was one of, or
+	// undefined.
+	set("adopting", func(wjs.FunctionCall) (wjs.Value, error) {
+		g, t := r.opt.adopt, r.opt.adoptTables
+		r.opt.adopt, r.opt.adoptTables = wjs.Value{}, wjs.Value{}
+		if g.IsUndefined() {
+			return wjs.Value{}, nil
+		}
+		return r.vm.NewArray(g, t)
+	})
+	set("initialWindow", func(wjs.FunctionCall) (wjs.Value, error) { return r.val(false), nil })
 	set("frameName", func(wjs.FunctionCall) (wjs.Value, error) {
 		if p := r.grp.wins[r.grp.parents[r.win]]; p != nil {
 			if fd := p.frameByWin(r.win); fd != nil {
@@ -917,7 +940,8 @@ func (r *Runtime) frameHost(set func(string, func(c wjs.FunctionCall) (wjs.Value
 	// window that runs in this VM; else 0.
 	set("frameDocument", func(c wjs.FunctionCall) (wjs.Value, error) {
 		el := r.receiver(uint32(num(c, 0)), true)
-		if b := r.blankFor(el, true); b != nil && sameOrigin(el) {
+		r.frameWindowOf(el)
+		if b := r.blankFor(el, false); b != nil && sameOrigin(el) {
 			return r.handleOf(b.doc), nil
 		}
 		if fd := r.frameOf(el); fd != nil && fd.rt != nil && fd.rt.vmRuntime() == r.vmRuntime() {

@@ -269,6 +269,13 @@ I and U, undo and redo, copy, cut and paste, and drag and drop. A gap remains: a
   for its opener.
 - An iframe that moves loads its document again only once the page is next laid out, where
   Chrome starts as the iframe is inserted.
+- A frame's window read while its first document was on its way, its initial about:blank one, is
+  not the window the frame has once the document comes, where Chrome's WindowProxy stays the same
+  object: a document of the frame's origin takes over what scripts gave that window (its own
+  properties, event handlers and listeners), and posting to it reaches the new document, as in
+  Chrome, but a script that kept it reads the initial document through it, and the timers and
+  animation frames it sets through it do not run. An iframe that had no URL and gets one starts
+  with a new window rather than keeping its about:blank one.
 - Long animation frame entries have no `resolve-promise` script entries.
 - The favicons the server has none of are remembered by each process, so contexts that each run
   in a process of their own ask for them again, where Chrome asks once for the whole browser. An
