@@ -1404,7 +1404,13 @@ func (b *Tab) handle(e window.Event) bool {
 			p.WheelHeard(px, py, e.DX, e.DY, m)
 		}
 	case glided:
-		p.Wheel(0, e.DY)
+		if e.Precise {
+			p.Wheel(0, e.DY)
+		} else {
+			p.Glided(e.DY)
+		}
+	case wheelEnds:
+		p.WheelEnded()
 	case window.KeyDown:
 		if b.fullscreen && e.Key == "Escape" {
 			b.rt.ExitFullscreen()

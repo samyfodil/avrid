@@ -557,6 +557,9 @@ type Page struct {
 	scrollTick   time.Duration
 	scrollClock  float64
 	scrollTicked bool
+	// scrollEnds are the scrolls whose scrollend events are due as this
+	// frame renders, endsNext as the next one does.
+	scrollEnds, endsNext []scrollTarget
 	// lists are the states of the list boxes the user or a script
 	// selected in, and showOpts the option each list box is to scroll to
 	// show at the next layout.

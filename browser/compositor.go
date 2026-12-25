@@ -79,8 +79,11 @@ const (
 	// wheelHeard is a notch the window's goroutine scrolls the viewport
 	// for, which the page only hears.
 	wheelHeard
-	// glided is the viewport scrolled by DY by the glide.
+	// glided is the viewport scrolled by DY by the glide, or at once by
+	// an exact scroll, which Precise says.
 	glided
+	// wheelEnds ends the gesture going on.
+	wheelEnds
 )
 
 // A gesture is a turn of the wheel: its notches, each within
@@ -380,6 +383,11 @@ func (m *mainLoop) timeout() time.Duration {
 	if m.gliding && (timeout < 0 || timeout > glideTick) {
 		timeout = glideTick
 	}
+	if g := &m.gesture; g.on {
+		if d := max(g.last.Add(gestureGap).Sub(mono.Now()), 0); timeout < 0 || timeout > d {
+			timeout = d
+		}
+	}
 	return timeout
 }
 
@@ -390,6 +398,9 @@ func (m *mainLoop) turn(evs []window.Event) (bool, error) {
 	now := mono.Now()
 	m.mu.Lock()
 	queued0 := len(m.queue)
+	if g := &m.gesture; g.on && now.Sub(g.last) >= gestureGap {
+		m.endGesture()
+	}
 	for _, e := range evs {
 		switch e.Kind {
 		case window.Wheel:
@@ -448,12 +459,15 @@ func (m *mainLoop) turnWheel(e window.Event, t time.Time) {
 		m.pos += int(dy)
 		heard := e
 		heard.Kind = wheelHeard
-		m.queue = append(m.queue, queued{e: heard}, queued{e: window.Event{Kind: glided, DY: dy}, dy: dy})
+		m.queue = append(m.queue, queued{e: heard}, queued{e: window.Event{Kind: glided, DY: dy, Precise: true}, dy: dy})
 		return
 	}
 	g := &m.gesture
 	begins := g.begins(e, t)
 	if begins {
+		if g.on {
+			m.endGesture()
+		}
 		*g = gesture{on: true, x: e.X, y: e.Y, mods: e.Mods, dx: e.DX, dy: e.DY, glides: m.glidesFor(e)}
 	}
 	g.last = t
@@ -467,6 +481,14 @@ func (m *mainLoop) turnWheel(e window.Event, t time.Time) {
 		e.Kind = wheelTurn
 	}
 	m.queue = append(m.queue, queued{e: e})
+}
+
+// endGesture ends the gesture going on, as Chrome's
+// MouseWheelPhaseHandler does once the next notch breaks it or none has
+// come for gestureGap, and tells the page.
+func (m *mainLoop) endGesture() {
+	m.gesture.on = false
+	m.queue = append(m.queue, queued{e: window.Event{Kind: wheelEnds}})
 }
 
 // present shows the frame, on the window's goroutine while Run runs.

@@ -838,6 +838,43 @@ show();
 	}
 }
 
+// TestWheelScrollEnd checks a turn of the wheel ends its scroll as
+// Chrome's does, once the turn ends, half a second after its last notch:
+// one scrollend for all its notches, at the box it latched to or at the
+// document for the viewport the window's goroutine glides.
+func TestWheelScrollEnd(t *testing.T) {
+	const src = `<!doctype html><style>body{margin:0}#box{height:100px;overflow:auto}</style>
+<div id=box><div style="height:2000px"></div></div><div style="height:3000px"></div><script>
+let last = 0, ends = [];
+const show = () => document.title = [box.scrollTop, scrollY, ends.join()].join(' ');
+addEventListener('wheel', () => last = performance.now(), {passive: true});
+const end = e => { ends.push((e.target === document ? 'doc' : e.target.id) + ':' + (performance.now() - last >= 450)); show(); };
+addEventListener('scrollend', end);
+box.addEventListener('scrollend', end);
+show();
+</script>`
+	w := func(y float64) window.Event { return window.Event{Kind: window.Wheel, X: 100, Y: y, DY: 120} }
+	for name, stages := range map[string][]stage{
+		"box":  {{"0 0", []window.Event{w(50), w(50)}}, {"240 0 box:true", nil}},
+		"page": {{"0 0", []window.Event{w(200), w(200)}}, {"0 240 doc:true", nil}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			win := &stagedWindow{fakeWindow: fakeWindow{w: 640, h: 300}, start: time.Now(), stages: stages}
+			b, err := New(win, Options{Fetch: func(r *Request) ([]byte, error) { return []byte(src), nil }})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer b.Close()
+			if err := b.Run("http://test/scrollend"); err != nil {
+				t.Fatal(err)
+			}
+			if len(win.stages) > 0 {
+				t.Fatalf("the page's title is %q, waiting for %q", win.title, win.stages[0].at)
+			}
+		})
+	}
+}
+
 // TestWheelGestures checks how notches of the wheel group into the
 // turns Chrome latches: apart by less than half a second, within 10px
 // of the first, with the same keys held, and on the same way unless the

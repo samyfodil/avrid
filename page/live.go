@@ -238,7 +238,7 @@ func (p *Page) reclaim() {
 // has frames left to show, a scroll bar arrow or track is held, which
 // scrolls again later, or the wheel animates a scroll.
 func (p *Page) Animating() bool {
-	return p.animating || len(p.wheelAnims) > 0 || p.vbar.held() || !p.events.spinning.IsZero() || p.styler.HasEvents() || p.cache.animating()
+	return p.animating || len(p.wheelAnims) > 0 || len(p.endsNext) > 0 || len(p.scrollEnds) > 0 || p.vbar.held() || !p.events.spinning.IsZero() || p.styler.HasEvents() || p.cache.animating()
 }
 
 // FireAnimationEvents fires the events of the transitions the renders

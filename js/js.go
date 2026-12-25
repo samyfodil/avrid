@@ -2710,16 +2710,25 @@ func (r *Runtime) render() error {
 	r.call(r.resized)
 	r.told[0], r.told[1] = r.page.Viewport()
 	r.page.AnimateScrolls(r.timeline())
+	scrolled := func(n page.Node, doc bool) {
+		n.Dispatch(&page.Event{Type: "scroll", Bubbles: doc, Trusted: true})
+		if r.page.ScrollEnds(n) {
+			n.Dispatch(&page.Event{Type: "scrollend", Bubbles: doc, Trusted: true})
+		}
+	}
 	for _, n := range r.page.ScrolledBoxes() {
-		n.Dispatch(&page.Event{Type: "scroll", Trusted: true})
+		scrolled(n, false)
 	}
 	if r.page.Scrolled() {
-		r.page.Document().Dispatch(&page.Event{Type: "scroll", Bubbles: true, Trusted: true})
+		scrolled(r.page.Document(), true)
 	}
 	for _, b := range r.blanks {
 		if r.page.FrameDocScrolled(b.doc) {
-			b.doc.Dispatch(&page.Event{Type: "scroll", Bubbles: true, Trusted: true})
+			scrolled(b.doc, true)
 		}
+	}
+	for _, n := range r.page.EndedScrolls() {
+		n.Dispatch(&page.Event{Type: "scrollend", Bubbles: n.Type() == page.DocumentNode, Trusted: true})
 	}
 	r.page.FireFrameEvents()
 	r.page.FireAnimationEvents()

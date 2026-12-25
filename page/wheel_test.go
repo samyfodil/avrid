@@ -108,8 +108,8 @@ func TestWheelRegions(t *testing.T) {
 }
 
 // TestKeysAnimate checks a scroll the keys ask for eases the viewport
-// over 150ms, as Chrome's does, and a key pressed while it runs moves
-// its end on.
+// over 150ms, as Chrome's does, a key pressed while it runs moves its end
+// on, and it ends as the frame after its last step renders.
 func TestKeysAnimate(t *testing.T) {
 	p := openScrolled(t, boxSrc("auto", "", ""), 300, 250)
 	y := func() float64 { _, y := p.ScrollPosition(); return y }
@@ -124,7 +124,14 @@ func TestKeysAnimate(t *testing.T) {
 	}
 	p.KeyDown("ArrowDown", "ArrowDown", Mods{})
 	p.AnimateScrolls(time.Second)
-	if got := y(); got != 80 || p.Animating() {
-		t.Errorf("after two keys, the viewport is at %v (animating %v), want 80", got, p.Animating())
+	if got := y(); got != 80 {
+		t.Errorf("after two keys, the viewport is at %v, want 80", got)
+	}
+	if p.ScrollEnds(p.Document()) || len(p.EndedScrolls()) > 0 {
+		t.Error("the scroll ended as the frame its last step shows")
+	}
+	p.AnimateScrolls(time.Second + 16*time.Millisecond)
+	if ns := p.EndedScrolls(); len(ns) != 1 || ns[0] != p.Document() || p.Animating() {
+		t.Errorf("the next frame ends the scrolls of %v (animating %v), want the document's", ns, p.Animating())
 	}
 }

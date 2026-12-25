@@ -294,3 +294,84 @@ func TestKeyScrollFramesChrome(t *testing.T) {
 	key("PageDown", "short")
 	compareSteps(t, strings.Split(strings.TrimRight(string(want), "\n"), "\n"), got)
 }
+
+// TestScrollEndChrome checks the scrollend events of scrolls by scripts,
+// the keys and automation's wheel against what Chrome 143 fires for them:
+// one as each scroll ends, at the frame that shows it still, at the
+// document for the viewport and at a box for its own, after its scroll
+// events, and none for a scroll that goes nowhere.
+func TestScrollEndChrome(t *testing.T) {
+	p, srv := newAutomated(t, ContextOptions{Width: 400, Height: 300}, map[string]string{"/": `<!doctype html><body style="margin:0">
+<div id=b style="height:150px;width:200px;overflow:auto"><div style="height:2000px"></div></div><div style="height:5000px"></div><script>
+window.log = [];
+const L = (where, e) => {
+	const s = [e.type, where, e.target === document ? 'doc' : e.target.id, e.bubbles, e.cancelable, e.constructor.name, scrollY, b.scrollTop].join(' ');
+	if (e.type === 'scroll' && log.length && log[log.length - 1].startsWith('scroll ' + where + ' ')) log.pop();
+	log.push(s);
+};
+for (const ty of ['scroll', 'scrollend']) { addEventListener(ty, e => L('win', e)); b.addEventListener(ty, e => L('b', e)); }
+</script>`})
+	ctx := context.Background()
+	if _, err := p.Goto(ctx, srv.URL+"/", GotoOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	settle := func() {
+		evalString(t, p, "() => new Promise(r => setTimeout(() => requestAnimationFrame(() => requestAnimationFrame(() => r(''))), 300))", nil)
+	}
+	for _, c := range []struct{ name, js, key string }{
+		{"scrollTo", "scrollTo(0, 100)", ""},
+		{"scrollTo where it is", "scrollTo(0, 100)", ""},
+		{"box scrollTop", "b.scrollTop = 50", ""},
+		{"two in a task", "scrollTo(0, 200); scrollTo(0, 300)", ""},
+		{"there and back", "scrollTo(0, 400); scrollTo(0, 300)", ""},
+		{"two tasks", "scrollTo(0, 350); setTimeout(() => scrollTo(0, 360), 0)", ""},
+		{"key", "scrollTo(0, 0); b.scrollTop = 0", "ArrowDown"},
+		{"wheel", "", "wheel"},
+		{"into view", "b.scrollTop = 0; b.firstChild.scrollIntoView({block: 'end'})", ""},
+	} {
+		if c.key != "" && c.js != "" {
+			evalString(t, p, "() => { log.push('-- reset'); "+c.js+"; return '' }", nil)
+			settle()
+			c.js = ""
+		}
+		evalString(t, p, "() => { log.push('-- "+c.name+"'); "+c.js+"; return '' }", nil)
+		switch c.key {
+		case "":
+		case "wheel":
+			if err := p.Mouse().Move(ctx, 300, 250, MoveOptions{}); err != nil {
+				t.Fatal(err)
+			}
+			if err := p.Mouse().Wheel(ctx, 0, 120); err != nil {
+				t.Fatal(err)
+			}
+		default:
+			if err := p.Keyboard().Press(ctx, c.key); err != nil {
+				t.Fatal(err)
+			}
+		}
+		settle()
+	}
+	want := []string{
+		"-- scrollTo", "scroll win doc true false Event 100 0", "scrollend win doc true false Event 100 0",
+		"-- scrollTo where it is",
+		"-- box scrollTop", "scroll b b false false Event 100 50", "scrollend b b false false Event 100 50",
+		"-- two in a task", "scroll win doc true false Event 300 50", "scrollend win doc true false Event 300 50",
+		"-- there and back", "scroll win doc true false Event 300 50", "scrollend win doc true false Event 300 50",
+		"-- two tasks", "scroll win doc true false Event 360 50", "scrollend win doc true false Event 360 50",
+		"-- key", "scroll win doc true false Event 40 0", "scrollend win doc true false Event 40 0",
+		"-- wheel", "scroll win doc true false Event 160 0", "scrollend win doc true false Event 160 0",
+		"-- into view", "scroll b b false false Event 0 1850", "scrollend b b false false Event 0 1850",
+		"scroll win doc true false Event 0 1850", "scrollend win doc true false Event 0 1850",
+	}
+	var got []string
+	reset := false
+	for _, l := range strings.Split(evalString(t, p, "() => log.join('\\n')", nil), "\n") {
+		if strings.HasPrefix(l, "-- ") {
+			reset = l == "-- reset"
+		}
+		if !reset {
+			got = append(got, l)
+		}
+	}
+	compareSteps(t, want, got)
+}

@@ -38,12 +38,13 @@ type wheelAnim struct {
 
 // A wheelLatch is the target the notches of a wheel's turn scroll, as
 // Chrome latches the scroll of each of its gestures to one: chosen by
-// the first, which first scrolled, and took tells whether that scrolled.
+// the first, which first scrolled, and took tells whether that scrolled,
+// moved whether the turn has moved it yet.
 type wheelLatch struct {
-	on    bool
-	t     scrollTarget
-	first [2]float64
-	took  bool
+	on          bool
+	t           scrollTarget
+	first       [2]float64
+	took, moved bool
 }
 
 // boxAt is where box n is scrolled to and its scroller, in the view of
@@ -193,16 +194,98 @@ func (p *Page) AnimateScrolls(t time.Duration) {
 	if p.events.clock != nil {
 		p.scrollClock = p.events.clock()
 	}
+	p.scrollEnds, p.endsNext = append(p.scrollEnds, p.endsNext...), p.endsNext[:0]
 	keep := p.wheelAnims[:0]
 	for _, a := range p.wheelAnims {
 		e := t - a.start
 		p.scrollTargetTo(a.t, p.clampTo(a.t, a.c.At(e)))
-		if e <= a.c.Duration() {
+		switch {
+		case e <= a.c.Duration():
 			keep = append(keep, a)
+		case p.held(a.t):
+			p.latch.moved = true
+		default:
+			p.endsNext = append(p.endsNext, a.t)
 		}
 	}
 	clear(p.wheelAnims[len(keep):])
 	p.wheelAnims = keep
+}
+
+// held reports whether the turn of the wheel going on holds t, which
+// ends its scroll only once the turn ends.
+func (p *Page) held(t scrollTarget) bool { return p.latch.on && p.latch.t == t }
+
+// targetOf is the scroll target whose scroll events fire at n: the
+// viewport, at the document; a frame's, at its document; or box n.
+func (p *Page) targetOf(n Node) scrollTarget {
+	switch r := n.ref(); {
+	case r == p.doc.Root:
+		return scrollTarget{kind: toViewport}
+	case p.frameDocs[r].el != 0:
+		return scrollTarget{toFrameDoc, r}
+	default:
+		return scrollTarget{toBox, r}
+	}
+}
+
+// ScrollEnds reports whether a scrollend event follows the scroll event
+// that fires at n as a frame renders, as in Chrome: unless it scrolls on,
+// animated or held by a turn of the wheel, or its animation has just
+// ended, which ends it as the next frame renders.
+func (p *Page) ScrollEnds(n Node) bool {
+	t := p.targetOf(n)
+	if i := slices.Index(p.scrollEnds, t); i >= 0 {
+		p.scrollEnds = slices.Delete(p.scrollEnds, i, i+1)
+		return true
+	}
+	if p.held(t) {
+		p.latch.moved = true
+		return false
+	}
+	return p.animOf(t) < 0 && !slices.Contains(p.endsNext, t)
+}
+
+// EndedScrolls is where the scrollend events fire, as a frame renders,
+// of the scrolls that ended with no scroll event in it: the documents of
+// viewports and the boxes, in the order they ended.
+func (p *Page) EndedScrolls() []Node {
+	if len(p.scrollEnds) == 0 {
+		return nil
+	}
+	ns := make([]Node, len(p.scrollEnds))
+	for i, t := range p.scrollEnds {
+		ns[i] = p.node(t.n)
+		if t.kind == toViewport {
+			ns[i] = p.Document()
+		}
+	}
+	p.scrollEnds = p.scrollEnds[:0]
+	return ns
+}
+
+// WheelEnded ends the turn of the wheel going on, as Chrome's
+// MouseWheelPhaseHandler ends one half a second after its last notch:
+// what it scrolled, once still, has its scrollend event as the next
+// frame renders.
+func (p *Page) WheelEnded() {
+	l := &p.latch
+	if !l.on {
+		return
+	}
+	l.on = false
+	if l.moved && p.animOf(l.t) < 0 {
+		p.endsNext = append(p.endsNext, l.t)
+	}
+}
+
+// Glided scrolls the viewport by dy px for a turn of the wheel the
+// window's goroutine glides it for, held by that turn until WheelEnded.
+func (p *Page) Glided(dy float64) {
+	if v := (scrollTarget{kind: toViewport}); !p.held(v) {
+		p.latch = wheelLatch{on: true, t: v, took: true}
+	}
+	p.Wheel(0, dy)
 }
 
 // WheelTurned turns the wheel at page point (x, y) by (dx, dy) px with

@@ -197,6 +197,10 @@ The page then does what Chrome does with that input:
   canceled one does not scroll. Otherwise it scrolls the innermost box it can, then the page,
   but goes no further than a box it scrolls whose `overscroll-behavior` along its axis is
   `contain` or `none` (`TestOverscrollBehaviorChrome`).
+- A scroll the keys ask for eases over 150ms, as Chrome's does; the wheel scrolls at once, as
+  Chrome's Input domain has it. Each scroll ends with `scrollend` once it is still, after its
+  `scroll` events, at the document for the viewport and at a box for its own, and none for one
+  that goes nowhere (`TestScrollEndChrome`).
 - Key events carry Chrome's `keyCode`, `charCode`, `which` and `location`, and `repeat` for a key
   pressed again while held.
 - The arrows, `PageUp`, `PageDown`, `Home`, `End` and Space scroll unless the `keydown` (for Space
