@@ -398,6 +398,9 @@ func (p *Page) shiftBoxes(cmds []layout.Cmd) {
 			lastRun = int32(len(s.runs))
 			s.textAt[n] = lastRun
 			s.runs = append(s.runs, shiftText{node: n, rec: int32(i), start: [2]float32{r[0], r[1]}, bottom: r[3], rect: r, scroll: sc})
+		case d.Aux(n) == 0:
+			// Taken out of the document since the list was rendered, as a
+			// screenshot's mask is: it has no style left to read.
 		default:
 			if k, ok := s.at[n]; ok {
 				b := &s.boxes[k]

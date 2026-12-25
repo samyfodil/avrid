@@ -921,3 +921,24 @@ func TestHiddenChanges(t *testing.T) {
 	}
 	t.Logf("%d of %d renders kept the layout", kept, steps)
 }
+
+// TestShiftsAfterRemoval checks the layout shifts of a list rendered
+// before boxes in it were taken out of the document, as a screenshot's
+// mask is, skip them: they have no style left to read.
+func TestShiftsAfterRemoval(t *testing.T) {
+	p := openScrolled(t, `<!doctype html><body style="margin:0"><div id=a style="height:50px;transform:scale(1)">a</div><div id=b style="height:50px;opacity:.5">b</div>`, 300, 200)
+	p.LayoutShifts(0)
+	p.ElementByID("a").Remove()
+	if err := p.Render(); err != nil {
+		t.Fatal(err)
+	}
+	p.ElementByID("b").Remove()
+	if got := p.LayoutShifts(16); len(got) != 0 {
+		t.Errorf("shifts %v, want none", got)
+	}
+	for _, b := range p.shift.boxes {
+		if p.doc.Aux(b.node) == 0 {
+			t.Errorf("the shifts read box %d, which has no style", b.node)
+		}
+	}
+}
