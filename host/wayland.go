@@ -43,6 +43,7 @@ type wlWindow struct {
 	mods       Mods
 	px, py     float64
 	axis       [2]float64
+	precise    bool
 	steps      [2]int32
 	xkb        *xkbKeymap
 	repeatGen  int
@@ -529,6 +530,11 @@ func (w *wlWindow) pointerEvent(op uint16, a wlArgs, out []Event) []Event {
 		}
 	case 5:
 		out = w.wheel(out)
+	case 6:
+		// A finger on a touchpad, or a continuous source, scrolls by
+		// exact px.
+		s := a.u32()
+		w.precise = s == 1 || s == 2
 	case 8:
 		axis, steps := a.u32(), int32(a.u32())
 		if axis < 2 {
@@ -542,16 +548,22 @@ func (w *wlWindow) pointerEvent(op uint16, a wlArgs, out []Event) []Event {
 func (w *wlWindow) wheel(out []Event) []Event {
 	d := w.axis
 	for i, s := range w.steps {
-		if s != 0 {
-			// Chrome on Linux scrolls 53 px a wheel notch.
-			d[i] = 53 * float64(s)
+		switch {
+		case s != 0:
+			// Chrome on Wayland scrolls 120 px a wheel notch.
+			d[i] = 120 * float64(s)
+		case !w.precise:
+			// A wheel's turn without its notches, which compositors
+			// count 10 a notch.
+			d[i] *= 12
 		}
 	}
-	w.axis, w.steps = [2]float64{}, [2]int32{}
+	precise := w.precise
+	w.axis, w.steps, w.precise = [2]float64{}, [2]int32{}, false
 	if d == [2]float64{} {
 		return out
 	}
-	return append(out, Event{Kind: Wheel, X: w.px, Y: w.py, DX: d[0], DY: d[1], Mods: w.mods})
+	return append(out, Event{Kind: Wheel, X: w.px, Y: w.py, DX: d[0], DY: d[1], Precise: precise, Mods: w.mods})
 }
 
 func (w *wlWindow) keyboardEvent(op uint16, a wlArgs, fds []int, out []Event) ([]Event, []int) {

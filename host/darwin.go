@@ -496,11 +496,12 @@ func (w *cocoaWindow) event(e uintptr, into []Event) []Event {
 				return into
 			}
 			dx, dy := sendFloat(e, "scrollingDeltaX"), sendFloat(e, "scrollingDeltaY")
-			if !sendBool(e, "hasPreciseScrollingDeltas") {
+			precise := sendBool(e, "hasPreciseScrollingDeltas")
+			if !precise {
 				// Chrome on macOS scrolls 40 px a line.
 				dx, dy = 40*dx, 40*dy
 			}
-			return append(into, Event{Kind: Wheel, X: x, Y: y, DX: -dx, DY: -dy, Mods: m})
+			return append(into, Event{Kind: Wheel, X: x, Y: y, DX: -dx, DY: -dy, Precise: precise, Mods: m})
 		default:
 			button := 0
 			switch t {

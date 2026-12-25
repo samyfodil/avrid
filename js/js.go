@@ -2709,6 +2709,7 @@ func (r *Runtime) render() error {
 	}
 	r.call(r.resized)
 	r.told[0], r.told[1] = r.page.Viewport()
+	r.page.AnimateScrolls(r.timeline())
 	for _, n := range r.page.ScrolledBoxes() {
 		n.Dispatch(&page.Event{Type: "scroll", Trusted: true})
 	}

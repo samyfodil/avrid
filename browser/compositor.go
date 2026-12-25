@@ -9,6 +9,7 @@ import (
 
 	"github.com/samyfodil/avrid/compose"
 	"github.com/samyfodil/avrid/internal/mono"
+	"github.com/samyfodil/avrid/internal/scrollcurve"
 	"github.com/samyfodil/avrid/page"
 	"github.com/samyfodil/avrid/panics"
 	"github.com/samyfodil/avrid/window"
@@ -44,87 +45,141 @@ type mainLoop struct {
 
 	// The rest is the window goroutine's. base is where the frame last
 	// handed over is scrolled to, and userScrolls whether the wheel
-	// scrolls the page then, maxScroll how far; pos is where the wheel
-	// has scrolled it to since, as the page will once it takes the events
+	// scrolls the page then, maxScroll how far, and regions where the
+	// page is asked about the wheel first; pos is where the wheel has
+	// scrolled it to since, as the page will once it takes the events
 	// queued, and scrolled where the frame last drawn is.
 	base, viewH   int
 	top           int
 	userScrolls   bool
 	maxScroll     int
+	regions       []page.WheelRegion
 	pos, scrolled int
-	// glide is the wheel's scroll under way, and at where the wheel was
-	// turned.
-	glide glide
-	at    [2]float64
+	// glide is the wheel's scroll of the viewport under way, if gliding,
+	// from glideAt, and gesture the turn of the wheel under way.
+	glide   scrollcurve.Curve
+	gliding bool
+	glideAt time.Time
+	gesture gesture
 	// hold is set while a frame handed over is drawn that is then drawn
 	// again scrolled, so that it is not presented.
 	hold bool
-	// inner is set from when a wheel scrolled a box in the page, not its
-	// viewport, until the mouse moves, and resized from a resize until
-	// the page's goroutine has drawn a frame of the new size.
-	inner, resized bool
+	// resized is set from a resize until the page's goroutine has drawn
+	// a frame of the new size.
+	resized bool
 }
 
-// glide is a scroll from one position to another over glideTime, easing
-// out, as Chrome animates the scroll of a turn of the wheel.
-type glide struct {
-	from, to float64
-	start    time.Time
-	on       bool
+// The kinds of the events the window's goroutine hands the page's for a
+// turn of the wheel in place of the window's.
+const (
+	// wheelBegins and wheelTurn are a notch of the wheel the page
+	// scrolls for, the first of a gesture and the rest.
+	wheelBegins window.Kind = 200 + iota
+	wheelTurn
+	// wheelHeard is a notch the window's goroutine scrolls the viewport
+	// for, which the page only hears.
+	wheelHeard
+	// glided is the viewport scrolled by DY by the glide.
+	glided
+)
+
+// A gesture is a turn of the wheel: its notches, each within
+// gestureGap of the last and gestureSlop px of the first, with the same
+// keys held, and on the way the first went until one scrolled, as
+// Chrome's MouseWheelPhaseHandler groups them into one scroll, which it
+// latches to one target. glides says the viewport is that target, which
+// the window's goroutine scrolls.
+type gesture struct {
+	on     bool
+	last   time.Time
+	x, y   float64
+	mods   window.Mods
+	dx, dy float64
+	glides bool
 }
 
-const glideTime = 150 * time.Millisecond
+const (
+	gestureGap  = 500 * time.Millisecond
+	gestureSlop = 10
+)
 
-// at is where g has scrolled to at t, and whether it is done.
-func (g *glide) at(t time.Time) (float64, bool) {
-	f := float64(t.Sub(g.start)) / float64(glideTime)
-	if f >= 1 {
-		return g.to, true
+// begins reports whether notch e, turned at t, begins a gesture rather
+// than goes on with g.
+func (g *gesture) begins(e window.Event, t time.Time) bool {
+	if !g.on || t.Sub(g.last) >= gestureGap || e.Mods != g.mods {
+		return true
 	}
-	f = 1 - float64((1-f)*(1-f)*(1-f))
-	return g.from + float64((g.to-g.from)*f), false
-}
-
-// wheel glides the viewport by dy more, from where it is at t. It may
-// glide past the end of the page as last laid out, which the page may
-// have grown since: the page stops it there if not.
-func (m *mainLoop) wheel(dy float64, t time.Time) {
-	from, to := float64(m.pos), float64(m.pos)
-	if m.glide.on {
-		from, _ = m.glide.at(t)
-		to = m.glide.to
+	if dx, dy := e.X-g.x, e.Y-g.y; dx*dx+dy*dy >= gestureSlop*gestureSlop {
+		return true
 	}
-	to = max(to+dy, 0)
-	m.glide = glide{from: from, to: to, start: t, on: true}
+	way := func(a, b float64) bool { return a == 0 && b == 0 || a*b > 0 }
+	return !g.glides && !(way(e.DX, g.dx) && way(e.DY, g.dy))
 }
 
-// glides reports whether a wheel of dy glides the viewport: not one that
-// cannot scroll, nor up from its top, which go on to the page as they are
-// for the boxes in it to scroll, as Chrome's compositor scrolls the
-// viewport only when it can.
-func (m *mainLoop) glides(dy float64) bool {
+// glidesFor reports whether the window's goroutine scrolls the viewport
+// for a gesture e begins, as Chrome's compositor scrolls it unless the
+// page is to say what e scrolls: the viewport can scroll e's way, and e
+// is a turn of the wheel up or down with no keys held that change it,
+// over no region of the page's that might scroll something else that
+// way.
+func (m *mainLoop) glidesFor(e window.Event) bool {
+	if m.resized || !m.userScrolls || m.maxScroll == 0 || e.DX != 0 || e.DY == 0 || e.Mods.Shift || e.Mods.Ctrl || e.Mods.Meta {
+		return false
+	}
 	to := float64(m.pos)
-	if m.glide.on {
-		to = m.glide.to
+	if m.gliding {
+		to = m.glide.Target()[1]
 	}
-	return m.userScrolls && m.maxScroll > 0 && (dy > 0 || to > 0)
+	if e.DY < 0 && to <= 0 || e.DY > 0 && to >= float64(m.maxScroll) {
+		return false
+	}
+	// The page's regions are where it last drew them, which those that
+	// scroll with it are no longer if the glide scrolled it since.
+	x, y, moved := e.X, e.Y-float64(m.top), float64(m.pos-m.base)
+	for _, r := range m.regions {
+		if !r.Always && !(e.DY < 0 && r.Up) && !(e.DY > 0 && r.Down) {
+			continue
+		}
+		if x >= r.X0 && x < r.X1 && (y >= r.Y0 && y < r.Y1 || y+moved >= r.Y0 && y+moved < r.Y1) {
+			return false
+		}
+	}
+	return true
+}
+
+// wheel glides the viewport by dy more at t, within how far it scrolls,
+// as cc animates a notch, or moves on the target of the glide under way.
+func (m *mainLoop) wheel(dy float64, t time.Time) {
+	if m.gliding {
+		to := m.glide.Target()[1]
+		if to2 := min(max(to+dy, 0), float64(m.maxScroll)); to2 != to {
+			m.glide.Retarget(t.Sub(m.glideAt), [2]float64{0, to2})
+		}
+		return
+	}
+	from := float64(m.pos)
+	to := min(max(from+dy, 0), float64(m.maxScroll))
+	if to != from {
+		m.glide, m.glideAt, m.gliding = scrollcurve.New([2]float64{0, from}, [2]float64{0, to}), t, true
+	}
 }
 
 // step queues the page's viewport scrolled to where the glide is at t,
 // reporting whether it queued any.
 func (m *mainLoop) step(t time.Time) bool {
-	if !m.glide.on {
+	if !m.gliding {
 		return false
 	}
-	v, done := m.glide.at(t)
-	m.glide.on = !done
+	e := t.Sub(m.glideAt)
+	v := m.glide.At(e)[1]
+	m.gliding = e <= m.glide.Duration()
 	s := int(math.Round(v))
 	if s == m.pos {
 		return false
 	}
 	dy := float64(s - m.pos)
 	m.pos = s
-	m.queue = append(m.queue, queued{e: window.Event{Kind: window.Wheel, X: m.at[0], Y: m.at[1], DY: dy}, dy: dy})
+	m.queue = append(m.queue, queued{e: window.Event{Kind: glided, DY: dy}, dy: dy})
 	return true
 }
 
@@ -322,7 +377,7 @@ func (m *mainLoop) timeout() time.Duration {
 	if m.pos != m.scrolled && m.tab.gpu != nil {
 		timeout = pollBusy
 	}
-	if m.glide.on && (timeout < 0 || timeout > glideTick) {
+	if m.gliding && (timeout < 0 || timeout > glideTick) {
 		timeout = glideTick
 	}
 	return timeout
@@ -338,16 +393,13 @@ func (m *mainLoop) turn(evs []window.Event) (bool, error) {
 	for _, e := range evs {
 		switch e.Kind {
 		case window.Wheel:
-			if e.Y >= float64(m.top) && e.DY != 0 && !m.inner && !m.resized && m.glides(e.DY) && !e.Mods.Ctrl && !e.Mods.Meta {
-				m.at = [2]float64{e.X, e.Y}
-				m.wheel(e.DY, now)
+			if e.Y >= float64(m.top) && (e.DX != 0 || e.DY != 0) {
+				m.turnWheel(e, now)
 				continue
 			}
-		case window.MouseMove:
-			m.inner = false
 		case window.Resize:
 			m.resized = true
-			m.glide.on = false
+			m.gliding = false
 		}
 		m.queue = append(m.queue, queued{e: e})
 	}
@@ -381,6 +433,42 @@ func (m *mainLoop) turn(evs []window.Event) (bool, error) {
 	return false, nil
 }
 
+// turnWheel takes notch e of the wheel, turned at t, to the page's
+// goroutine, or glides the viewport for it, which the page then hears.
+// A wheel turned by exact px scrolls at once, as Chrome scrolls one, and
+// latches nothing.
+func (m *mainLoop) turnWheel(e window.Event, t time.Time) {
+	if e.Precise {
+		if !m.glidesFor(e) {
+			m.queue = append(m.queue, queued{e: e})
+			return
+		}
+		m.gliding = false
+		dy := min(max(float64(m.pos)+e.DY, 0), float64(m.maxScroll)) - float64(m.pos)
+		m.pos += int(dy)
+		heard := e
+		heard.Kind = wheelHeard
+		m.queue = append(m.queue, queued{e: heard}, queued{e: window.Event{Kind: glided, DY: dy}, dy: dy})
+		return
+	}
+	g := &m.gesture
+	begins := g.begins(e, t)
+	if begins {
+		*g = gesture{on: true, x: e.X, y: e.Y, mods: e.Mods, dx: e.DX, dy: e.DY, glides: m.glidesFor(e)}
+	}
+	g.last = t
+	switch {
+	case g.glides:
+		m.wheel(e.DY, t)
+		e.Kind = wheelHeard
+	case begins:
+		e.Kind = wheelBegins
+	default:
+		e.Kind = wheelTurn
+	}
+	m.queue = append(m.queue, queued{e: e})
+}
+
 // present shows the frame, on the window's goroutine while Run runs.
 func (b *Tab) present() {
 	m := b.main
@@ -388,8 +476,10 @@ func (b *Tab) present() {
 		b.show()
 		return
 	}
+	b.regions = b.rt.Page().WheelRegions(b.regions[:0])
 	m.show(func() {
 		p := b.rt.Page()
+		m.regions = append(m.regions[:0], b.regions...)
 		_, y := p.ScrollPosition()
 		m.base, m.viewH, m.top = int(y), b.h-b.barH(), b.barH()
 		m.maxScroll, m.userScrolls = p.UserScroll()
@@ -402,19 +492,14 @@ func (b *Tab) present() {
 			want -= int(q.dy)
 		}
 		if want != m.base {
-			// A box the wheel scrolled instead takes the rest of the
-			// glide at once.
-			if rest := m.glide.to - float64(m.pos); m.glide.on && b.innerWheel && rest != 0 {
-				m.queue = append(m.queue, queued{e: window.Event{Kind: window.Wheel, X: m.at[0], Y: m.at[1], DY: rest}})
-			}
-			m.glide.on = false
+			m.gliding = false
 			m.pos += m.base - want
 		}
 		m.mu.Unlock()
 		m.hold = m.pos != m.base
 		b.show()
 		m.hold = false
-		m.inner, m.resized, m.scrolled = b.innerWheel, false, m.base
+		m.resized, m.scrolled = false, m.base
 		if m.pos != m.base {
 			if !b.scrollKept() && b.gpu != nil {
 				b.gpu.Present()

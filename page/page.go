@@ -548,6 +548,15 @@ type Page struct {
 	// scrolled since ScrolledBoxes was called.
 	scrolls     map[dom.Ref][2]int32
 	boxScrolled []dom.Ref
+	// wheelAnims are the scrolls the wheel animates, latch what the turn
+	// of the wheel under way scrolls, and scrollTick the time of the
+	// frame they last moved at, scrollClock the clock of the page's
+	// scripts then, once scrollTicked.
+	wheelAnims   []wheelAnim
+	latch        wheelLatch
+	scrollTick   time.Duration
+	scrollClock  float64
+	scrollTicked bool
 	// lists are the states of the list boxes the user or a script
 	// selected in, and showOpts the option each list box is to scroll to
 	// show at the next layout.

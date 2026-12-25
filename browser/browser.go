@@ -305,11 +305,10 @@ type Tab struct {
 	// window in fullscreen with no toolbar.
 	fullscreen bool
 	// main runs the window while Run runs; kept are the layers it last
-	// drew scrolled, and innerWheel is set when the last wheel scrolled a
-	// box in the page rather than its viewport.
-	main       *mainLoop
-	kept       []compose.Layer
-	innerWheel bool
+	// drew scrolled, and regions the page's WheelRegions handed it.
+	main    *mainLoop
+	kept    []compose.Layer
+	regions []page.WheelRegion
 	// aheadAt is when the rows of the page ahead of its viewport were
 	// last painted.
 	aheadAt time.Time
@@ -1391,10 +1390,21 @@ func (b *Tab) handle(e window.Event) bool {
 		}
 	case window.Wheel:
 		if b.areaAt(e.Y) == inPage {
-			px, py := b.pagePoint(e.X, e.Y)
 			userInput(p)
-			b.innerWheel = p.WheelAt(px, py, e.DX, e.DY, m)
+			p.WheelAt(px, py, e.DX, e.DY, m)
 		}
+	case wheelBegins, wheelTurn:
+		if b.areaAt(e.Y) == inPage {
+			userInput(p)
+			p.WheelTurned(px, py, e.DX, e.DY, m, e.Kind == wheelBegins)
+		}
+	case wheelHeard:
+		if b.areaAt(e.Y) == inPage {
+			userInput(p)
+			p.WheelHeard(px, py, e.DX, e.DY, m)
+		}
+	case glided:
+		p.Wheel(0, e.DY)
 	case window.KeyDown:
 		if b.fullscreen && e.Key == "Escape" {
 			b.rt.ExitFullscreen()

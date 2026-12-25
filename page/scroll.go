@@ -159,6 +159,7 @@ func (p *Page) ScrollTo(x, y float64) {
 	// scroll, so that one a script asks for before the first render is
 	// clamped to the page's height then.
 	p.layoutNow()
+	p.stopWheel(scrollTarget{kind: toViewport})
 	p.scrollTo(y)
 	p.scrollToX(x)
 }
@@ -342,29 +343,27 @@ func (p *Page) keyScroll(t Node, s keyStep) {
 	p.keyScrollFrom(from, s)
 }
 
-// keyScrollFrom scrolls the first box from node from up that moves as s
-// asks, or viewport of the about:blank frames it is in, or the page's
-// viewport. A scroll none of them takes is left in events.unscrolled
-// for the page this one is shown in.
+// keyScrollFrom scrolls the first box from node from up that takes the
+// scroll s asks for, or viewport of the about:blank frames it is in, or
+// the page's viewport, animated as Blink animates a scroll of the keys.
+// A scroll none of them takes is left in events.unscrolled for the page
+// this one is shown in.
 func (p *Page) keyScrollFrom(from dom.Ref, s keyStep) {
 	p.restoring = nil
 	moved := p.layoutNow() && p.scrollChain(from, func(a dom.Ref, doc bool) bool {
 		if doc {
 			v := p.viewFor(a)
-			return !s.x && v != nil && p.wheelFrameDoc(a, s.delta(v.opt.Height))
+			return !s.x && v != nil && p.userScroll(scrollTarget{toFrameDoc, a}, [2]float64{0, s.delta(v.opt.Height)}, true)
 		}
 		return p.keyBox(a, s)
 	})
-	if !moved && !s.x && p.userScrolls() {
-		was := p.scroll
-		p.ScrollBy(0, s.delta(p.opt.Height))
-		moved = p.scroll != was
+	view := scrollTarget{kind: toViewport}
+	if !moved && !s.x {
+		moved = p.userScroll(view, [2]float64{0, s.delta(p.opt.Height)}, true)
 	}
-	if !moved && s.x && p.list != nil && userAxis(p.list.OverflowX) {
-		was := p.scrollX
+	if !moved && s.x {
 		cw, _ := p.ClientSize()
-		p.ScrollBy(s.delta(cw), 0)
-		moved = p.scrollX != was
+		moved = p.userScroll(view, [2]float64{s.delta(cw), 0}, true)
 	}
 	if !moved {
 		p.events.unscrolled = &s
@@ -372,25 +371,22 @@ func (p *Page) keyScrollFrom(from dom.Ref, s keyStep) {
 }
 
 // keyBox scrolls box n as s asks, along an axis the user may scroll it,
-// reporting whether it moved.
+// reporting whether it took the scroll.
 func (p *Page) keyBox(n dom.Ref, s keyStep) bool {
-	if in, moved := p.inView(n, func(v *Page) bool { return v.keyBox(n, s) }); in {
-		return moved
-	}
-	k := p.scrollerOf(n)
+	_, k := p.boxAt(n)
 	if k == nil {
 		return false
 	}
-	at := p.scrolls[n]
+	var d [2]float64
 	switch {
 	case s.x && userAxis(k.OverflowX):
-		at[0] += int32(s.delta(int(k.W)))
+		d[0] = s.delta(int(k.W))
 	case !s.x && userAxis(k.OverflowY):
-		at[1] += int32(s.delta(int(k.H)))
+		d[1] = s.delta(int(k.H))
 	default:
 		return false
 	}
-	return p.scrollBox(n, at[0], at[1])
+	return p.userScroll(scrollTarget{toBox, n}, d, true)
 }
 
 // scrollChain calls fn for the elements from node from up, across shadow
@@ -942,6 +938,7 @@ func (n Node) ScrollBox() (ScrollBox, bool) {
 // and scrollTop does.
 func (n Node) ScrollBoxTo(left, top float64) {
 	if n.node() && n.p.layoutNow() {
+		n.p.stopWheel(scrollTarget{toBox, n.ref()})
 		n.p.scrollBox(n.ref(), int32(math.Round(left)), int32(math.Round(top)))
 	}
 }
@@ -984,10 +981,19 @@ func (p *Page) inView(n dom.Ref, fn func(v *Page) bool) (in, moved bool) {
 // does: instead of scrolling if a listener can cancel the wheel, else
 // after it; that reports true too.
 func (p *Page) WheelAt(x, y, dx, dy float64, m Mods) bool {
+	return p.wheelAt(x, y, dx, dy, m, func(c *Page, fx, fy float64) {
+		c.WheelAt(fx, fy, dx, dy, m)
+	}, func(n Node) bool { return p.wheelScroll(n, dx, dy, m) })
+}
+
+// wheelAt is WheelAt with scroll scrolling for the wheel over n, and
+// child turning the wheel at (fx, fy) in c, the page a frame at (x, y)
+// shows, if one does.
+func (p *Page) wheelAt(x, y, dx, dy float64, m Mods, child func(c *Page, fx, fy float64), scroll func(n Node) bool) bool {
 	p.inputBegins()
 	defer p.inputEnds()
 	if c, _, fx, fy := p.frameAt(x, y); c != nil {
-		c.WheelAt(fx, fy, dx, dy, m)
+		child(c, fx, fy)
 		return true
 	}
 	n := p.targetAt(x, y)
@@ -1005,14 +1011,14 @@ func (p *Page) WheelAt(x, y, dx, dy float64, m Mods) bool {
 		if !p.connectedAnywhere(n.ref()) {
 			n = p.targetAt(x, y)
 		}
-		return p.wheelScroll(n, dx, dy, m)
+		return scroll(n)
 	}
 	// Chrome's compositor scrolls for a wheel no listener can cancel
 	// first, and sends it on to the page only if one hears it at all,
 	// where it goes to what is then under the mouse.
 	heard := !n.IsZero() && p.listened(n, "wheel", true)
 	sx, sy := p.ScrollPosition()
-	inner := p.wheelScroll(n, dx, dy, m)
+	inner := scroll(n)
 	if heard {
 		nx, ny := p.ScrollPosition()
 		x, y = x+nx-sx, y+ny-sy
@@ -1051,6 +1057,7 @@ func (p *Page) wheelScroll(n Node, dx, dy float64, m Mods) bool {
 // overflow, along the axes the user may scroll it, reporting whether it
 // moved.
 func (p *Page) wheelBox(n dom.Ref, dx, dy float64) bool {
+	p.stopWheel(scrollTarget{toBox, n})
 	if in, moved := p.inView(n, func(v *Page) bool { return v.wheelBox(n, dx, dy) }); in {
 		return moved
 	}
@@ -1091,6 +1098,7 @@ func (p *Page) wheelFrameDoc(doc dom.Ref, dy float64) bool {
 	if v == nil || !v.userScrolls() {
 		return false
 	}
+	p.stopWheel(scrollTarget{toFrameDoc, doc})
 	at := p.frameDocs[doc].scroll
 	s := min(max(int(math.Round(float64(at)+dy)), 0), v.maxScroll())
 	if s == at {

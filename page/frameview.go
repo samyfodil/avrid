@@ -463,6 +463,7 @@ func (p *Page) ScrollFrameDocTo(doc Node, y float64) {
 	if v := p.viewFor(doc.ref()); v != nil {
 		s = min(max(int(math.Round(y)), 0), v.maxScroll())
 	}
+	p.stopWheel(scrollTarget{toFrameDoc, doc.ref()})
 	p.setFrameDocScroll(doc.ref(), s)
 }
 

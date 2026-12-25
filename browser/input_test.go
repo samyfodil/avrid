@@ -200,7 +200,7 @@ func TestKeyScrollChrome(t *testing.T) {
 	}
 	key := func(k, what string) {
 		t.Helper()
-		if err := p.Keyboard().Press(ctx, k); err != nil {
+		if err := pressSettled(p, k); err != nil {
 			t.Fatal(err)
 		}
 		eval("s => at(s)", what+" "+k)
@@ -270,10 +270,9 @@ func TestKeyScrollFramesChrome(t *testing.T) {
 	}
 	key := func(k, what string) {
 		t.Helper()
-		if err := p.Keyboard().Press(ctx, k); err != nil {
+		if err := pressSettled(p, k); err != nil {
 			t.Fatal(err)
 		}
-		time.Sleep(50 * time.Millisecond)
 		got = append(got, what+" "+k+" page "+scrollY(p.MainFrame())+" tall "+scrollY(p.FrameLocator("#tall"))+" short "+scrollY(p.FrameLocator("#short")))
 	}
 	click := func(x, y float64) {

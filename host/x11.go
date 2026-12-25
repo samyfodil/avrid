@@ -1042,8 +1042,8 @@ func (w *x11Window) read() {
 			switch b := pkt[1]; {
 			case b >= 4 && b <= 7:
 				if code == 4 {
-					// Chrome on Linux scrolls 53 px a wheel notch.
-					d := [4][2]float64{{0, -53}, {0, 53}, {-53, 0}, {53, 0}}[b-4]
+					// Chrome on X11 scrolls 120 px a wheel notch.
+					d := [4][2]float64{{0, -120}, {0, 120}, {-120, 0}, {120, 0}}[b-4]
 					w.events <- Event{Kind: Wheel, X: x, Y: y, DX: d[0], DY: d[1], Mods: m}
 				}
 			default:

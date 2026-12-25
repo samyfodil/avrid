@@ -73,8 +73,12 @@ type Event struct {
 	// press of the same button with the same modifiers within 500ms and
 	// 2px of the last repeats it, up to 3.
 	Clicks int
-	// DX and DY are how far the wheel scrolls, px.
-	DX, DY float64
+	// DX and DY are how far the wheel scrolls, px, and Precise is set
+	// for a wheel turned by exact px, as a touchpad scrolls, which
+	// scrolls at once, rather than by the notches of a mouse's wheel,
+	// which Chrome animates.
+	DX, DY  float64
+	Precise bool
 	// Width and Height are the window's new size.
 	Width, Height int
 	Key, Code     string

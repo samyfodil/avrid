@@ -42,6 +42,17 @@ func editPage(t *testing.T, html string) (*Page, func()) {
 
 // evalString is what src gives evaluated in p: a string as it is,
 // anything else as JSON.
+// pressSettled presses key k on page p and waits out the 150ms Chrome,
+// as avrid, animates a scroll of the keys over, and a frame after it.
+func pressSettled(p *Page, k string) error {
+	ctx := context.Background()
+	if err := p.Keyboard().Press(ctx, k); err != nil {
+		return err
+	}
+	_, err := p.Evaluate(ctx, "() => new Promise(r => setTimeout(() => requestAnimationFrame(() => requestAnimationFrame(r)), 200))", nil)
+	return err
+}
+
 func evalString(t *testing.T, p *Page, src string, arg any) string {
 	t.Helper()
 	v, err := p.Evaluate(context.Background(), src, arg)
@@ -338,7 +349,7 @@ func TestEditKeysChrome(t *testing.T) {
 		}
 	}
 	evalString(t, p, "() => { scrollTo(0, 0); document.activeElement.blur(); }", nil)
-	if err := p.Keyboard().Press(ctx, "Space"); err != nil {
+	if err := pressSettled(p, "Space"); err != nil {
 		t.Fatal(err)
 	}
 	if got := show(); got != `[630,"&nbsp;x",""]` {

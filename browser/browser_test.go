@@ -799,6 +799,76 @@ box.onscroll = onscroll = show;
 	}
 }
 
+// TestWheelCompositor turns the wheel as the window's goroutine takes
+// it: over a box in a page that scrolls too, which only the box takes,
+// the page never drawn scrolled; over the page, which the window's
+// goroutine glides, the page hearing each notch once, with all it
+// turns; and over a listener that cancels it, which nothing scrolls for.
+func TestWheelCompositor(t *testing.T) {
+	const src = `<!doctype html><style>body{margin:0}#box{height:100px;overflow:auto}#halt{height:50px}</style>
+<div id=box><div style="height:2000px"></div></div><div id=halt></div><div style="height:3000px"></div><script>
+let n = 0, sum = 0, moved = 0, canceled = 0;
+const show = () => document.title = [box.scrollTop, scrollY, n, sum, moved, canceled].join(' ');
+addEventListener('wheel', e => { n++; sum += e.deltaY; show(); });
+halt.addEventListener('wheel', e => { if (e.cancelable) { e.preventDefault(); canceled++; } }, {passive: false});
+box.onscroll = show;
+onscroll = () => { moved = Math.max(moved, scrollY); show(); };
+show();
+</script>`
+	w := func(y float64) window.Event { return window.Event{Kind: window.Wheel, X: 100, Y: y, DY: 120} }
+	for name, stages := range map[string][]stage{
+		"box":    {{"0 0 0 0 0 0", []window.Event{w(50)}}, {"120 0 1 120 0 0", nil}},
+		"page":   {{"0 0 0 0 0 0", []window.Event{w(200), w(200)}}, {"0 240 2 240 240 0", nil}},
+		"cancel": {{"0 0 0 0 0 0", []window.Event{w(125)}}, {"0 0 1 120 0 1", nil}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			win := &stagedWindow{fakeWindow: fakeWindow{w: 640, h: 300}, start: time.Now(), stages: stages}
+			b, err := New(win, Options{Fetch: func(r *Request) ([]byte, error) { return []byte(src), nil }})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer b.Close()
+			if err := b.Run("http://test/wheel"); err != nil {
+				t.Fatal(err)
+			}
+			if len(win.stages) > 0 {
+				t.Fatalf("the page's title is %q, waiting for %q", win.title, win.stages[0].at)
+			}
+		})
+	}
+}
+
+// TestWheelGestures checks how notches of the wheel group into the
+// turns Chrome latches: apart by less than half a second, within 10px
+// of the first, with the same keys held, and on the same way unless the
+// first scrolled.
+func TestWheelGestures(t *testing.T) {
+	t0 := time.Now()
+	e := window.Event{Kind: window.Wheel, X: 100, Y: 100, DY: 120}
+	g := gesture{on: true, last: t0, x: 100, y: 100, dy: 120}
+	for _, c := range []struct {
+		name   string
+		e      window.Event
+		at     time.Duration
+		glides bool
+		want   bool
+	}{
+		{"next", e, 100 * time.Millisecond, false, false},
+		{"late", e, 500 * time.Millisecond, false, true},
+		{"moved", window.Event{X: 108, Y: 107, DY: 120}, 0, false, true},
+		{"near", window.Event{X: 106, Y: 107, DY: 120}, 0, false, false},
+		{"keys", window.Event{X: 100, Y: 100, DY: 120, Mods: window.Mods{Shift: true}}, 0, false, true},
+		{"back", window.Event{X: 100, Y: 100, DY: -120}, 0, false, true},
+		{"back, scrolled", window.Event{X: 100, Y: 100, DY: -120}, 0, true, false},
+	} {
+		g := g
+		g.glides = c.glides
+		if got := g.begins(c.e, t0.Add(c.at)); got != c.want {
+			t.Errorf("%s: begins %v, want %v", c.name, got, c.want)
+		}
+	}
+}
+
 // titleWindow closes once its title is want, or after a while.
 type titleWindow struct {
 	fakeWindow
@@ -952,6 +1022,10 @@ func TestFrameKeyScroll(t *testing.T) {
 	} {
 		m := window.Mods{Shift: k.shift}
 		step(b, window.Event{Kind: window.KeyDown, Key: k.key, Mods: m}, window.Event{Kind: window.KeyUp, Key: k.key, Mods: m})
+		b.rt.Advance(200 * time.Millisecond)
+		if err := b.rt.Frame(); err != nil {
+			t.Fatal(err)
+		}
 		got, err := b.rt.Run("keys", "f.contentWindow.scrollY + ' ' + scrollY")
 		if err != nil {
 			t.Fatal(err)

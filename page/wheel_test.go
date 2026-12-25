@@ -1,0 +1,130 @@
+package page
+
+import (
+	"testing"
+	"time"
+)
+
+// TestWheelTurnAnimates turns a mouse's wheel over a box that scrolls:
+// each notch eases the box along over the frames after it, as Chrome's
+// do, while WheelAt, a touchpad's exact scroll, moves it at once.
+func TestWheelTurnAnimates(t *testing.T) {
+	p := openScrolled(t, boxSrc("auto", "", ""), 300, 250)
+	b := p.ElementByID("b")
+	top := func() int { sb, _ := b.ScrollBox(); return sb.Top }
+	p.AnimateScrolls(0)
+	p.WheelTurned(100, 100, 0, 100, Mods{}, true)
+	if got := top(); got != 0 {
+		t.Fatalf("the notch scrolled the box to %d at once", got)
+	}
+	if !p.Animating() {
+		t.Fatal("the page does not ask for frames while the box glides")
+	}
+	p.AnimateScrolls(100 * time.Millisecond)
+	if got := top(); got != 50 {
+		t.Errorf("halfway through the notch's 200ms, the box is at %d, want 50", got)
+	}
+	p.AnimateScrolls(250 * time.Millisecond)
+	if got := top(); got != 100 || p.Animating() {
+		t.Errorf("after the notch, the box is at %d (animating %v), want 100", got, p.Animating())
+	}
+	if _, y := p.ScrollPosition(); y != 0 {
+		t.Errorf("the viewport scrolled to %v", y)
+	}
+	p.WheelAt(100, 100, 0, -30, Mods{})
+	if got := top(); got != 70 {
+		t.Errorf("WheelAt scrolled the box to %d, want 70 at once", got)
+	}
+}
+
+// TestWheelTurnLatches checks a turn of the wheel stays with the box it
+// began on once the box can go no farther, as Chrome latches it, and that
+// the next turn goes on to the viewport.
+func TestWheelTurnLatches(t *testing.T) {
+	p := openScrolled(t, boxSrc("auto", "", ""), 300, 250)
+	b := p.ElementByID("b")
+	sb, _ := b.ScrollBox()
+	end := sb.ScrollH - sb.H
+	b.ScrollBoxTo(0, float64(end-20))
+	p.AnimateScrolls(0)
+	p.WheelTurned(100, 100, 0, 100, Mods{}, true)
+	p.WheelTurned(100, 100, 0, 100, Mods{}, false)
+	p.AnimateScrolls(time.Second)
+	if sb, _ := b.ScrollBox(); sb.Top != end {
+		t.Fatalf("the box is at %d, want its end %d", sb.Top, end)
+	}
+	if _, y := p.ScrollPosition(); y != 0 {
+		t.Fatalf("the turn latched to the box scrolled the viewport to %v", y)
+	}
+	p.WheelTurned(100, 100, 0, 100, Mods{}, true)
+	p.AnimateScrolls(2 * time.Second)
+	if _, y := p.ScrollPosition(); y != 100 {
+		t.Fatalf("the next turn scrolled the viewport to %v, want 100", y)
+	}
+}
+
+// TestWheelTurnBack checks a turn that scrolled nothing, up at the top,
+// latches anew as it turns back down, as Chrome's does.
+func TestWheelTurnBack(t *testing.T) {
+	p := openScrolled(t, boxSrc("auto", "", ""), 300, 250)
+	b := p.ElementByID("b")
+	p.AnimateScrolls(0)
+	p.WheelTurned(100, 100, 0, -100, Mods{}, true)
+	p.WheelTurned(100, 100, 0, 100, Mods{}, false)
+	p.AnimateScrolls(time.Second)
+	if sb, _ := b.ScrollBox(); sb.Top != 100 {
+		t.Fatalf("turned back down, the box is at %d, want 100", sb.Top)
+	}
+}
+
+// TestWheelTurnStopped checks a script's scroll stops the wheel's
+// animation of a box where the script puts it, as in Blink.
+func TestWheelTurnStopped(t *testing.T) {
+	p := openScrolled(t, boxSrc("auto", "", ""), 300, 250)
+	b := p.ElementByID("b")
+	p.AnimateScrolls(0)
+	p.WheelTurned(100, 100, 0, 100, Mods{}, true)
+	p.AnimateScrolls(50 * time.Millisecond)
+	b.ScrollBoxTo(0, 10)
+	p.AnimateScrolls(time.Second)
+	if sb, _ := b.ScrollBox(); sb.Top != 10 || p.Animating() {
+		t.Fatalf("the box is at %d (animating %v), want 10 where the script put it", sb.Top, p.Animating())
+	}
+}
+
+// TestWheelRegions checks the regions of a page with a box that scrolls
+// down but not up, and a listener that may cancel the wheel.
+func TestWheelRegions(t *testing.T) {
+	p := openScrolled(t, boxSrc("auto", "", ""), 300, 250)
+	rs := p.WheelRegions(nil)
+	if len(rs) != 1 || rs[0].Up || !rs[0].Down || rs[0].Always || rs[0].X0 != 20 || rs[0].Y0 != 20 {
+		t.Fatalf("regions %+v, want the box's, down only", rs)
+	}
+	p.DocumentElement().AddEventListener("wheel", func(*Event) {}, ListenerOptions{})
+	rs = p.WheelRegions(nil)
+	if len(rs) != 2 || !rs[0].Always || rs[0].X1 != 300 {
+		t.Fatalf("regions %+v, want the whole viewport first", rs)
+	}
+}
+
+// TestKeysAnimate checks a scroll the keys ask for eases the viewport
+// over 150ms, as Chrome's does, and a key pressed while it runs moves
+// its end on.
+func TestKeysAnimate(t *testing.T) {
+	p := openScrolled(t, boxSrc("auto", "", ""), 300, 250)
+	y := func() float64 { _, y := p.ScrollPosition(); return y }
+	p.AnimateScrolls(0)
+	p.KeyDown("ArrowDown", "ArrowDown", Mods{})
+	if got := y(); got != 0 {
+		t.Fatalf("the key scrolled the viewport to %v at once", got)
+	}
+	p.AnimateScrolls(75 * time.Millisecond)
+	if got := y(); got != 20 {
+		t.Errorf("halfway through the key's 150ms, the viewport is at %v, want 20", got)
+	}
+	p.KeyDown("ArrowDown", "ArrowDown", Mods{})
+	p.AnimateScrolls(time.Second)
+	if got := y(); got != 80 || p.Animating() {
+		t.Errorf("after two keys, the viewport is at %v (animating %v), want 80", got, p.Animating())
+	}
+}

@@ -66,7 +66,10 @@ likes:
 
 - **The window's goroutine** (`browser/compositor.go`) takes the window's events and queues them
   for the page, shows the frames the page hands over, and scrolls the last frame shown as the
-  wheel turns, gliding as Chrome does, so scrolling never waits for a busy page. macOS and Windows
+  wheel turns, gliding as Chrome does, so scrolling never waits for a busy page. Where the page's
+  last frame says something else may take the wheel (a box that scrolls that way, a frame, a
+  listener that may cancel it), it hands the turn to the page, which latches it to one scroller
+  and animates that the same way. macOS and Windows
   deliver events to the thread that made the window, so this is the program's main goroutine.
   While the page has nothing to do it waits for the window's events alone; the page's goroutine
   wakes it (`window.Window.Wake`) to show a frame drawn for something that came from elsewhere,
