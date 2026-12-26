@@ -105,7 +105,7 @@ func decodeGIF(src []byte, d *dst) (Image, error) {
 			if err != nil {
 				return Image{}, err
 			}
-			idx := d.bytes(fw*fh, 0)
+			idx := d.bytes(fw*fh, lzwSlack)
 			if err := lzwDecode(d, data, lit, idx); err != nil {
 				return Image{}, err
 			}
@@ -114,9 +114,7 @@ func decodeGIF(src []byte, d *dst) (Image, error) {
 				y := fy + interlacedRow(r, fh, ff&0x40 != 0)
 				o := y*stride + 4*fx
 				out := d.pix[o : o+4*fw]
-				for i, c := range idx[r*fw : r*fw+fw] {
-					put(out[4*i:], g.pal[c])
-				}
+				expandPalette(out, idx[r*fw:r*fw+fw], &g.pal)
 			}
 			return d.finish()
 		case 0x3b:
@@ -179,85 +177,109 @@ func gatherBlocks(d *dst, src []byte, pos int) ([]byte, error) {
 	return out, nil
 }
 
-// lzwTable is the GIF LZW string table: each code is its prefix code plus a
-// final byte, with the string's length and first byte cached.
+// lzwTable is the GIF LZW string table. A code's string is always already
+// in the output, the string decoded before its definition plus the first
+// byte after it, so each code past the literals keeps where that is and
+// how long, and decoding it copies those bytes.
 type lzwTable struct {
-	prefix [4096]uint16
-	suffix [4096]uint8
-	first  [4096]uint8
+	off    [4096]uint32
 	length [4096]uint16
 }
 
-// lzwDecode fills out from GIF LZW data with lit-bit literals. Codes after
-// out is full are ignored; running out of codes first is an error.
+// lzwSlack is the room past out lzwDecode needs: it copies strings 8
+// bytes at a time.
+const lzwSlack = 8
+
+// lzwDecode fills out, with lzwSlack bytes of room past it, from GIF LZW
+// data with lit-bit literals. Codes after out is full are ignored; running
+// out of codes first is an error.
 func lzwDecode(d *dst, data []byte, lit int, out []byte) error {
+	if cap(out)-len(out) < lzwSlack {
+		panic("imgdec: lzwDecode without its room")
+	}
 	t := scratchOf[lzwTable](d)
 	clear, eoi := 1<<lit, 1<<lit+1
-	for i := range clear {
-		t.suffix[i], t.first[i], t.length[i] = uint8(i), uint8(i), 1
-	}
 	width := uint(lit + 1)
 	next := eoi + 1
 	prev := -1
-	var bits uint32
+	// The string prev decoded to: out[ps : ps+pn].
+	ps, pn := 0, 0
+	var bits uint64
 	var nb uint
 	pos, op := 0, 0
+	room := out[:cap(out)]
 	for op < len(out) {
-		for nb < width {
-			if pos >= len(data) {
-				return errTooLittle
+		if nb < width {
+			if pos+8 <= len(data) {
+				bits |= binary.LittleEndian.Uint64(data[pos:]) << (nb & 63)
+				pos += int(63-nb) >> 3
+				nb |= 56
+			} else {
+				for nb <= 56 && pos < len(data) {
+					bits |= uint64(data[pos]) << nb
+					pos++
+					nb += 8
+				}
+				if nb < width {
+					return errTooLittle
+				}
 			}
-			bits |= uint32(data[pos]) << nb
-			pos++
-			nb += 8
 		}
 		code := int(bits & (1<<width - 1))
 		bits >>= width
 		nb -= width
+		if code < clear {
+			if prev >= 0 && next < 4096 {
+				t.off[next], t.length[next] = uint32(ps), uint16(pn+1)
+				next++
+				if next == 1<<width && width < 12 {
+					width++
+				}
+			}
+			out[op] = byte(code)
+			ps, pn, prev = op, 1, code
+			op++
+			continue
+		}
 		switch {
 		case code == clear:
 			width, next, prev = uint(lit+1), eoi+1, -1
 			continue
 		case code == eoi:
 			return errTooLittle
-		case prev < 0:
-			if code >= clear {
-				return errLZW
-			}
-			out[op] = byte(code)
-			op++
-			prev = code
-			continue
-		case code > next || code == next && next == 4096:
+		case prev < 0 || code > next || code == next && next == 4096:
 			return errLZW
 		}
-		// A code not in the table yet (code == next) is prev's string plus
-		// its own first byte.
+		// A code not in the table yet (code == next) is prev's string
+		// plus its own first byte.
+		kwk := code == next
 		if next < 4096 {
-			fb := t.first[code]
-			if code == next {
-				fb = t.first[prev]
-			}
-			t.prefix[next], t.suffix[next] = uint16(prev), fb
-			t.first[next], t.length[next] = t.first[prev], t.length[prev]+1
+			t.off[next], t.length[next] = uint32(ps), uint16(pn+1)
 			next++
 			if next == 1<<width && width < 12 {
 				width++
 			}
 		}
-		n := int(t.length[code])
-		c := code
-		for n > len(out)-op {
-			c = int(t.prefix[c])
-			n--
+		src, n := int(t.off[code]), int(t.length[code])
+		if kwk {
+			n = pn
 		}
-		for i := op + n - 1; i > op; i-- {
-			out[i] = t.suffix[c]
-			c = int(t.prefix[c])
+		if k := len(out) - op; n >= k {
+			// Only the first k bytes fit: prev's string covers them when
+			// the code is not in the table yet.
+			copy(out[op:], out[src:src+k])
+			return nil
 		}
-		out[op] = t.suffix[c]
-		op += int(t.length[code])
-		prev = code
+		binary.LittleEndian.PutUint64(room[op:], binary.LittleEndian.Uint64(room[src:]))
+		for i := 8; i < n; i += 8 {
+			binary.LittleEndian.PutUint64(room[op+i:], binary.LittleEndian.Uint64(room[src+i:]))
+		}
+		if kwk {
+			out[op+n] = out[src]
+			n++
+		}
+		ps, pn, prev = op, n, code
+		op += n
 	}
 	return nil
 }

@@ -411,6 +411,10 @@ func (p *pngInfo) convert(row, out []byte, n, step int) {
 			}
 		}
 	case ctPalette:
+		if p.depth == 8 && step == 4 {
+			expandPalette(out[:4*n], row[:n], &p.pal)
+			return
+		}
 		if p.depth == 8 {
 			for i, j := 0, 0; i < n; i, j = i+1, j+step {
 				put(out[j:], p.pal[row[i]])
@@ -448,3 +452,25 @@ func (p *pngInfo) convert(row, out []byte, n, step int) {
 func gray(v byte) uint32 { return uint32(v)*0x10101 | 0xff000000 }
 
 func put(b []byte, c uint32) { binary.LittleEndian.PutUint32(b, c) }
+
+// expandPalette writes the colors pal has for the indexes idx to out, 4
+// bytes each.
+func expandPalette(out, idx []byte, pal *[256]uint32) {
+	out = out[:4*len(idx)]
+	for len(idx) >= 8 {
+		v := binary.LittleEndian.Uint64(idx)
+		o := out[:32]
+		binary.LittleEndian.PutUint32(o[0:], pal[uint8(v)])
+		binary.LittleEndian.PutUint32(o[4:], pal[uint8(v>>8)])
+		binary.LittleEndian.PutUint32(o[8:], pal[uint8(v>>16)])
+		binary.LittleEndian.PutUint32(o[12:], pal[uint8(v>>24)])
+		binary.LittleEndian.PutUint32(o[16:], pal[uint8(v>>32)])
+		binary.LittleEndian.PutUint32(o[20:], pal[uint8(v>>40)])
+		binary.LittleEndian.PutUint32(o[24:], pal[uint8(v>>48)])
+		binary.LittleEndian.PutUint32(o[28:], pal[uint8(v>>56)])
+		idx, out = idx[8:], out[32:]
+	}
+	for i, c := range idx {
+		put(out[4*i:], pal[c])
+	}
+}

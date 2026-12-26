@@ -555,7 +555,7 @@ func (an *Anim) drawGIF(src []byte, f *Frame, d *dst) error {
 	if rows <= 0 {
 		return nil
 	}
-	idx := d.bytes(fw*rows, 0)
+	idx := d.bytes(fw*rows, lzwSlack)
 	if err := lzwDecode(d, data, lit, idx); err != nil {
 		return err
 	}
