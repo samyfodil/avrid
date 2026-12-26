@@ -1325,7 +1325,8 @@ func (r *Runtime) host() wjs.Value {
 	// tokenList(el, attr, proto) is el's DOMTokenList of attribute attr,
 	// of prototype proto, whose indexed properties are its tokens.
 	set("tokenList", func(c wjs.FunctionCall) (wjs.Value, error) {
-		return r.vm.NewInterceptedObject(nil, tokenIndexed{r: r, el: node(c, 0), attr: str(c, 1)}, c.Argument(2))
+		el := node(c, 0)
+		return r.vm.NewInterceptedObject(nil, r.hold(r.blankIn(el), tokenIndexed{r: r, el: el, attr: str(c, 1)}), c.Argument(2))
 	})
 	// staticList(handles, nodes, proto) is a collection of the nodes of
 	// handles that never changes, a NodeList if nodes.

@@ -16,11 +16,13 @@ import (
 func (r *Runtime) undetectable(c wjs.FunctionCall) (wjs.Value, error) {
 	handler := c.Argument(0).Keep()
 	t := r.vm.NewObjectTemplate()
-	t.SetHandler(collectionHooks{r, handler, false}, collectionHooks{r, handler, true})
+	b := r.blankOfHost(c.This)
+	t.SetHandler(r.hold(b, collectionHooks{r, handler, false}), r.hold(b, collectionHooks{r, handler, true}))
 	t.MarkAsUndetectable()
-	if err := t.SetCallAsFunctionHandler(func(call wjs.FunctionCall) (wjs.Value, error) {
+	call := r.held(b, func(call wjs.FunctionCall) (wjs.Value, error) {
 		return handlerCall(handler, "call", call.Arguments...)
-	}); err != nil {
+	}, nil)
+	if err := t.SetCallAsFunctionHandler(call.body("call")); err != nil {
 		return wjs.Value{}, err
 	}
 	return t.NewInstance(c.Argument(1))

@@ -1,0 +1,31 @@
+<!doctype html><body><script>
+const log = [];
+const f = document.createElement('iframe');
+document.body.appendChild(f);
+const w = f.contentWindow, d = f.contentDocument;
+const form = document.createElement('form');
+form.name = 'late';
+document.body.appendChild(form);
+log.push(`page names: ${document.late === form} ${typeof d.late}`);
+const inner = d.createElement('form');
+inner.name = 'inner';
+d.body.appendChild(inner);
+log.push(`frame names: ${d.inner === inner} ${typeof document.inner} ${typeof w.inner}`);
+inner.name = 'renamed';
+log.push(`frame renamed: ${typeof d.inner} ${d.renamed === inner}`);
+const img = d.createElement('img');
+img.name = 'pic';
+img.id = 'picid';
+d.body.appendChild(img);
+log.push(`frame img: ${d.pic === img} ${d.picid === img}`);
+inner.remove();
+log.push(`frame removed: ${typeof d.renamed}`);
+d.open();
+d.write('<form name=written></form>');
+d.close();
+log.push(`frame written: ${d.written === d.forms[0]} ${typeof d.pic}`);
+log.push(`typed om: ${document.body.attributeStyleMap instanceof StylePropertyMap} ${document.body.computedStyleMap() instanceof StylePropertyMapReadOnly} ` +
+	`${d.body.attributeStyleMap instanceof w.StylePropertyMap} ${d.body.attributeStyleMap instanceof StylePropertyMap}`);
+log.push(`svg: ${document.createElementNS('http://www.w3.org/2000/svg', 'svg').createSVGLength() instanceof SVGLength}`);
+window.result = log.join('\n');
+</script>

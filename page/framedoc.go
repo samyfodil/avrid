@@ -26,6 +26,11 @@ type frameDoc struct {
 	// scroll bars, which its view lays it out with.
 	boxes map[dom.Ref][2]int32
 	bars  map[dom.Ref]uint8
+	// names and windowNames count the names its elements give it and its
+	// window (dom.Document.FrameNames), and watch is told of each name it
+	// comes to have and no longer has.
+	names, windowNames map[string]int32
+	watch              func(name string, added bool)
 }
 
 // NewFrameDocument makes the document of the window of iframe el that
@@ -38,7 +43,7 @@ func (p *Page) NewFrameDocument(el Node) (doc, window Node) {
 	window = p.node(p.doc.NewDocument())
 	if p.frameDocs == nil {
 		p.frameDocs = map[dom.Ref]frameDoc{}
-		p.doc.FrameOwner = p.frameOwner
+		p.doc.FrameOwner, p.doc.FrameNames = p.frameOwner, p.frameNames
 	}
 	base := p.BaseURL()
 	p.frameDocs[doc.ref()] = frameDoc{window: window.ref(), el: el.ref(), base: base, lastBase: base, boxes: map[dom.Ref][2]int32{}, bars: map[dom.Ref]uint8{}}
@@ -100,6 +105,12 @@ func (p *Page) CloseFrameDocument(doc Node) {
 	if doc.p != p {
 		return
 	}
+	if fd, ok := p.frameDocs[doc.ref()]; ok {
+		if p.closedDocs == nil {
+			p.closedDocs = map[dom.Ref]bool{}
+		}
+		p.closedDocs[doc.ref()], p.closedDocs[fd.window] = true, false
+	}
 	// Its iframe no longer paints it: a document that loads there, or
 	// nothing.
 	if fd, ok := p.frameDocs[doc.ref()]; ok {
@@ -144,6 +155,33 @@ func (p *Page) shadowTop(r dom.Ref) dom.Ref {
 		} else {
 			return r
 		}
+	}
+}
+
+// frameNames is the page's dom.Document.FrameNames: the counts of the
+// names the elements of frames' documents give them.
+func (p *Page) frameNames(doc dom.Ref, name []byte, delta int32, window bool) {
+	fd, ok := p.frameDocs[doc]
+	if !ok {
+		return
+	}
+	if fd.names == nil {
+		fd.names, fd.windowNames = map[string]int32{}, map[string]int32{}
+		p.frameDocs[doc] = fd
+	}
+	counts := fd.names
+	if window {
+		counts = fd.windowNames
+	}
+	was := counts[string(name)]
+	now := was + delta
+	if now > 0 {
+		counts[string(name)] = now
+	} else {
+		delete(counts, string(name))
+	}
+	if !window && fd.watch != nil && (was > 0) != (now > 0) {
+		fd.watch(string(name), now > 0)
 	}
 }
 

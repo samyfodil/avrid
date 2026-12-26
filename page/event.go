@@ -307,6 +307,9 @@ func (n Node) Dispatch(e *Event) bool {
 		}
 	}
 	path := p.paths[base:]
+	if doc, ok := p.closedDocs[path[len(path)-1].ref()]; ok {
+		return !doc
+	}
 	// A mouse press, release or click reaches no disabled form control
 	// nor what holds it: Blink's EventPath::AdjustForDisabledFormControl
 	// ends the path below the first.

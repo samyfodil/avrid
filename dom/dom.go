@@ -146,6 +146,12 @@ type Document struct {
 	// go up from an element of such a document to its frame element, as
 	// in Chrome.
 	FrameOwner func(doc Ref) Ref
+	// FrameNames, as the elements of the tree of document node doc, one
+	// other than Root's, come and go and change their id and name
+	// attributes, adds delta to the count of name, a name they give doc's
+	// window if window (WindowNames), else doc (DocumentNames); name is
+	// valid during the call. Nil counts none.
+	FrameNames func(doc Ref, name []byte, delta int32, window bool)
 	// Designing reports whether the document node n is in, its own or a
 	// frame's, is in design mode, all of its content editable; nil for
 	// none.
@@ -972,9 +978,11 @@ func (d *Document) MoveChildren(from, to Ref) {
 	if fromIn {
 		for c := first; c != 0; c = m.u32(c + offNext) {
 			d.record(Change{Kind: ChangeChildren, Node: from, Child: c})
-			if d.held == 0 {
-				d.countSubtree(c, -1)
-			}
+		}
+	}
+	if root := d.namesRoot(from); root != 0 && d.held == 0 {
+		for c := first; c != 0; c = m.u32(c + offNext) {
+			d.countSubtree(root, c, -1)
 		}
 	}
 	d.sheetMoved(from, 0)
@@ -998,13 +1006,15 @@ func (d *Document) MoveChildren(from, to Ref) {
 	case toIn:
 		for c := first; c != 0; c = m.u32(c + offNext) {
 			d.record(Change{Kind: ChangeChildren, Node: to, Child: c})
-			if d.held == 0 {
-				d.countSubtree(c, 1)
-			}
 		}
 	case !fromIn && d.held == 0:
 		d.Edited(to)
 		d.version = versions.Add(1)
+	}
+	if root := d.namesRoot(to); root != 0 && d.held == 0 {
+		for c := first; c != 0; c = m.u32(c + offNext) {
+			d.countSubtree(root, c, 1)
+		}
 	}
 }
 

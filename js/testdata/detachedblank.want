@@ -1,0 +1,34 @@
+closed: true
+expando: 1
+document: true
+text: hib
+create: DIV
+append: 4
+query: hi
+forms: 1 1 true
+classList: a b 2 b
+all: undefined 8
+postMessage: undefined
+setTimeout: 0
+setInterval: 0
+rAF: 0
+queueMicrotask: undefined
+Promise: ok
+location: about:blank
+parent: null
+top: null
+frameElement: null
+length: 0
+name: ""
+style: 
+builtins: 3 {"a":1}
+dispatch: false 0
+dispatch window: true
+click: 0
+button click: 0
+dispatch click: 0
+loose click: 0
+page loose click: 1
+innerHTML: <b>x</b>
+microtask ran
+promise ran

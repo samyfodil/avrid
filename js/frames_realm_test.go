@@ -2,6 +2,8 @@ package js
 
 import (
 	"errors"
+	"runtime"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -281,3 +283,97 @@ f.onload = () => setTimeout(() => postMessage('down done', '*'), 10);
 		t.Fatalf("console:\n%s\nwant\n%s", got, want)
 	}
 }
+
+// TestFrameRealmsCollected: the realms of the about:blank windows of frames
+// that left the document, and of the documents of the page's origin that
+// frames showed, are collected once no script reaches them, though their
+// documents had forms, document.all, named elements, listeners and posted
+// messages.
+func TestFrameRealmsCollected(t *testing.T) {
+	const doc = `<form name=f><input name=i><select name=s><option>a</select></form><img name=pic>
+<script>
+window.addEventListener('message', () => {});
+document.forms[0].elements.length, document.all.length, document.pic, document.body.classList.add('x');
+postMessage('hi', '*');
+</script>`
+	l := &logger{t: t}
+	opt := l.opt()
+	opt.Fetch = func(req *Request) (*Response, error) {
+		if req.Document {
+			return &Response{Body: []byte("<!doctype html>" + doc)}, nil
+		}
+		return &Response{Status: 404}, nil
+	}
+	r, err := Open([]byte(`<!doctype html><body><script>
+const doc = `+strings.ReplaceAll(strconv.Quote(doc), "</", `<\/`)+`;
+function blanks(n) {
+	for (let i = 0; i < n; i++) {
+		const f = document.createElement('iframe');
+		document.body.appendChild(f);
+		f.contentWindow.big = new Array(1000).fill(0).map((x, i) => ({ i }));
+		f.contentDocument.open();
+		f.contentDocument.write(doc);
+		f.contentDocument.close();
+		f.remove();
+	}
+}
+function srcs(n) {
+	window.shown = [];
+	for (let i = 0; i < n; i++) {
+		const f = document.createElement('iframe');
+		f.src = '/f.html?' + i;
+		document.body.appendChild(f);
+		shown.push(f);
+	}
+}
+</script>`), page.Options{Width: 200, Height: 100, BaseURL: "https://e.test/p.html"}, opt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	settle := func() {
+		for range 50 {
+			r.Frame()
+			r.Advance(time.Millisecond)
+			time.Sleep(time.Millisecond)
+		}
+	}
+	realms := func() int {
+		for range 6 {
+			runtime.GC()
+			r.vm.ReduceMemory()
+		}
+		return r.vm.HeapStatistics().NativeContexts
+	}
+	run := func(src string) {
+		if _, err := r.Run("", src); err != nil {
+			t.Fatal(err)
+		}
+		settle()
+	}
+	settle()
+	start := realms()
+	run("blanks(10)")
+	if n := realms(); n != start {
+		t.Errorf("after 10 about:blank frames left: %d realms, want %d", n, start)
+	}
+	run("srcs(5)")
+	if n := realms(); n != start+5 {
+		t.Errorf("with 5 frames of the page's origin shown: %d realms, want %d", n, start+5)
+	}
+	run("for (const f of shown) f.remove(); shown = null")
+	if n := realms(); n != start {
+		t.Errorf("after the 5 frames left: %d realms, want %d", n, start)
+	}
+}
+
+// TestBlankFrameRealm: an about:blank frame's window leaves the page its
+// document's named properties, and its CSS Typed OM and SVG DOM objects of
+// its own realm, as Chrome 143 does; testdata/blankframerealm.html.
+func TestBlankFrameRealm(t *testing.T) { chromePage(t, "blankframerealm") }
+
+// TestDetachedBlank: the window and document of an about:blank frame that
+// left the document, which a script kept, as Chrome 143 has them: its
+// document and its nodes go on, its timers, messages and listeners do
+// not; testdata/detachedblank.html.
+func TestDetachedBlank(t *testing.T) { chromePage(t, "detachedblank") }

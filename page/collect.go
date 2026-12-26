@@ -96,6 +96,7 @@ func (p *Page) Collect() {
 	p.cssom = forwardKeys(p.cssom, fwd)
 	p.sheetEpochs = forwardKeys(p.sheetEpochs, fwd)
 	p.liveFrames = forwardKeys(p.liveFrames, fwd)
+	p.closedDocs = forwardKeys(p.closedDocs, fwd)
 	p.scrolls = forwardKeys(p.scrolls, fwd)
 	p.flat = forwardKeys(p.flat, fwd)
 	p.bars = forwardKeys(p.bars, fwd)
