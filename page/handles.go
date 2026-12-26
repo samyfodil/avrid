@@ -78,6 +78,16 @@ func (p *Page) node(r dom.Ref) Node {
 	return Node{p, h}
 }
 
+// Hold is a value that keeps n's handle, and so n's Handle, alive while it
+// is held, for a binding to keep with its object of n. It is a pointer, so
+// putting it in an interface does not allocate.
+func (n Node) Hold() any {
+	if n.h == nil {
+		return nil
+	}
+	return n.h
+}
+
 // ref is n's node, none once Adopt moved it out of n's page.
 func (n Node) ref() dom.Ref {
 	if n.h == nil || n.h.doc != n.p.doc {

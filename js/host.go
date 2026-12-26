@@ -1525,7 +1525,7 @@ func (r *Runtime) host() wjs.Value {
 
 	// Node objects hold their nodes.
 	set("hold", func(c wjs.FunctionCall) (wjs.Value, error) {
-		return undef, vm.SetHostData(c.Argument(0), node(c, 1))
+		return undef, vm.SetHostData(c.Argument(0), node(c, 1).Hold())
 	})
 	get("connected", func(n page.Node) any { return n.IsConnected() })
 	nodeOf("treeRoot", page.Node.TreeRoot)
