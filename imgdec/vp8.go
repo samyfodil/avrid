@@ -50,19 +50,42 @@ func (b *boolDec) bit(prob uint8) bool {
 	if b.bits < 0 {
 		b.load()
 	}
-	split := b.rng * uint32(prob) >> 8
-	var rng uint32
-	bit := uint32(b.value>>uint(b.bits)) > split
+	var bit bool
+	b.value, b.rng, b.bits, bit = decide(b.value, b.rng, b.bits, prob)
+	return bit
+}
+
+// decide is the bit of probability prob/256 of being 0 that a decoder
+// with value, rng and nb bits below the 8 being decoded, nb >= 0, reads,
+// and its state after it, as libwebp's VP8GetBit.
+func decide(value uint64, rng uint32, nb int, prob uint8) (uint64, uint32, int, bool) {
+	split := rng * uint32(prob) >> 8
+	bit := uint32(value>>uint(nb)) > split
 	if bit {
-		rng = b.rng - split
-		b.value -= uint64(split+1) << uint(b.bits)
+		rng -= split
+		value -= uint64(split+1) << uint(nb)
 	} else {
 		rng = split + 1
 	}
 	shift := 8 - bits.Len32(rng)
-	b.rng = rng<<shift - 1
-	b.bits -= shift
-	return bit
+	return value, rng<<shift - 1, nb - shift, bit
+}
+
+// signed is v, or -v where the bit of probability one half read next is
+// set, with the decoder's state after it, as libwebp's VP8GetSigned. It
+// needs rng < 254, as it is after any bit.
+func signed(value uint64, rng uint32, nb int, v int32) (uint64, uint32, int, int32) {
+	split := rng >> 1
+	mask := int32(split-uint32(value>>uint(nb))) >> 31
+	value -= uint64((split+1)&uint32(mask)) << uint(nb)
+	return value, (rng + uint32(mask)) | 1, nb - 1, (v ^ mask) - mask
+}
+
+// refill is load for a decoder whose value and bits are held apart.
+func (b *boolDec) refill(value uint64, nb int) (uint64, int) {
+	b.value, b.bits = value, nb
+	b.load()
+	return b.value, b.bits
 }
 
 // lit reads an n-bit unsigned literal, most significant bit first.
@@ -527,65 +550,84 @@ var (
 	}
 )
 
-// coeffs reads a block's coefficients into c, dequantized, and reports
-// whether it has any.
-func (v *vp8Dec) coeffs(r *boolDec, plane int, ctx uint8, q [2]int32, first int, c []int16) uint8 {
+// coeffs reads a block's coefficients from first on into c, dequantized,
+// as libwebp's GetCoeffsFast, and returns the position in zigzag order
+// after the last it read, first if it read none.
+func (v *vp8Dec) coeffs(r *boolDec, plane int, ctx uint8, q [2]int32, first int, c []int16) int {
 	prob := &v.t.prob[plane]
+	value, rng, nb := r.value, r.rng, r.bits
+	var bit bool
+	p := &prob[vp8Bands[first]][ctx]
 	n := first
-	p := &prob[vp8Bands[n]][ctx]
-	if !r.bit(p[0]) {
-		return 0
-	}
-	for n != 16 {
-		n++
-		if !r.bit(p[1]) {
-			p = &prob[vp8Bands[n]][0]
-			continue
+	for ; n < 16; n++ {
+		if nb < 0 {
+			value, nb = r.refill(value, nb)
 		}
-		var x int32
-		if !r.bit(p[2]) {
-			x = 1
-			p = &prob[vp8Bands[n]][1]
-		} else {
-			switch {
-			case !r.bit(p[3]):
-				if !r.bit(p[4]) {
-					x = 2
-				} else {
-					x = 3 + int32(bit01(r.bit(p[5])))
-				}
-			case !r.bit(p[6]):
-				if !r.bit(p[7]) {
-					x = 5 + int32(bit01(r.bit(159)))
-				} else {
-					x = 7 + 2*int32(bit01(r.bit(165)))
-					x += int32(bit01(r.bit(145)))
-				}
-			default:
-				b1 := bit01(r.bit(p[8]))
-				b0 := bit01(r.bit(p[9+b1]))
-				cat := 2*b1 + b0
-				for _, pr := range vp8Cat3456[cat] {
-					if pr == 0 {
-						break
-					}
-					x = 2*x + int32(bit01(r.bit(pr)))
-				}
-				x += 3 + 8<<cat
+		if value, rng, nb, bit = decide(value, rng, nb, p[0]); !bit {
+			break
+		}
+		for {
+			if nb < 0 {
+				value, nb = r.refill(value, nb)
 			}
-			p = &prob[vp8Bands[n]][2]
+			if value, rng, nb, bit = decide(value, rng, nb, p[1]); bit {
+				break
+			}
+			if n++; n == 16 {
+				r.value, r.rng, r.bits = value, rng, nb
+				return 16
+			}
+			p = &prob[vp8Bands[n]][0]
 		}
-		z := vp8Zigzag[n-1]
-		x *= q[bit01(z > 0)]
-		if r.bit(128) {
-			x = -x
+		if nb < 0 {
+			value, nb = r.refill(value, nb)
 		}
-		c[z] = int16(x)
-		if n == 16 || !r.bit(p[0]) {
-			return 1
+		x := int32(1)
+		if value, rng, nb, bit = decide(value, rng, nb, p[2]); !bit {
+			p = &prob[vp8Bands[n+1]][1]
+		} else {
+			r.value, r.rng, r.bits = value, rng, nb
+			x = r.large(p)
+			value, rng, nb = r.value, r.rng, r.bits
+			p = &prob[vp8Bands[n+1]][2]
 		}
+		if nb < 0 {
+			value, nb = r.refill(value, nb)
+		}
+		value, rng, nb, x = signed(value, rng, nb, x)
+		c[vp8Zigzag[n]] = int16(x * q[bit01(n > 0)])
 	}
-	return 1
+	r.value, r.rng, r.bits = value, rng, nb
+	return n
+}
+
+// large reads the magnitude of a coefficient of more than 1 whose
+// probabilities are p, as libwebp's GetLargeValue.
+func (b *boolDec) large(p *[11]uint8) int32 {
+	switch {
+	case !b.bit(p[3]):
+		if !b.bit(p[4]) {
+			return 2
+		}
+		return 3 + int32(bit01(b.bit(p[5])))
+	case !b.bit(p[6]):
+		if !b.bit(p[7]) {
+			return 5 + int32(bit01(b.bit(159)))
+		}
+		x := 7 + 2*int32(bit01(b.bit(165)))
+		return x + int32(bit01(b.bit(145)))
+	}
+	b1 := bit01(b.bit(p[8]))
+	b0 := bit01(b.bit(p[9+b1]))
+	cat := 2*b1 + b0
+	x := int32(0)
+	for _, pr := range vp8Cat3456[cat] {
+		if pr == 0 {
+			break
+		}
+		x = 2*x + int32(bit01(b.bit(pr)))
+	}
+	return x + 3 + 8<<cat
 }
 
 // residuals reads the macroblock's coefficients and reports whether all
@@ -595,7 +637,7 @@ func (v *vp8Dec) residuals(mbx int, r *boolDec) bool {
 	q := &v.quant[v.segment]
 	plane, first := 3, 0
 	if v.y16 {
-		nz := v.coeffs(r, 1, v.leftNzY2+v.upNzY2[mbx], q[1], 0, t.coeff[384:400])
+		nz := uint8(bit01(v.coeffs(r, 1, v.leftNzY2+v.upNzY2[mbx], q[1], 0, t.coeff[384:400]) > 0))
 		v.leftNzY2, v.upNzY2[mbx] = nz, nz
 		v.wht()
 		plane, first = 0, 1
@@ -606,10 +648,11 @@ func (v *vp8Dec) residuals(mbx int, r *boolDec) bool {
 	for y := range 4 {
 		l := lnz >> y & 1
 		for x := range 4 {
-			nz := v.coeffs(r, plane, l+(unz>>x&1), q[0], first, t.coeff[off:off+16])
+			end := v.coeffs(r, plane, l+(unz>>x&1), q[0], first, t.coeff[off:off+16])
+			nz := uint8(bit01(end > first))
 			unz = unz&^(1<<x) | nz<<x
 			l = nz
-			nzAC |= uint32(nz) << (4*y + x)
+			nzAC |= uint32(bit01(end > 1)) << (4*y + x)
 			if t.coeff[off] != 0 {
 				nzDC |= 1 << (4*y + x)
 			}
@@ -621,11 +664,12 @@ func (v *vp8Dec) residuals(mbx int, r *boolDec) bool {
 		for y := range 2 {
 			l := lnz >> (4 + c + y) & 1
 			for x := range 2 {
-				nz := v.coeffs(r, 2, l+(unz>>(4+c+x)&1), q[2], 0, t.coeff[off:off+16])
+				end := v.coeffs(r, 2, l+(unz>>(4+c+x)&1), q[2], 0, t.coeff[off:off+16])
+				nz := uint8(bit01(end > 0))
 				unz = unz&^(1<<(4+c+x)) | nz<<(4+c+x)
 				l = nz
 				bit := uint32(16 + 2*c + 2*y + x)
-				nzAC |= uint32(nz) << bit
+				nzAC |= uint32(bit01(end > 1)) << bit
 				if t.coeff[off] != 0 {
 					nzDC |= 1 << bit
 				}
