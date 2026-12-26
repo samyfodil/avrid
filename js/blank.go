@@ -11,8 +11,9 @@ import (
 	wjs "github.com/samyfodil/warp/js"
 )
 
-// An iframe that shows about:blank, as one with no src does, has a window
-// of the page's origin, which the page's scripts reach directly: a realm
+// An iframe that shows about:blank, as one with no src does and one whose
+// first document is on its way does until it comes, has a window of the
+// page's origin, which the page's scripts reach directly: a realm
 // of the page's VM, with the prelude and web.js run in it over the tables
 // the page's realm shares, and a document of the page's arena that the
 // page treats as connected. Its window is made when a script first reaches
@@ -28,6 +29,10 @@ type blankWin struct {
 	el, doc, target page.Node
 	win, parent     int
 	g               wjs.Value
+	// frame is the frame whose first document is on its way, which shows
+	// this, its initial about:blank document, until the document comes,
+	// in a window of the frame's id; nil for an iframe with no URL.
+	frame *frameDoc
 	// host is the host object of its prelude; setCurrent, setReady,
 	// bindInline, reportErr, automate, edit, shot, wrap, linked, imaged
 	// and delayHook are its prelude's, relocate and renamed its web.js's.
@@ -82,9 +87,31 @@ func sameOrigin(el page.Node) bool {
 	return false
 }
 
-// blankFor is the window of iframe el if it shows about:blank, made if
-// make is set and it has none, else nil. It closes the window of an
-// iframe that left its document.
+// firstLoading is the frame of iframe el, of the page's origin, whose first
+// document is on its way, nil for none: until it comes the frame shows
+// the initial about:blank document, as the HTML Standard's creating a
+// child navigable gives it.
+func (r *Runtime) firstLoading(el page.Node) *frameDoc {
+	if fd := r.frameOf(el); fd != nil && fd.rt == nil && el.IsConnected() && sameOrigin(el) {
+		return fd
+	}
+	return nil
+}
+
+// initialOf is the initial about:blank window of frame fd, nil for none.
+func (r *Runtime) initialOf(fd *frameDoc) *blankWin {
+	for _, b := range r.blanks {
+		if b.frame == fd {
+			return b
+		}
+	}
+	return nil
+}
+
+// blankFor is the window of iframe el if it shows about:blank, as one
+// with no URL does and one whose first document is on its way does
+// until it comes, made if make is set and it has none, else nil. It
+// closes the window of an iframe that left its document.
 func (r *Runtime) blankFor(el page.Node, make bool) *blankWin {
 	var b *blankWin
 	for _, w := range r.blanks {
@@ -97,10 +124,14 @@ func (r *Runtime) blankFor(el page.Node, make bool) *blankWin {
 		r.closeBlank(b)
 		b = nil
 	}
-	if b != nil || !make || !r.showsBlank(el) {
+	if b != nil || !make {
 		return b
 	}
-	b, err := r.openBlank(el)
+	fd := r.firstLoading(el)
+	if fd == nil && !r.showsBlank(el) {
+		return nil
+	}
+	b, err := r.openBlank(el, fd)
 	if err != nil {
 		r.report(fmt.Errorf("js: about:blank frame: %w", err))
 		return nil
@@ -167,9 +198,12 @@ func (r *Runtime) viewOf(n page.Node) page.Node {
 }
 
 // openBlank makes the window of iframe el, which shows about:blank.
-func (r *Runtime) openBlank(el page.Node) (_ *blankWin, err error) {
+func (r *Runtime) openBlank(el page.Node, fd *frameDoc) (_ *blankWin, err error) {
 	doc, target := r.page.NewFrameDocument(el)
-	b := &blankWin{el: el, doc: doc, target: target, win: r.grp.id(), parent: r.windowIn(el), quirks: true}
+	b := &blankWin{el: el, doc: doc, target: target, win: r.grp.id(), parent: r.windowIn(el), quirks: true, frame: fd}
+	if fd != nil {
+		b.win = fd.win
+	}
 	r.blanks = append(r.blanks, b)
 	r.grp.blanks[b.win] = b
 	r.grp.parents[b.win] = b.parent
@@ -279,7 +313,9 @@ func (r *Runtime) closeBlank(b *blankWin) {
 		}
 	}
 	delete(r.grp.blanks, b.win)
-	delete(r.grp.parents, b.win)
+	if b.frame == nil {
+		delete(r.grp.parents, b.win)
+	}
 	r.grp.mu.Lock()
 	delete(r.grp.origins, b.win)
 	r.grp.mu.Unlock()
@@ -406,16 +442,18 @@ func (r *Runtime) framesOf(id int) []page.Node {
 // frameWindowOf is the id of the window of iframe el, 0 if it has none
 // to give: its document's, loaded, or its about:blank one.
 func (r *Runtime) frameWindowOf(el page.Node) int {
-	if fd := r.frameOf(el); fd != nil {
+	fd := r.frameOf(el)
+	// A frame's window is there once its element is in the document, as
+	// in Chrome, before layout would start loading its document.
+	if u := r.frameURL(el); fd == nil && u != "" && r.opt.Fetch != nil && el.IsConnected() {
+		fd = r.openFrame(el, u)
+	}
+	if fd != nil {
+		r.blankFor(el, true)
 		return fd.win
 	}
 	if b := r.blankFor(el, true); b != nil {
 		return b.win
-	}
-	// A frame's window is there once its element is in the document, as
-	// in Chrome, before layout would start loading its document.
-	if u := r.frameURL(el); u != "" && r.opt.Fetch != nil && el.IsConnected() {
-		return r.openFrame(el, u).win
 	}
 	return 0
 }
@@ -678,6 +716,8 @@ func (r *Runtime) blankWebHost(b *blankWin) wjs.Value {
 		return r.val(fmt.Sprint(w, "x", ht)), nil
 	})
 	set("window", func(wjs.FunctionCall) (wjs.Value, error) { return r.val(b.win), nil })
+	set("adopting", none)
+	set("initialWindow", func(wjs.FunctionCall) (wjs.Value, error) { return r.val(b.frame != nil), nil })
 	set("frameName", func(wjs.FunctionCall) (wjs.Value, error) {
 		name, _ := b.el.Attr("name")
 		return r.val(name), nil
