@@ -701,9 +701,121 @@ cm_loop:
 cm_done:
 	RET
 
+// ADDHN Vd.8B, Vn.8H, Vm.8H: the high bytes of the sums.
+#define ADDHN(n, m, d) WORD $(0x0E204000 | (m)<<16 | (n)<<5 | (d))
+
+// BLIT0 is blitAntiH over eight pixels, by channel planes: d in V0-V3,
+// coverage m in V16, into V4-V7. With s = m+1 and q = ca*s>>8, its
+// p*s>>8 + d*(256-q)>>8 is (p*m+p)>>8 + d - (d*q+255)>>8, all products
+// of bytes, and for alpha, whose p is ca, q + d - (d*q+255)>>8.
+#define BLIT0 \
+	VUMULL V16.B8, V23.B8, V18.H8; \
+	ADDHN(18, 27, 19); \
+	VUMULL V16.B8, V20.B8, V8.H8; \
+	ADDHN(8, 24, 8); \
+	VUMULL V0.B8, V19.B8, V9.H8; \
+	ADDHN(9, 30, 9); \
+	VSUB V9.B8, V0.B8, V4.B8; \
+	VADD V8.B8, V4.B8, V4.B8; \
+	VUMULL V16.B8, V21.B8, V10.H8; \
+	ADDHN(10, 25, 10); \
+	VUMULL V1.B8, V19.B8, V11.H8; \
+	ADDHN(11, 30, 11); \
+	VSUB V11.B8, V1.B8, V5.B8; \
+	VADD V10.B8, V5.B8, V5.B8; \
+	VUMULL V16.B8, V22.B8, V12.H8; \
+	ADDHN(12, 26, 12); \
+	VUMULL V2.B8, V19.B8, V13.H8; \
+	ADDHN(13, 30, 13); \
+	VSUB V13.B8, V2.B8, V6.B8; \
+	VADD V12.B8, V6.B8, V6.B8; \
+	VUMULL V3.B8, V19.B8, V15.H8; \
+	ADDHN(15, 30, 15); \
+	VSUB V15.B8, V3.B8, V7.B8; \
+	VADD V19.B8, V7.B8, V7.B8
+
+// BLIT1 is blitAntiH2's opaque blend into V8, V10, V12, V14: with s =
+// m+m>>7, p*s + d*(256-s) is p*m + d*(255-m) + (m < 128 ? d : p).
+#define BLIT1 \
+	VNOT V16.B16, V28.B16; \
+	VSSHR $7, V16.B8, V29.B8; \
+	VUMULL V16.B8, V20.B8, V8.H8; \
+	VUMLAL V28.B8, V0.B8, V8.H8; \
+	VORR V0.B16, V0.B16, V9.B16; \
+	VBIT V29.B8, V20.B8, V9.B8; \
+	VUADDW V9.B8, V8.H8, V8.H8; \
+	VSHRN $8, V8.H8, V8.B8; \
+	VUMULL V16.B8, V21.B8, V10.H8; \
+	VUMLAL V28.B8, V1.B8, V10.H8; \
+	VORR V1.B16, V1.B16, V11.B16; \
+	VBIT V29.B8, V21.B8, V11.B8; \
+	VUADDW V11.B8, V10.H8, V10.H8; \
+	VSHRN $8, V10.H8, V10.B8; \
+	VUMULL V16.B8, V22.B8, V12.H8; \
+	VUMLAL V28.B8, V2.B8, V12.H8; \
+	VORR V2.B16, V2.B16, V13.B16; \
+	VBIT V29.B8, V22.B8, V13.B8; \
+	VUADDW V13.B8, V12.H8, V12.H8; \
+	VSHRN $8, V12.H8, V12.B8; \
+	VUMULL V16.B8, V23.B8, V14.H8; \
+	VUMLAL V28.B8, V3.B8, V14.H8; \
+	VORR V3.B16, V3.B16, V15.B16; \
+	VBIT V29.B8, V23.B8, V15.B8; \
+	VUADDW V15.B8, V14.H8, V14.H8; \
+	VSHRN $8, V14.H8, V14.B8
+
+// BLIT2 is its translucent one: with ds its scale of d, 2..256, and e =
+// 256-ds, p*s + d*ds is p + 256*d + p*m - d*e.
+#define BLIT2 \
+	VADD V27.H8, V18.H8, V10.H8; \
+	VNOT V10.B16, V10.B16; \
+	VUSHR $8, V10.H8, V11.H8; \
+	VAND V30.B16, V10.B16, V10.B16; \
+	VADD V11.H8, V10.H8, V10.H8; \
+	VUSHR $8, V10.H8, V10.H8; \
+	VADD V11.H8, V10.H8, V10.H8; \
+	VXTN V10.H8, V28.B8; \
+	VNEG V28.B8, V28.B8; \
+	VZIP1 V0.B16, V20.B16, V8.B16; \
+	VUMLAL V16.B8, V20.B8, V8.H8; \
+	VUMLSL V28.B8, V0.B8, V8.H8; \
+	VSHRN $8, V8.H8, V8.B8; \
+	VZIP1 V1.B16, V21.B16, V10.B16; \
+	VUMLAL V16.B8, V21.B8, V10.H8; \
+	VUMLSL V28.B8, V1.B8, V10.H8; \
+	VSHRN $8, V10.H8, V10.B8; \
+	VZIP1 V2.B16, V22.B16, V12.B16; \
+	VUMLAL V16.B8, V22.B8, V12.H8; \
+	VUMLSL V28.B8, V2.B8, V12.H8; \
+	VSHRN $8, V12.H8, V12.B8; \
+	VZIP1 V3.B16, V23.B16, V14.B16; \
+	VUMLAL V16.B8, V23.B8, V14.H8; \
+	VUMLSL V28.B8, V3.B8, V14.H8; \
+	VSHRN $8, V14.H8, V14.B8
+
+// PICK takes the second blend where two, V17, marks a pixel.
+#define PICK \
+	VCMTST V17.B8, V17.B8, V17.B8; \
+	VBIT V17.B8, V8.B8, V4.B8; \
+	VBIT V17.B8, V10.B8, V5.B8; \
+	VBIT V17.B8, V12.B8, V6.B8; \
+	VBIT V17.B8, V14.B8, V7.B8
+
+// BLITMARKED blends the pixels that two, in R6 and V17, marks with mode
+// R5, or skips to done if it marks none.
+#define BLITMARKED(two, pick, done) \
+	CBZ  R6, done; \
+	CMPW $1, R5; \
+	BNE  two; \
+	BLIT1; \
+	B    pick; \
+two: \
+	BLIT2; \
+pick: \
+	PICK
+
 // func blit4(dst, mask, two *byte, n int, pm, mode uint32)
-// As on amd64: each pixel's channels as halfwords, the blitAntiH blend,
-// and where two marks a pixel, the blitAntiH2 blend of mode 1 or 2.
+// Eight pixels at a time, and the last four, as channel planes.
 TEXT ·blit4(SB), NOSPLIT, $0-40
 	MOVD  dst+0(FP), R0
 	MOVD  mask+8(FP), R1
@@ -711,108 +823,57 @@ TEXT ·blit4(SB), NOSPLIT, $0-40
 	MOVD  n+24(FP), R3
 	MOVWU pm+32(FP), R4
 	MOVWU mode+36(FP), R5
-	VDUP  R4, V31.S4
-	VUXTL V31.B8, V31.H8         // pm as halfwords, two pixels
-	LSRW  $24, R4, R6
-	VDUP  R6, V30.H8             // ca
-	MOVW  $1, R6
-	VDUP  R6, V29.H8             // 1
-	MOVW  $256, R6
-	VDUP  R6, V28.H8             // 256
-	MOVW  $255, R6
-	VDUP  R6, V27.H8             // 255
+	VMOV  R4, V19.S[0]
+	VDUP  V19.B[0], V20.B16
+	VUXTL V20.B8, V24.H8
+	VDUP  V19.B[1], V21.B16
+	VUXTL V21.B8, V25.H8
+	VDUP  V19.B[2], V22.B16
+	VUXTL V22.B8, V26.H8
+	VDUP  V19.B[3], V23.B16
+	VUXTL V23.B8, V27.H8
+	VMOVI $255, V30.B16
+	VUXTL V30.B8, V30.H8
 
 blit_loop:
-	CBZ   R3, blit_done
-	MOVWU.P 4(R1), R6
-	VMOV  R6, V0.S[0]
-	VZIP1 V0.B16, V0.B16, V0.B16
-	VZIP1 V0.H8, V0.H8, V0.H8    // each mask byte four times
-	VUXTL2 V0.B16, V1.H8         // m, pixels 2-3
-	VUXTL V0.B8, V0.H8           // m, pixels 0-1
-	VLD1  (R0), [V2.B16]
-	VUXTL2 V2.B16, V3.H8         // d, pixels 2-3
-	VUXTL V2.B8, V2.H8           // d, pixels 0-1
-	VADD  V29.H8, V0.H8, V4.H8   // s
-	VADD  V29.H8, V1.H8, V5.H8
-	VMUL  V30.H8, V4.H8, V6.H8   // ca*s
-	VMUL  V30.H8, V5.H8, V7.H8
-	VUSHR $8, V6.H8, V8.H8
-	VSUB  V8.H8, V28.H8, V9.H8   // 256 - ca*s>>8
-	VMUL  V2.H8, V9.H8, V9.H8
-	VUSHR $8, V9.H8, V9.H8
-	VUSHR $8, V7.H8, V8.H8
-	VSUB  V8.H8, V28.H8, V10.H8
-	VMUL  V3.H8, V10.H8, V10.H8
-	VUSHR $8, V10.H8, V10.H8
-	VMUL  V31.H8, V4.H8, V8.H8
-	VUSHR $8, V8.H8, V8.H8
-	VADD  V8.H8, V9.H8, V9.H8    // blitAntiH, pixels 0-1
-	VMUL  V31.H8, V5.H8, V8.H8
-	VUSHR $8, V8.H8, V8.H8
-	VADD  V8.H8, V10.H8, V10.H8  // pixels 2-3
+	CMP   $8, R3
+	BLT   blit_tail
+	VLD4  (R0), [V0.B8, V1.B8, V2.B8, V3.B8]
+	MOVD.P 8(R1), R7
+	VMOV  R7, V16.D[0]
+	BLIT0
 	CBZW  R5, blit_store
-	CMPW  $1, R5
-	BNE   blit_two
-	// mode 1: s2 = m + m>>7.
-	VUSHR $7, V0.H8, V4.H8
-	VADD  V0.H8, V4.H8, V4.H8
-	VUSHR $7, V1.H8, V5.H8
-	VADD  V1.H8, V5.H8, V5.H8
-	VSUB  V4.H8, V28.H8, V6.H8
-	VMUL  V2.H8, V6.H8, V6.H8
-	VMUL  V31.H8, V4.H8, V4.H8
-	VADD  V6.H8, V4.H8, V4.H8
-	VUSHR $8, V4.H8, V4.H8
-	VSUB  V5.H8, V28.H8, V7.H8
-	VMUL  V3.H8, V7.H8, V7.H8
-	VMUL  V31.H8, V5.H8, V5.H8
-	VADD  V7.H8, V5.H8, V5.H8
-	VUSHR $8, V5.H8, V5.H8
-	B     blit_pick
-
-blit_two:
-	// mode 2: p = ^(ca*s), ds = p>>8 + ((p&255) + p>>8)>>8.
-	VNOT  V6.B16, V6.B16
-	VNOT  V7.B16, V7.B16
-	VUSHR $8, V6.H8, V0.H8
-	VAND  V27.B16, V6.B16, V6.B16
-	VADD  V0.H8, V6.H8, V6.H8
-	VUSHR $8, V6.H8, V6.H8
-	VADD  V0.H8, V6.H8, V6.H8    // ds, pixels 0-1
-	VUSHR $8, V7.H8, V1.H8
-	VAND  V27.B16, V7.B16, V7.B16
-	VADD  V1.H8, V7.H8, V7.H8
-	VUSHR $8, V7.H8, V7.H8
-	VADD  V1.H8, V7.H8, V7.H8
-	VMUL  V2.H8, V6.H8, V6.H8
-	VMUL  V31.H8, V4.H8, V4.H8
-	VADD  V6.H8, V4.H8, V4.H8
-	VUSHR $8, V4.H8, V4.H8
-	VMUL  V3.H8, V7.H8, V7.H8
-	VMUL  V31.H8, V5.H8, V5.H8
-	VADD  V7.H8, V5.H8, V5.H8
-	VUSHR $8, V5.H8, V5.H8
-
-blit_pick:
-	// The marked pixels take the second blend.
-	MOVWU.P 4(R2), R6
-	VMOV  R6, V0.S[0]
-	VZIP1 V0.B16, V0.B16, V0.B16
-	VZIP1 V0.H8, V0.H8, V0.H8
-	VUXTL2 V0.B16, V1.H8
-	VUXTL V0.B8, V0.H8
-	VCMTST V0.H8, V0.H8, V0.H8   // marked
-	VCMTST V1.H8, V1.H8, V1.H8
-	VBIT  V0.B16, V4.B16, V9.B16
-	VBIT  V1.B16, V5.B16, V10.B16
+	MOVD.P 8(R2), R6
+	VMOV  R6, V17.D[0]
+	BLITMARKED(blit_two, blit_pick, blit_store)
 
 blit_store:
-	VXTN  V9.H8, V9.B8
-	VXTN2 V10.H8, V9.B16
-	VST1.P [V9.B16], 16(R0)
-	SUB   $4, R3
+	VST4.P [V4.B8, V5.B8, V6.B8, V7.B8], 32(R0)
+	SUB   $8, R3
 	B     blit_loop
+
+blit_tail:
+	CBZ   R3, blit_done
+	VLD1  (R0), [V9.B16]
+	VUZP1 V9.B16, V9.B16, V10.B16
+	VUZP2 V9.B16, V9.B16, V11.B16
+	VUZP1 V10.B16, V10.B16, V0.B16
+	VUZP2 V10.B16, V10.B16, V2.B16
+	VUZP1 V11.B16, V11.B16, V1.B16
+	VUZP2 V11.B16, V11.B16, V3.B16
+	MOVWU (R1), R7
+	VMOV  R7, V16.S[0]
+	BLIT0
+	CBZW  R5, blit_tailstore
+	MOVWU (R2), R6
+	VMOV  R6, V17.S[0]
+	BLITMARKED(blit_tailtwo, blit_tailpick, blit_tailstore)
+
+blit_tailstore:
+	VZIP1 V6.B16, V4.B16, V9.B16
+	VZIP1 V7.B16, V5.B16, V10.B16
+	VZIP1 V10.B16, V9.B16, V11.B16
+	VST1  [V11.B16], (R0)
 
 blit_done:
 	RET
