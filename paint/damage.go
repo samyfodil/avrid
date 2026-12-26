@@ -439,6 +439,10 @@ func Widen(l *layout.List, mem *pagemem.Memory, set []uint64, w, h int) {
 
 // it.
 func (p *painter) widen(set []uint64, w, h int) {
+	if p.l.Backdrops == 0 && p.l.Frames.Len() == 0 {
+		// Then each band is painted from its own commands alone.
+		return
+	}
 	cmds := p.l.Cmds.Slice()
 	for changed := true; changed; {
 		changed = false

@@ -311,13 +311,24 @@ func (p *painter) queue(runs []layout.Run, fb []byte, w, h int, bg uint32, keep 
 	cmds := p.l.Cmds.Slice()
 	startV := pagemem.MakeVec[uint32](p.scratch, nb+1)
 	start := startV.Slice()
+	// With bands left out, the commands in those painted are noted on the
+	// way, for the second pass to go through them alone.
+	var hits pagemem.Vec[uint32]
+	if set != nil {
+		hits = pagemem.NewVec[uint32](p.scratch, 64)
+	}
 	for _, r := range runs {
 		for i := r.Lo; i < r.Hi; i++ {
 			if b0, b1, ok := bandSpan(&cmds[i], w, h); ok {
+				in := false
 				for b := max(b0, lo); b <= min(b1, hi-1); b++ {
 					if has(set, b) {
 						start[b+1]++
+						in = true
 					}
+				}
+				if in && set != nil {
+					hits.Push(i)
 				}
 			}
 		}
@@ -330,14 +341,24 @@ func (p *painter) queue(runs []layout.Run, fb []byte, w, h int, bg uint32, keep 
 	fillV := pagemem.MakeVec[uint32](p.scratch, nb)
 	fill := fillV.Slice()
 	copy(fill, start[:nb])
-	for _, r := range runs {
-		for i := r.Lo; i < r.Hi; i++ {
-			if b0, b1, ok := bandSpan(&cmds[i], w, h); ok {
-				for b := max(b0, lo); b <= min(b1, hi-1); b++ {
-					if has(set, b) {
-						order[fill[b]] = i
-						fill[b]++
-					}
+	put := func(i uint32, b0, b1 int) {
+		for b := max(b0, lo); b <= min(b1, hi-1); b++ {
+			if has(set, b) {
+				order[fill[b]] = i
+				fill[b]++
+			}
+		}
+	}
+	if set != nil {
+		for _, i := range hits.Slice() {
+			b0, b1, _ := bandSpan(&cmds[i], w, h)
+			put(i, b0, b1)
+		}
+	} else {
+		for _, r := range runs {
+			for i := r.Lo; i < r.Hi; i++ {
+				if b0, b1, ok := bandSpan(&cmds[i], w, h); ok {
+					put(i, b0, b1)
 				}
 			}
 		}
