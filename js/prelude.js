@@ -108,9 +108,22 @@ const state = S.state ??= new WeakMap();  // event → its state
 const nodeDocs = S.nodeDocs ??= new WeakMap();
 const contentsDocs = S.contentsDocs ??= new WeakMap();
 const templateDocs = S.templateDocs ??= new WeakSet();
+// closedDocs are the documents of frames' windows that closed, outDocs
+// those nodeDocs has had, and S.closedOut is set once a document is in
+// both: only then, or in a closed document's realm, can a node's node
+// document be a closed one.
+const closedDocs = S.closedDocs ??= new WeakSet();
+const outDocs = S.outDocs ??= new WeakSet();
+function setNodeDoc(n, d) {
+	nodeDocs.set(n, d);
+	if (!outDocs.has(d)) {
+		outDocs.add(d);
+		if (closedDocs.has(d)) S.closedOut = true;
+	}
+}
 // owned is node n, made by document d.
 const owned = (d, n) => {
-	if (d !== document) nodeDocs.set(n, d);
+	if (d !== document) setNodeDoc(n, d);
 	return n;
 };
 
@@ -252,7 +265,7 @@ function contentsDoc(d) {
 function left(c, top) {
 	const d = top === h.document ? document : docOfRoot(wrap(top));
 	if (d === document) nodeDocs.delete(c);
-	else nodeDocs.set(c, d);
+	else setNodeDoc(c, d);
 }
 // isNode reports whether o is a Node, of any realm in the VM.
 function isNode(o) { return refs.has(o) || o instanceof Node; }
@@ -1643,20 +1656,19 @@ class EventTarget {
 	}
 }
 
-// dispatchJS dispatches ev at an event target that is not a node, and the
-// targets jsParents gives above it: capturing down to it, at it, its
-// capturing listeners first, and bubbling up if ev bubbles.
-// closedDocs are the documents of frames' windows that closed; ofClosed
-// reports whether t is a node out of every document's tree whose node
-// document is one, whose listeners Chrome runs no event to, as it runs
-// none of such a document's own tree, which the page leaves out.
-const closedDocs = S.closedDocs ??= new WeakSet();
+// ofClosed reports whether t is a node out of every document's tree whose
+// node document is one of closedDocs, whose listeners Chrome runs no event
+// to, as it runs none of such a document's own tree, which the page leaves
+// out.
 function ofClosed(t) {
-	if (!S.closedCount || !refs.has(t)) return false;
+	if (!S.closedCount || !S.closedOut && !closedDocs.has(document) || !refs.has(t)) return false;
 	const root = wrap(h.treeRoot(ref(t)));
 	return root.nodeType !== 9 && closedDocs.has(docOfRoot(root));
 }
 
+// dispatchJS dispatches ev at an event target that is not a node, and the
+// targets jsParents gives above it: capturing down to it, at it, its
+// capturing listeners first, and bubbling up if ev bubbles.
 function dispatchJS(t, ev, s) {
 	s.target = t;
 	s.canceled = false;
@@ -12161,6 +12173,7 @@ return {
 		if (d) {
 			closedDocs.add(d);
 			S.closedCount = (S.closedCount ?? 0) + 1;
+			if (outDocs.has(d)) S.closedOut = true;
 		}
 		const w = winOf.get(target);
 		for (const e of S.windows ?? []) if (e.g === w) S.windows.delete(e);

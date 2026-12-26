@@ -91,25 +91,36 @@ func (l *formList) owner() *blankWin {
 	return nil
 }
 
+// listObject is the object of list l, of prototype proto, with its items
+// as its indexed properties and, if named, its named ones.
+func (r *Runtime) listObject(l *formList, named bool, proto wjs.Value) (wjs.Value, error) {
+	b := l.owner()
+	var ns wjs.Interceptor
+	if named {
+		ns = r.hold(b, formNamed{l})
+	}
+	return r.vm.NewInterceptedObject(ns, r.hold(b, formIndexed{l}), proto)
+}
+
 // formObject is h.formObject(form, proto, resolve): the object of form
 // element form, of prototype proto.
 func (r *Runtime) formObject(form page.Node, proto, resolve wjs.Value) (wjs.Value, error) {
 	l := &formList{r: r, form: form, kind: formElement, iface: "HTMLFormElement", resolve: resolve.Keep()}
-	return r.vm.NewInterceptedObject(r.hold(l.owner(), formNamed{l}), r.hold(l.owner(), formIndexed{l}), proto)
+	return r.listObject(l, true, proto)
 }
 
 // formControls is h.formControls(form, proto, resolve): the elements
 // collection of form, of prototype proto.
 func (r *Runtime) formControls(form page.Node, proto, resolve wjs.Value) (wjs.Value, error) {
 	l := &formList{r: r, form: form, kind: formControls, iface: "HTMLFormControlsCollection", resolve: resolve.Keep()}
-	return r.vm.NewInterceptedObject(r.hold(l.owner(), formNamed{l}), r.hold(l.owner(), formIndexed{l}), proto)
+	return r.listObject(l, true, proto)
 }
 
 // radioNodes is h.radioNodes(form, name, proto): the RadioNodeList of the
 // elements form names name, of prototype proto.
 func (r *Runtime) radioNodes(form page.Node, name string, proto wjs.Value) (wjs.Value, error) {
 	l := &formList{r: r, form: form, kind: radioNodes, name: name, iface: "RadioNodeList"}
-	return r.vm.NewInterceptedObject(r.hold(l.owner(), formNamed{l}), r.hold(l.owner(), formIndexed{l}), proto)
+	return r.listObject(l, true, proto)
 }
 
 // collectionObject is the HTMLCollection, or NodeList, of c, of prototype
@@ -119,28 +130,28 @@ func (r *Runtime) collectionObject(c *page.Collection, nodes bool, proto, wrap w
 	if nodes {
 		l.kind, l.iface = nodeList, "NodeList"
 	}
-	return r.vm.NewInterceptedObject(r.hold(l.owner(), formNamed{l}), r.hold(l.owner(), formIndexed{l}), proto)
+	return r.listObject(l, true, proto)
 }
 
 // selectObject is h.selectObject(select, proto, setIndex): the object of
 // select element select, of prototype proto.
 func (r *Runtime) selectObject(sel page.Node, proto, setIndex wjs.Value) (wjs.Value, error) {
 	l := &formList{r: r, form: sel, kind: selectElement, iface: "HTMLSelectElement", setIndex: setIndex.Keep()}
-	return r.vm.NewInterceptedObject(nil, r.hold(l.owner(), formIndexed{l}), proto)
+	return r.listObject(l, false, proto)
 }
 
 // selectOptions is h.selectOptions(select, proto, setIndex): the options
 // collection of select, of prototype proto.
 func (r *Runtime) selectOptions(sel page.Node, proto, setIndex wjs.Value) (wjs.Value, error) {
 	l := &formList{r: r, form: sel, kind: selectOptions, iface: "HTMLOptionsCollection", setIndex: setIndex.Keep()}
-	return r.vm.NewInterceptedObject(r.hold(l.owner(), formNamed{l}), r.hold(l.owner(), formIndexed{l}), proto)
+	return r.listObject(l, true, proto)
 }
 
 // selectedOptions is h.selectedOptions(select, proto): the collection of
 // the options of select selected, of prototype proto.
 func (r *Runtime) selectedOptions(sel page.Node, proto wjs.Value) (wjs.Value, error) {
 	l := &formList{r: r, form: sel, kind: selectedOptions, iface: "HTMLCollection"}
-	return r.vm.NewInterceptedObject(r.hold(l.owner(), formNamed{l}), r.hold(l.owner(), formIndexed{l}), proto)
+	return r.listObject(l, true, proto)
 }
 
 func (l *formList) item(i int) (page.Node, bool) {

@@ -34,3 +34,36 @@ for (let e = document.body.firstElementChild; e; e = e.nextElementSibling) {
 		}
 	}
 }
+
+// BenchmarkDispatchClosedFrame dispatches events at the page's nodes after
+// an about:blank frame a script reached left the document, which closed its
+// window.
+func BenchmarkDispatchClosedFrame(b *testing.B) {
+	asShipped(b)
+	r, err := Open([]byte(`<!doctype html><body><div id=t><span></span></div><script>
+const f = document.createElement('iframe');
+document.body.appendChild(f);
+const w = f.contentWindow;
+f.contentDocument.body.textContent = 'x';
+f.remove();
+window.t = document.getElementById('t').firstChild;
+window.ev = new Event('x', { bubbles: true });
+t.addEventListener('x', () => {});
+t.parentNode.addEventListener('x', () => {});
+</script>`), page.Options{Width: 320, Height: 200}, Options{})
+	if err != nil {
+		b.Fatal(err)
+	}
+	defer r.Close()
+	if err := r.Load(); err != nil {
+		b.Fatal(err)
+	}
+	if v, err := r.Run("", "w.closed"); err != nil || !v.ToBoolean() {
+		b.Fatal("the frame's window did not close", err)
+	}
+	for b.Loop() {
+		if _, err := r.Run("bench", `for (let i = 0; i < 100; i++) if (!t.dispatchEvent(ev)) throw 1;`); err != nil {
+			b.Fatal(err)
+		}
+	}
+}

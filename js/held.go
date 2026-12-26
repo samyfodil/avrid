@@ -56,7 +56,7 @@ func (r *Runtime) held(b *blankWin, fn func(wjs.FunctionCall) (wjs.Value, error)
 	l := &lent{r: r, fn: fn, ic: ic}
 	if b != nil {
 		b.held.add(l)
-	} else {
+	} else if r.vmOutlives() {
 		r.lents.add(l)
 	}
 	return l
@@ -64,8 +64,17 @@ func (r *Runtime) held(b *blankWin, fn func(wjs.FunctionCall) (wjs.Value, error)
 
 // hold is ic, held for window b as held has it.
 func (r *Runtime) hold(b *blankWin, ic wjs.Interceptor) wjs.Interceptor {
+	if b == nil && !r.vmOutlives() {
+		return ic
+	}
 	return heldInterceptor{r.held(b, nil, ic)}
 }
+
+// vmOutlives reports whether r's VM can outlive r's window: it can if the
+// window is a guest in another's VM. A window whose VM is its own closes
+// the VM as it closes, which lets go of all the engine was given, so
+// nothing of it need be held.
+func (r *Runtime) vmOutlives() bool { return r.guestOf != nil }
 
 // heldInterceptor is an interceptor that intercepts nothing once its
 // window closed.

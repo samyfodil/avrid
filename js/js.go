@@ -1132,7 +1132,9 @@ func recovered(p any) error {
 // rather than an exception thrown through it.
 func (r *Runtime) lend(name string, fn func(wjs.FunctionCall) (wjs.Value, error)) func(wjs.FunctionCall) (wjs.Value, error) {
 	l := &lent{r: r, fn: fn}
-	r.lents.add(l)
+	if r.vmOutlives() {
+		r.lents.add(l)
+	}
 	return l.body(name)
 }
 
