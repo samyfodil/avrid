@@ -1518,6 +1518,9 @@ func (l *liner) endFirstLine() {
 // value differs from the container's set its own and keeps it.
 func (l *liner) firstLine(ref pagemem.Ref) pagemem.Ref {
 	e := l.e
+	// The first line's color is the box's or its own as the two compare.
+	e.inkOther(e.style(ref))
+	e.inkOther(e.style(l.flOwner))
 	for _, p := range e.flMap.Slice()[l.flBase:] {
 		if p[0] == ref {
 			return p[1]
@@ -2841,12 +2844,16 @@ func (e *engine) placeLineAt(l *liner, from, to int, empty pagemem.Ref) float32 
 				} else if ok {
 					end = e.selGlyphs(t, s, fx, exact+shift(f.style, s), f.level&1 != 0, f.ctx, a, b, clip)
 				} else {
+					if e.hits {
+						e.inkNode = *e.textOf.At(int(f.src))
+					}
 					end = e.textDir(t, s, fx, exact+shift(f.style, s), f.level&1 != 0, f.ctx)
 				}
 				e.noShadow = false
 				if i == hy {
 					e.text(hyphenText(e.fc.Face(e.face(s))), s, end, exact+shift(f.style, s))
 				}
+				e.inkNode = 0
 			}
 		}
 		if f.kind == itemWord {
@@ -3295,6 +3302,10 @@ func (e *engine) decorateFrag(frags []frag, links []fragLink, i int, lines uint8
 	if s.Decos == 0 || s.Flags&style.Hidden != 0 {
 		return
 	}
+	if e.hits && (f.kind == itemWord || f.kind == itemSpace) {
+		e.inkNode = *e.textOf.At(int(f.src))
+		defer func() { e.inkNode = 0 }()
+	}
 	sh := float32(math.Round(float64(shift(f.style, s))))
 	l := &links[i]
 	// Ink is skipped over the whole fragment, so the glyphs of the words
@@ -3370,10 +3381,11 @@ func (e *engine) decoration(s *style.Style, lines uint8, x, w, baseline, exact f
 	// Blink's text painter rounds the text's top, from which it puts
 	// line-through and overline.
 	top := float32(math.Floor(float64(exact - asc + 0.5)))
-	for _, d := range style.Decorations(e.mem, s.Decos) {
+	for k, d := range style.Decorations(e.mem, s.Decos) {
 		if d.Lines&lines == 0 {
 			continue
 		}
+		c0 := e.list.Cmds.Len()
 		// The thickness and the underline come from the decorating box:
 		// its font and its baseline.
 		box := *s
@@ -3474,6 +3486,7 @@ func (e *engine) decoration(s *style.Style, lines uint8, x, w, baseline, exact f
 		if d.Lines&lines&style.DecoOverline != 0 {
 			line(top-float32(math.Floor(float64(t))), -(t + 1), -(t + 1), true)
 		}
+		e.decoInked(s, k, d.Color, c0)
 	}
 }
 
@@ -3839,7 +3852,9 @@ func (e *engine) textDir(text []byte, s *style.Style, x, baseline float32, rtl b
 		}
 	}
 	e.textKeys(s)
+	c0 := e.list.Cmds.Len()
 	end := e.glyphRun(text, s, x, baseline, s.Color, 0, rtl, ctx)
+	e.inked(s, c0)
 	e.fillKeys = [4]uintptr{}
 	return end
 }

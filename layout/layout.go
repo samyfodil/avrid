@@ -100,6 +100,11 @@ type engine struct {
 	moves  pagemem.Vec[moved]
 	places pagemem.Vec[placed]
 	fades  pagemem.Vec[faded]
+	// inks are the glyphs drawn in their styles' colors, kept for
+	// Flow.Ink, and inkNode the text node whose glyphs are being drawn,
+	// if known.
+	inks    pagemem.Vec[ink]
+	inkNode dom.Ref
 	// corners are what boxes' radii and background colors drew, and
 	// decoN the box decorate draws for them, if not 0.
 	corners     pagemem.Vec[corner]
@@ -791,6 +796,7 @@ func layout(d *dom.Document, fc *font.Cache, frame, scratch *pagemem.Arena, widt
 	if f != nil {
 		e.moves, e.places = pagemem.NewVec[moved](frame, 0), pagemem.NewVec[placed](frame, 0)
 		e.fades = pagemem.NewVec[faded](frame, 0)
+		e.inks = pagemem.NewVec[ink](frame, 0)
 		e.corners, e.cornerWraps = pagemem.NewVec[corner](frame, 0), pagemem.NewVec[int32](frame, 0)
 		e.redecos = pagemem.NewVec[redeco](frame, 0)
 		e.shifts = pagemem.NewVec[shift](frame, 0)

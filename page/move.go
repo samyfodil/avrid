@@ -175,6 +175,7 @@ func (p *Page) mayMove() bool {
 
 // keepTree keeps the nodes and styles the last layout laid out.
 func (p *Page) keepTree() {
+	p.strays, p.strayed, p.inkless = p.strays[:0], false, false
 	p.treeArena.Reset()
 	p.tree = pagemem.NewVec[kept](&p.treeArena, p.doc.Nodes)
 	p.eachShown(func(n dom.Ref) bool {
@@ -203,6 +204,7 @@ func (p *Page) moveLayers(only bool) (ok, same bool) {
 	i, ok := 0, true
 	p.moves, p.fades, p.paints, p.resvgs = p.moves[:0], p.fades[:0], p.paints[:0], p.resvgs[:0]
 	clear(p.placed)
+	p.inked = p.inked[:0]
 	p.eachShown(func(n dom.Ref) bool {
 		if !ok {
 			return false
@@ -242,6 +244,16 @@ func (p *Page) moveLayers(only bool) (ok, same bool) {
 		if ch&(style.Rounded|style.Recolored) != 0 && doc.IsElement(n) {
 			p.paints = append(p.paints, repaint{n, ch, is})
 		}
+		if ch&style.Inked != 0 {
+			if doc.IsElement(n) {
+				if !p.inkOnly(n, is) {
+					ok = false
+					return false
+				}
+			} else {
+				p.inked = append(p.inked, inked{n, was, is})
+			}
+		}
 		if ch&style.Placed != 0 {
 			if p.placed == nil {
 				p.placed = map[pagemem.Ref]pagemem.Ref{}
@@ -272,7 +284,7 @@ func (p *Page) moveLayers(only bool) (ok, same bool) {
 	if !p.redrawKept(!only) {
 		return false, false
 	}
-	p.redraw = only && (len(p.fades) > 0 || len(p.paints) > 0 || len(p.placed) > 0 || len(p.resvgs) > 0)
+	p.redraw = only && (len(p.fades) > 0 || len(p.paints) > 0 || len(p.placed) > 0 || len(p.inked) > 0 || len(p.resvgs) > 0)
 	return true, false
 }
 
@@ -384,6 +396,9 @@ func (p *Page) redrawKept(all bool) bool {
 			if !p.flow.Redraw(n) {
 				return false
 			}
+		}
+		if len(p.inked) > 0 && !p.reink() {
+			return false
 		}
 	}
 	p.flow.Scroll(p.scrollX, p.scroll, p.scrolls)

@@ -538,6 +538,14 @@ type Page struct {
 	// placed maps the style records of the boxes whose background moved
 	// to those they have now.
 	placed map[pagemem.Ref]pagemem.Ref
+	// inked are the text nodes whose color alone changed; strays are the
+	// colors of the glyphs the layout kept drew in styles no node has,
+	// which strayed says were found, inkless that some of those drew
+	// more than glyphs.
+	inked            []inked
+	inkKeys          map[pagemem.Ref]bool
+	strays           []uint32
+	strayed, inkless bool
 	// scroll and scrollX are how far down and across the viewport is
 	// scrolled, scrolled whether it scrolled since Scrolled was called,
 	// and vbar its scroll bars, drawn in barArena. originX is where
@@ -994,6 +1002,7 @@ func (p *Page) layOut(sd *styled) error {
 		list = p.layout(env, faces, sel, sd.docSel, queries, kept)
 		p.moves, p.fades, p.paints, p.resvgs, p.drawn, p.redraw = p.moves[:0], p.fades[:0], p.paints[:0], p.resvgs[:0], p.drawn[:0], false
 		clear(p.placed)
+		p.inked = p.inked[:0]
 		if p.flow.Kept() {
 			p.keepTree()
 		}

@@ -21,6 +21,8 @@ const (
 	// Recolored styles differ in their background color, of the same
 	// alpha, not 0.
 	Recolored
+	// Inked styles differ in their color, of the same alpha, not 0.
+	Inked
 	// Other is any other difference.
 	Other
 )
@@ -42,6 +44,12 @@ func Changed(m *pagemem.Memory, a, b pagemem.Ref) Change {
 	}
 	if sa.Background != sb.Background && sa.Background>>24 == sb.Background>>24 && sa.Background>>24 != 0 {
 		ch, sa.Background = ch|Recolored, sb.Background
+	}
+	if sa.Color != sb.Color && sa.Color>>24 == sb.Color>>24 && sa.Color>>24 != 0 {
+		ch, sa.Color = ch|Inked, sb.Color
+	}
+	if sa.Decos != sb.Decos && recolored(m, sa.Decos, sb.Decos) {
+		ch, sa.Decos = ch|Inked, sb.Decos
 	}
 	if sa != sb {
 		return Other
@@ -76,6 +84,26 @@ func Changed(m *pagemem.Memory, a, b pagemem.Ref) Change {
 		return Other
 	}
 	return ch | Moved
+}
+
+// recolored reports whether decoration lists a and b differ only in their
+// colors, of the same alphas, not 0.
+func recolored(m *pagemem.Memory, a, b pagemem.Ref) bool {
+	da, db := Decorations(m, a), Decorations(m, b)
+	if a == 0 || b == 0 || len(da) != len(db) {
+		return false
+	}
+	for i := range da {
+		x, y := da[i], db[i]
+		if x.Color>>24 != y.Color>>24 || x.Color>>24 == 0 {
+			return false
+		}
+		x.Color = y.Color
+		if x != y {
+			return false
+		}
+	}
+	return true
 }
 
 // unmove clears the parameters of x's 2D transforms.

@@ -27,6 +27,9 @@ type Flow struct {
 	// moveAt, placeAt and fadeAt are the indices of the layout's moves,
 	// places and fades by node and by style record.
 	moveAt, placeAt, fadeAt []int32
+	// inkAt and inkNodeAt are the indices of its inks by style record
+	// and by text node.
+	inkAt, inkNodeAt []int32
 	// cornerAt and shiftAt are those of its corners and shifts by node,
 	// svgAt those of the inline SVGs it drew, by root, and useAt those of
 	// the elements it found by id, by element.
@@ -92,6 +95,9 @@ func (f *Flow) save(e *engine) {
 	f.moveAt = sortedBy(f.moveAt, len(ms), func(i int32) dom.Ref { return ms[i].n })
 	f.placeAt = sortedBy(f.placeAt, len(ps), func(i int32) uintptr { return ps[i].key })
 	f.fadeAt = sortedBy(f.fadeAt, len(fs), func(i int32) dom.Ref { return fs[i].n })
+	ks := e.inks.Slice()
+	f.inkAt = sortedBy(f.inkAt, len(ks), func(i int32) uintptr { return ks[i].key })
+	f.inkNodeAt = sortedBy(f.inkNodeAt, len(ks), func(i int32) dom.Ref { return ks[i].n })
 	cs := e.corners.Slice()
 	f.cornerAt = sortedBy(f.cornerAt, len(cs), func(i int32) dom.Ref { return cs[i].n })
 	ss := e.shifts.Slice()
