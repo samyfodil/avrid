@@ -29,7 +29,7 @@ func unfilterPaeth1(row, prev *byte, n, bpp int) {
 
 func premul8(px *byte, n int) { premulRef(unsafe.Slice(px, 4*n)) }
 
-func idct8(dst *byte, stride int, coef *int16, q *[64]uint16, n int, ws *[128]int16) {
+func idct8(dst *byte, stride int, coef *int16, q *[64]uint16, n int, ws *[256]int16) {
 	c := unsafe.Slice(coef, 64*n)
 	for i := range n {
 		idctRef(unsafe.Slice((*byte)(unsafe.Add(unsafe.Pointer(dst), 8*i)), 7*stride+8), stride, c[64*i:64*i+64], q)

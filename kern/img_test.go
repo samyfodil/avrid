@@ -3,6 +3,7 @@ package kern
 import (
 	"bytes"
 	"encoding/binary"
+	"math/rand/v2"
 	"testing"
 )
 
@@ -70,11 +71,68 @@ func blocks(data []byte, flags uint8) ([]int16, *[64]uint16) {
 		if flags&2 != 0 {
 			c[i] %= 64
 		}
-		if flags&1 != 0 && i/64%2 == 0 && i%64 != 0 {
+		if flags&1 != 0 && i/64%2 == 0 && i%64 != 0 || flags&4 != 0 && i/64%2 == 1 && i%64 != 0 {
 			c[i] = 0
 		}
 	}
 	return c, &q
+}
+
+// checkIDCT checks IDCT, with and without the wide kernels, against want,
+// over dst's samples got.
+func checkIDCT(t *testing.T, got, want []byte, stride int, coef []int16, q *[64]uint16) {
+	t.Helper()
+	for _, wide := range []bool{false, true} {
+		dst := bytes.Clone(got)
+		withAVX2(wide, func() { IDCT(dst, stride, coef, q) })
+		for i := range dst {
+			if dst[i] != want[i] {
+				t.Fatalf("wide vectors %v: block %d row %d col %d: got %d want %d", wide, i%stride/8, i/stride, i%8, dst[i], want[i])
+			}
+		}
+	}
+}
+
+// TestIDCTPaths runs rows of random blocks, some flat, of every count,
+// through both kernels.
+func TestIDCTPaths(t *testing.T) {
+	r := rand.New(rand.NewPCG(9, 10))
+	for k := range 3000 {
+		n := 1 + r.IntN(1+k%40)
+		var q [64]uint16
+		for i := range q {
+			switch k % 3 {
+			case 0:
+				q[i] = 1 + uint16(r.IntN(64))
+			case 1:
+				q[i] = uint16(r.Uint32())
+			default:
+				q[i] = 1 + uint16(r.IntN(8))
+			}
+		}
+		coef := make([]int16, 64*n)
+		for b := range n {
+			flat := r.IntN(3) == 0
+			for i := range 64 {
+				switch {
+				case flat && i > 0:
+				case k%5 == 0:
+					coef[64*b+i] = int16(r.Uint32())
+				case r.IntN(3) == 0:
+					coef[64*b+i] = int16(r.IntN(2048) - 1024)
+				}
+			}
+		}
+		stride := 8*n + r.IntN(9)
+		got, want := make([]byte, 8*stride), make([]byte, 8*stride)
+		for i := range got {
+			got[i], want[i] = byte(i), byte(i)
+		}
+		for b := range n {
+			idctRef(want[8*b:], stride, coef[64*b:64*b+64], &q)
+		}
+		checkIDCT(t, got, want, stride, coef, &q)
+	}
 }
 
 func FuzzIDCT(f *testing.F) {
@@ -89,17 +147,10 @@ func FuzzIDCT(f *testing.F) {
 		for i := range got {
 			got[i], want[i] = byte(i), byte(i)
 		}
-		IDCT(got, stride, coef, q)
 		for i := range n {
 			idctRef(want[8*i:], stride, coef[64*i:64*i+64], q)
 		}
-		if !bytes.Equal(got, want) {
-			for i := range got {
-				if got[i] != want[i] {
-					t.Fatalf("block %d row %d col %d: got %d want %d", i%stride/8, i/stride, i%8, got[i], want[i])
-				}
-			}
-		}
+		checkIDCT(t, got, want, stride, coef, q)
 	})
 }
 
@@ -134,10 +185,12 @@ func FuzzYCbCr(f *testing.F) {
 		n := len(data) / 3
 		y, cb, cr := data[:n], data[n:2*n], data[2*n:3*n]
 		got, want := make([]byte, 4*n), make([]byte, 4*n)
-		YCbCrToRGBA(got, y, cb, cr)
 		yccRef(want, y, cb, cr)
-		if !bytes.Equal(got, want) {
-			t.Fatalf("\n got  %v\n want %v", got, want)
+		for _, wide := range []bool{false, true} {
+			withAVX2(wide, func() { YCbCrToRGBA(got, y, cb, cr) })
+			if !bytes.Equal(got, want) {
+				t.Fatalf("wide vectors %v\n got  %v\n want %v", wide, got, want)
+			}
 		}
 	})
 }
@@ -150,11 +203,31 @@ func TestYCbCrAll(t *testing.T) {
 		for i := range y {
 			y[i], cb[i], cr[i] = byte(v), byte(i), byte(i>>8)
 		}
-		YCbCrToRGBA(got, y, cb, cr)
 		yccRef(want, y, cb, cr)
-		if !bytes.Equal(got, want) {
-			t.Fatalf("y = %d differs", v)
+		for _, wide := range []bool{false, true} {
+			withAVX2(wide, func() { YCbCrToRGBA(got, y, cb, cr) })
+			if !bytes.Equal(got, want) {
+				t.Fatalf("y = %d differs, wide vectors %v", v, wide)
+			}
 		}
+	}
+}
+
+func BenchmarkYCbCr(b *testing.B) {
+	y, cb, cr := make([]byte, 4096), make([]byte, 4096), make([]byte, 4096)
+	for i := range y {
+		y[i], cb[i], cr[i] = byte(i*7), byte(i*13), byte(i*29)
+	}
+	dst := make([]byte, 4*len(y))
+	for _, wide := range []bool{false, true} {
+		b.Run(map[bool]string{false: "sse", true: "wide"}[wide], func(b *testing.B) {
+			b.SetBytes(int64(len(dst)))
+			withAVX2(wide, func() {
+				for b.Loop() {
+					YCbCrToRGBA(dst, y, cb, cr)
+				}
+			})
+		})
 	}
 }
 
@@ -162,18 +235,15 @@ func BenchmarkIDCT(b *testing.B) {
 	coef, q := blocks(bytes.Repeat([]byte{3, 1, 4, 1, 5, 9, 2, 6}, 8*256), 2)
 	n := len(coef) / 64
 	dst := make([]byte, 8*8*n)
-	b.SetBytes(int64(len(dst)))
-	for b.Loop() {
-		IDCT(dst, 8*n, coef, q)
-	}
-}
-
-func BenchmarkYCbCr(b *testing.B) {
-	y := make([]byte, 1024)
-	dst := make([]byte, 4096)
-	b.SetBytes(int64(len(dst)))
-	for b.Loop() {
-		YCbCrToRGBA(dst, y, y, y)
+	for _, wide := range []bool{false, true} {
+		b.Run(map[bool]string{false: "sse", true: "wide"}[wide], func(b *testing.B) {
+			b.SetBytes(int64(len(dst)))
+			withAVX2(wide, func() {
+				for b.Loop() {
+					IDCT(dst, 8*n, coef, q)
+				}
+			})
+		})
 	}
 }
 

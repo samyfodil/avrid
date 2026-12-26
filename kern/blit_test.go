@@ -26,10 +26,13 @@ func FuzzBlitMask(f *testing.F) {
 			}
 		}
 		want := bytes.Clone(dst)
-		BlitMask(dst, mask, two, color)
 		blitRef(want, mask, two, premul(color), blitMode(two, color))
-		if !bytes.Equal(dst, want) {
-			t.Fatalf("mask %v two %v color %#x\n got  %v\n want %v", mask, two, color, dst, want)
+		for _, wide := range []bool{false, true} {
+			got := bytes.Clone(dst)
+			withAVX2(wide, func() { BlitMask(got, mask, two, color) })
+			if !bytes.Equal(got, want) {
+				t.Fatalf("mask %v two %v color %#x, wide vectors %v\n got  %v\n want %v", mask, two, color, wide, got, want)
+			}
 		}
 	})
 }
@@ -58,11 +61,14 @@ func TestBlitEvery(t *testing.T) {
 			dst[i] = byte(r.Uint32())
 		}
 		for _, tw := range [][]byte{nil, two} {
-			got, want := bytes.Clone(dst), bytes.Clone(dst)
-			BlitMask(got, mask, tw, color)
+			want := bytes.Clone(dst)
 			blitRef(want, mask, tw, premul(color), blitMode(tw, color))
-			if !bytes.Equal(got, want) {
-				t.Fatalf("color %#x, marked %v: differs", color, tw != nil)
+			for _, wide := range []bool{false, true} {
+				got := bytes.Clone(dst)
+				withAVX2(wide, func() { BlitMask(got, mask, tw, color) })
+				if !bytes.Equal(got, want) {
+					t.Fatalf("color %#x, marked %v, wide vectors %v: differs", color, tw != nil, wide)
+				}
 			}
 		}
 		got, want := bytes.Clone(dst[:4*1023]), bytes.Clone(dst[:4*1023])
@@ -89,6 +95,31 @@ func TestBlitEnds(t *testing.T) {
 		}
 		if !bytes.Equal(dst[:len(want)], want) {
 			t.Errorf("color %#x: %v, want %v", color, dst, want)
+		}
+	}
+}
+
+func BenchmarkBlitMask(b *testing.B) {
+	r := rand.New(rand.NewPCG(3, 4))
+	mask, two := make([]byte, 1024), make([]byte, 1024)
+	for i := range mask {
+		mask[i], two[i] = byte(r.Uint32()), byte(r.IntN(2))
+	}
+	dst := make([]byte, 4*len(mask))
+	for _, c := range []struct {
+		name  string
+		color uint32
+		two   []byte
+	}{{"opaque", 0xff336699, nil}, {"alpha", 0x80336699, nil}, {"marked", 0x80336699, two}} {
+		for _, wide := range []bool{false, true} {
+			b.Run(c.name+map[bool]string{false: "/sse", true: "/wide"}[wide], func(b *testing.B) {
+				b.SetBytes(int64(len(dst)))
+				withAVX2(wide, func() {
+					for b.Loop() {
+						BlitMask(dst, mask, c.two, c.color)
+					}
+				})
+			})
 		}
 	}
 }

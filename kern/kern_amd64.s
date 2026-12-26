@@ -61,6 +61,42 @@ acc_done:
 	PADDW T, R; \
 	PSRLW $8, R
 
+#define VDIV255(R, T, C128) \
+	VPADDW C128, R, R; \
+	VPSRLW $8, R, T; \
+	VPADDW T, R, R; \
+	VPSRLW $8, R, R
+
+
+// VRHEAD, VRALPHA, VRDST and VRTAIL are the restore kernels' RHEAD, RALPHA, RDST and RTAIL on
+// eight pixels, the dst pixels in Y14 from the start.
+#define VRHEAD(skip) \
+	VMOVDQU (SI), Y0; \
+	VPSRLD $24, Y0, Y13; \
+	VPCMPEQD Y7, Y13, Y13; \
+	VPMOVMSKB Y13, AX; \
+	CMPL  AX, $-1; \
+	JEQ   skip; \
+	VMOVDQU (DI), Y14; \
+	VPUNPCKHBW Y7, Y0, Y1; \
+	VPUNPCKLBW Y7, Y0, Y0; \
+	VPMULLW Y5, Y0, Y0; \
+	VPMULLW Y5, Y1, Y1
+#define VRALPHA \
+	VPSHUFLW $0xff, Y0, Y2; \
+	VPSHUFHW $0xff, Y2, Y2; \
+	VPSHUFLW $0xff, Y1, Y3; \
+	VPSHUFHW $0xff, Y3, Y3
+#define VRDST \
+	VPUNPCKLBW Y7, Y14, Y10; \
+	VPUNPCKHBW Y7, Y14, Y11; \
+	VPMULLW Y2, Y10, Y10; \
+	VPMULLW Y3, Y11, Y11
+#define VRTAIL \
+	VPACKUSWB Y1, Y0, Y0; \
+	VPBLENDVB Y13, Y14, Y0, Y0; \
+	VMOVDQU Y0, (DI)
+
 // func blend4(dst *byte, mask *byte, n int, c, ca uint32)
 TEXT ·blend4(SB), NOSPLIT, $0-32
 	MOVQ  dst+0(FP), DI
@@ -389,6 +425,47 @@ TEXT ·composite4(SB), NOSPLIT, $0-28
 	MOVL  $0x00ff00ff, AX
 	MOVQ  AX, X9
 	PSHUFL $0, X9, X9     // 255 per word
+	CMPB  ·avx2(SB), $0
+	JEQ   comp_loop
+	VPBROADCASTW X5, Y5
+	VPBROADCASTW X8, Y8
+	VPBROADCASTW X9, Y9
+	VPXOR Y7, Y7, Y7
+
+comp_y:
+	CMPQ  CX, $8
+	JLT   comp_ytail
+	VMOVDQU (SI), Y0
+	VPUNPCKHBW Y7, Y0, Y1
+	VPUNPCKLBW Y7, Y0, Y0
+	VPMULLW Y5, Y0, Y0
+	VPMULLW Y5, Y1, Y1
+	VDIV255(Y0, Y2, Y8)
+	VDIV255(Y1, Y3, Y8)
+	VPSHUFLW $0xff, Y0, Y2
+	VPSHUFHW $0xff, Y2, Y2
+	VPSHUFLW $0xff, Y1, Y3
+	VPSHUFHW $0xff, Y3, Y3
+	VPSUBW Y2, Y9, Y4
+	VPSUBW Y3, Y9, Y6
+	VMOVDQU (DI), Y10
+	VPUNPCKHBW Y7, Y10, Y11
+	VPUNPCKLBW Y7, Y10, Y10
+	VPMULLW Y4, Y10, Y10
+	VPMULLW Y6, Y11, Y11
+	VDIV255(Y10, Y2, Y8)
+	VDIV255(Y11, Y3, Y8)
+	VPADDW Y10, Y0, Y0
+	VPADDW Y11, Y1, Y1
+	VPACKUSWB Y1, Y0, Y0
+	VMOVDQU Y0, (DI)
+	ADDQ  $32, DI
+	ADDQ  $32, SI
+	SUBQ  $8, CX
+	JMP   comp_y
+
+comp_ytail:
+	VZEROUPPER
 
 comp_loop:
 	TESTQ CX, CX
@@ -448,6 +525,40 @@ TEXT ·restore4(SB), NOSPLIT, $0-28
 	MOVL  $0x00ff00ff, AX
 	MOVQ  AX, X12
 	PSHUFL $0, X12, X12   // a byte's bits per word
+	CMPB  ·avx2(SB), $0
+	JEQ   rest_loop
+	VPBROADCASTW X5, Y5
+	VPBROADCASTW X8, Y8
+	VPBROADCASTW X9, Y9
+	VPBROADCASTW X12, Y12
+	VPXOR Y7, Y7, Y7
+
+rest_y:
+	CMPQ  CX, $8
+	JLT   rest_ytail
+	VRHEAD(rest_ynext)
+	VDIV255(Y0, Y2, Y8)
+	VDIV255(Y1, Y3, Y8)
+	VRALPHA
+	VPSUBW Y2, Y9, Y2
+	VPSUBW Y3, Y9, Y3
+	VRDST
+	VPSRLW $8, Y10, Y10
+	VPSRLW $8, Y11, Y11
+	VPADDW Y10, Y0, Y0
+	VPADDW Y11, Y1, Y1
+	VPAND  Y12, Y0, Y0
+	VPAND  Y12, Y1, Y1
+	VRTAIL
+
+rest_ynext:
+	ADDQ  $32, DI
+	ADDQ  $32, SI
+	SUBQ  $8, CX
+	JMP   rest_y
+
+rest_ytail:
+	VZEROUPPER
 
 rest_loop:
 	TESTQ CX, CX
@@ -858,6 +969,14 @@ cm_loop:
 cm_done:
 	RET
 
+// blitSpread repeats each of a lane's mask bytes for its pixel's four
+// bytes: bytes 0-3 in the low lane and 4-7 in the high.
+DATA blitSpread<>+0(SB)/8, $0x0101010100000000
+DATA blitSpread<>+8(SB)/8, $0x0303030302020202
+DATA blitSpread<>+16(SB)/8, $0x0505050504040404
+DATA blitSpread<>+24(SB)/8, $0x0707070706060606
+GLOBL blitSpread<>(SB), RODATA|NOPTR, $32
+
 // func blit4(dst, mask, two *byte, n int, pm, mode uint32)
 // Each pixel's channels as words: s = m+1, the blitAntiH blend
 // pm*s>>8 + d*(256 - ca*s>>8)>>8, and where two marks it, for mode 1
@@ -883,6 +1002,113 @@ TEXT ·blit4(SB), NOSPLIT, $0-40
 	PSHUFL $0, X12, X12   // 1 per word
 	MOVO  X12, X11
 	PSLLW $8, X11         // 256 per word
+	CMPB  ·avx2(SB), $0
+	JEQ   blit_loop
+	VPBROADCASTQ X14, Y14
+	VPBROADCASTW X13, Y13
+	VPBROADCASTW X12, Y12
+	VPBROADCASTW X11, Y11
+	VPXOR Y15, Y15, Y15
+
+blit_y:
+	// As blit_loop, eight pixels at a time: pixels 0-1 and 4-5 in the
+	// low words' lanes, 2-3 and 6-7 in the high.
+	CMPQ  CX, $8
+	JLT   blit_ytail
+	VPBROADCASTQ (SI), Y0
+	VPSHUFB blitSpread<>(SB), Y0, Y0
+	VPUNPCKHBW Y15, Y0, Y1
+	VPUNPCKLBW Y15, Y0, Y0
+	VMOVDQU (DI), Y2
+	VPUNPCKHBW Y15, Y2, Y3
+	VPUNPCKLBW Y15, Y2, Y2
+	VPADDW  Y12, Y0, Y4
+	VPADDW  Y12, Y1, Y5
+	VPMULLW Y13, Y4, Y6
+	VPMULLW Y13, Y5, Y7
+	VPSRLW  $8, Y6, Y8
+	VPSUBW  Y8, Y11, Y9
+	VPMULLW Y2, Y9, Y9
+	VPSRLW  $8, Y9, Y9
+	VPSRLW  $8, Y7, Y8
+	VPSUBW  Y8, Y11, Y10
+	VPMULLW Y3, Y10, Y10
+	VPSRLW  $8, Y10, Y10
+	VPMULLW Y14, Y4, Y8
+	VPSRLW  $8, Y8, Y8
+	VPADDW  Y8, Y9, Y9
+	VPMULLW Y14, Y5, Y8
+	VPSRLW  $8, Y8, Y8
+	VPADDW  Y8, Y10, Y10
+	TESTL BX, BX
+	JZ    blit_ystore
+	CMPL  BX, $1
+	JNE   blit_ytwo
+	VPSRLW  $7, Y0, Y4
+	VPADDW  Y0, Y4, Y4
+	VPSRLW  $7, Y1, Y5
+	VPADDW  Y1, Y5, Y5
+	VPSUBW  Y4, Y11, Y6
+	VPMULLW Y2, Y6, Y6
+	VPMULLW Y14, Y4, Y4
+	VPADDW  Y6, Y4, Y4
+	VPSRLW  $8, Y4, Y4
+	VPSUBW  Y5, Y11, Y7
+	VPMULLW Y3, Y7, Y7
+	VPMULLW Y14, Y5, Y5
+	VPADDW  Y7, Y5, Y5
+	VPSRLW  $8, Y5, Y5
+	JMP   blit_ypick
+
+blit_ytwo:
+	VPCMPEQW Y8, Y8, Y8
+	VPXOR   Y8, Y6, Y6
+	VPXOR   Y8, Y7, Y7
+	VPSRLW  $8, Y8, Y8
+	VPSRLW  $8, Y6, Y0
+	VPAND   Y8, Y6, Y6
+	VPADDW  Y0, Y6, Y6
+	VPSRLW  $8, Y6, Y6
+	VPADDW  Y0, Y6, Y6
+	VPSRLW  $8, Y7, Y1
+	VPAND   Y8, Y7, Y7
+	VPADDW  Y1, Y7, Y7
+	VPSRLW  $8, Y7, Y7
+	VPADDW  Y1, Y7, Y7
+	VPMULLW Y2, Y6, Y6
+	VPMULLW Y14, Y4, Y4
+	VPADDW  Y6, Y4, Y4
+	VPSRLW  $8, Y4, Y4
+	VPMULLW Y3, Y7, Y7
+	VPMULLW Y14, Y5, Y5
+	VPADDW  Y7, Y5, Y5
+	VPSRLW  $8, Y5, Y5
+
+blit_ypick:
+	VPBROADCASTQ (DX), Y0
+	VPSHUFB blitSpread<>(SB), Y0, Y0
+	VPUNPCKHBW Y15, Y0, Y1
+	VPUNPCKLBW Y15, Y0, Y0
+	VPCMPEQW Y15, Y0, Y0
+	VPCMPEQW Y15, Y1, Y1
+	VPAND   Y0, Y9, Y9
+	VPANDN  Y4, Y0, Y0
+	VPOR    Y0, Y9, Y9
+	VPAND   Y1, Y10, Y10
+	VPANDN  Y5, Y1, Y1
+	VPOR    Y1, Y10, Y10
+	ADDQ  $8, DX
+
+blit_ystore:
+	VPACKUSWB Y10, Y9, Y9
+	VMOVDQU Y9, (DI)
+	ADDQ  $32, DI
+	ADDQ  $8, SI
+	SUBQ  $8, CX
+	JMP   blit_y
+
+blit_ytail:
+	VZEROUPPER
 
 blit_loop:
 	TESTQ CX, CX
@@ -1108,6 +1334,45 @@ TEXT ·restoreSaved4(SB), NOSPLIT, $0-28
 	PCMPEQW X15, X15
 	MOVO  X15, X12
 	PSRLW $8, X12 // 0xff
+	CMPB  ·avx2(SB), $0
+	JEQ   saved_loop
+	VPBROADCASTW X5, Y5
+	VPXOR Y7, Y7, Y7
+	VPCMPEQW Y15, Y15, Y15
+	VPSRLW $8, Y15, Y12
+
+saved_y:
+	CMPQ CX, $8
+	JLT  saved_ytail
+	VRHEAD(saved_ynext)
+	VRALPHA
+	VPXOR  Y15, Y2, Y2
+	VPXOR  Y15, Y3, Y3
+	VPSRLW $8, Y2, Y4
+	VPAND  Y12, Y2, Y2
+	VPADDW Y4, Y2, Y2
+	VPSRLW $8, Y2, Y2
+	VPADDW Y4, Y2, Y2
+	VPSRLW $8, Y3, Y4
+	VPAND  Y12, Y3, Y3
+	VPADDW Y4, Y3, Y3
+	VPSRLW $8, Y3, Y3
+	VPADDW Y4, Y3, Y3
+	VRDST
+	VPADDW Y10, Y0, Y0
+	VPADDW Y11, Y1, Y1
+	VPSRLW $8, Y0, Y0
+	VPSRLW $8, Y1, Y1
+	VRTAIL
+
+saved_ynext:
+	ADDQ $32, SI
+	ADDQ $32, DI
+	SUBQ $8, CX
+	JMP  saved_y
+
+saved_ytail:
+	VZEROUPPER
 
 saved_loop:
 	TESTQ CX, CX
@@ -1156,6 +1421,41 @@ TEXT ·restoreScaled4(SB), NOSPLIT, $0-28
 	MOVO  X12, X9
 	PSRLW $7, X9
 	PSLLW $8, X9 // 256
+	CMPB  ·avx2(SB), $0
+	JEQ   scaled_loop
+	VPBROADCASTW X5, Y5
+	VPXOR Y7, Y7, Y7
+	VPCMPEQW Y12, Y12, Y12
+	VPSRLW $8, Y12, Y12
+	VPSRLW $7, Y12, Y9
+	VPSLLW $8, Y9, Y9
+
+scaled_y:
+	CMPQ CX, $8
+	JLT  scaled_ytail
+	VRHEAD(scaled_ynext)
+	VPSRLW $8, Y0, Y0
+	VPSRLW $8, Y1, Y1
+	VRALPHA
+	VPSUBW Y2, Y9, Y2
+	VPSUBW Y3, Y9, Y3
+	VRDST
+	VPSRLW $8, Y10, Y10
+	VPSRLW $8, Y11, Y11
+	VPADDW Y10, Y0, Y0
+	VPADDW Y11, Y1, Y1
+	VPAND  Y12, Y0, Y0
+	VPAND  Y12, Y1, Y1
+	VRTAIL
+
+scaled_ynext:
+	ADDQ $32, SI
+	ADDQ $32, DI
+	SUBQ $8, CX
+	JMP  scaled_y
+
+scaled_ytail:
+	VZEROUPPER
 
 scaled_loop:
 	TESTQ CX, CX
@@ -1200,6 +1500,41 @@ TEXT ·restoreSurface4(SB), NOSPLIT, $0-28
 	MOVO  X12, X8
 	PSRLW $7, X8
 	PSLLW $7, X8 // 128
+	CMPB  ·avx2(SB), $0
+	JEQ   surface_loop
+	VPBROADCASTW X5, Y5
+	VPXOR Y7, Y7, Y7
+	VPCMPEQW Y12, Y12, Y12
+	VPSRLW $8, Y12, Y12
+	VPSRLW $7, Y12, Y8
+	VPSLLW $7, Y8, Y8
+
+surface_y:
+	CMPQ CX, $8
+	JLT  surface_ytail
+	VRHEAD(surface_ynext)
+	VPSRLW $8, Y0, Y0
+	VPSRLW $8, Y1, Y1
+	VRALPHA
+	VPSUBW Y2, Y12, Y2
+	VPSUBW Y3, Y12, Y3
+	VRDST
+	VDIV255(Y10, Y4, Y8)
+	VDIV255(Y11, Y4, Y8)
+	VPADDW Y10, Y0, Y0
+	VPADDW Y11, Y1, Y1
+	VPAND  Y12, Y0, Y0
+	VPAND  Y12, Y1, Y1
+	VRTAIL
+
+surface_ynext:
+	ADDQ $32, SI
+	ADDQ $32, DI
+	SUBQ $8, CX
+	JMP  surface_y
+
+surface_ytail:
+	VZEROUPPER
 
 surface_loop:
 	TESTQ CX, CX

@@ -580,7 +580,7 @@ ycc_done:
 
 #define KONST(k, V) MOVW $k, R10; VDUP R10, V.H8
 
-// func idct8(dst *byte, stride int, coef *int16, q *[64]uint16, n int, ws *[128]int16)
+// func idct8(dst *byte, stride int, coef *int16, q *[64]uint16, n int, ws *[256]int16)
 TEXT ·idct8(SB), NOSPLIT, $0-48
 	MOVD dst+0(FP), R0
 	MOVD stride+8(FP), R1

@@ -235,16 +235,20 @@ func checkRestores(t *testing.T, r *rand.Rand) {
 		ref  func(dst, src []byte, scale uint32)
 		sc   uint32
 	}{
+		{"RestoreLayer", RestoreLayer, restoreRef, alpha & 0xff},
 		{"RestoreSaved", RestoreSaved, restoreSavedRef, alpha&0xff + 1},
 		{"RestoreSurface", RestoreSurface, restoreSurfaceRef, alpha + 1},
 		{"RestoreScaled", RestoreScaled, restoreScaledRef, alpha&0xff + 1},
 	} {
-		got, want := bytes.Clone(dst), bytes.Clone(dst)
-		c.f(got, src, alpha)
+		want := bytes.Clone(dst)
 		c.ref(want[:n&^3], src[:n&^3], c.sc)
-		if i := firstDiff(got, want); i >= 0 {
-			t.Fatalf("%s(len %d, alpha %d): byte %d = %d, want %d (src %v dst %v)",
-				c.name, n, alpha, i, got[i], want[i], src[i&^3:i&^3+4], dst[i&^3:i&^3+4])
+		for _, wide := range []bool{false, true} {
+			got := bytes.Clone(dst)
+			withAVX2(wide, func() { c.f(got, src, alpha) })
+			if i := firstDiff(got, want); i >= 0 {
+				t.Fatalf("%s(len %d, alpha %d, wide vectors %v): byte %d = %d, want %d (src %v dst %v)",
+					c.name, n, alpha, wide, i, got[i], want[i], src[i&^3:i&^3+4], dst[i&^3:i&^3+4])
+			}
 		}
 	}
 }
@@ -271,8 +275,14 @@ func benchRestore(b *testing.B, f func(dst, src []byte, alpha uint32)) {
 		dst[i] = byte(r.IntN(256))
 	}
 	b.SetBytes(1024)
-	for b.Loop() {
-		f(dst, src, 200)
+	for _, wide := range []bool{false, true} {
+		b.Run(map[bool]string{false: "sse", true: "wide"}[wide], func(b *testing.B) {
+			withAVX2(wide, func() {
+				for b.Loop() {
+					f(dst, src, 200)
+				}
+			})
+		})
 	}
 }
 
@@ -280,6 +290,7 @@ func refOf(ref func(dst, src []byte, scale uint32)) func(dst, src []byte, alpha 
 	return func(dst, src []byte, alpha uint32) { ref(dst, src, alpha+1) }
 }
 
+func BenchmarkRestoreLayer(b *testing.B)      { benchRestore(b, RestoreLayer) }
 func BenchmarkRestoreSaved(b *testing.B)      { benchRestore(b, RestoreSaved) }
 func BenchmarkRestoreSavedRef(b *testing.B)   { benchRestore(b, refOf(restoreSavedRef)) }
 func BenchmarkRestoreSurface(b *testing.B)    { benchRestore(b, RestoreSurface) }

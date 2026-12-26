@@ -78,12 +78,33 @@ func FuzzComposite(f *testing.F) {
 			}
 		}
 		want := bytes.Clone(dst)
-		Composite(dst, src, alpha)
 		compositeRef(want, src, alpha&0xff)
-		if !bytes.Equal(dst, want) {
-			t.Fatalf("src %v alpha %d\n got  %v\n want %v", src, alpha, dst, want)
+		for _, wide := range []bool{false, true} {
+			got := bytes.Clone(dst)
+			withAVX2(wide, func() { Composite(got, src, alpha) })
+			if !bytes.Equal(got, want) {
+				t.Fatalf("src %v alpha %d, wide vectors %v\n got  %v\n want %v", src, alpha, wide, got, want)
+			}
 		}
 	})
+}
+
+func BenchmarkComposite(b *testing.B) {
+	for _, wide := range []bool{false, true} {
+		b.Run(map[bool]string{false: "sse", true: "wide"}[wide], func(b *testing.B) {
+			r := rand.New(rand.NewPCG(1, 2))
+			src, dst := make([]byte, 4*1024), make([]byte, 4*1024)
+			for i := range src {
+				src[i], dst[i] = byte(r.Uint32()), byte(r.Uint32())
+			}
+			b.SetBytes(int64(len(src)))
+			withAVX2(wide, func() {
+				for b.Loop() {
+					Composite(dst, src, 200)
+				}
+			})
+		})
+	}
 }
 
 func TestCompositeEndpoints(t *testing.T) {
@@ -115,10 +136,13 @@ func FuzzRestoreLayer(f *testing.F) {
 			}
 		}
 		want := bytes.Clone(dst)
-		RestoreLayer(dst, src, alpha)
 		restoreRef(want, src, alpha&0xff)
-		if !bytes.Equal(dst, want) {
-			t.Fatalf("src %v alpha %d\n got  %v\n want %v", src, alpha, dst, want)
+		for _, wide := range []bool{false, true} {
+			got := bytes.Clone(dst)
+			withAVX2(wide, func() { RestoreLayer(got, src, alpha) })
+			if !bytes.Equal(got, want) {
+				t.Fatalf("src %v alpha %d, wide vectors %v\n got  %v\n want %v", src, alpha, wide, got, want)
+			}
 		}
 	})
 }

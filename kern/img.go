@@ -98,7 +98,7 @@ func IDCT(dst []byte, stride int, coef []int16, q *[64]uint16) {
 	if stride < 8*n || len(dst) < 7*stride+8*n {
 		panic("kern: IDCT output outside dst")
 	}
-	var ws [128]int16
+	var ws [256]int16
 	for i := 0; i < n; i += chunk / 64 {
 		idct8(&dst[8*i], stride, &coef[64*i], q, min(chunk/64, n-i), &ws)
 	}
