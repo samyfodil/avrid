@@ -216,7 +216,9 @@ func TestShadowSelectionChrome(t *testing.T) {
 // testdata/selpaint/field.html, which show neither caret nor highlight
 // while they have focus and the document's selection is elsewhere, the
 // page then showing its own, and draw the text after a caret's focus ring
-// grayscale antialiased (zz_loc/selpaint/field.mjs). Chrome paints the
+// grayscale antialiased (zz_loc/selpaint/field.mjs), and among the
+// preserved spaces of testdata/selpaint/pre.html, those ending a line
+// that hang past it too, kept in its box. Chrome paints the
 // glyphs that are not selected whole before the selection's translucent
 // highlight, where avrid clips them out of it: the columns listed for a
 // case, at a fractional edge of its selection, may differ.
@@ -237,9 +239,13 @@ func TestSelectionPaintChrome(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	p, srv := newAutomated(t, ContextOptions{Width: 300, Height: 240}, map[string]string{"/": string(src), "/img": string(img), "/empty": string(empty), "/field": string(field)})
+	pre, err := os.ReadFile("testdata/selpaint/pre.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, srv := newAutomated(t, ContextOptions{Width: 300, Height: 240}, map[string]string{"/": string(src), "/img": string(img), "/empty": string(empty), "/field": string(field), "/pre": string(pre)})
 	ctx := context.Background()
-	edges := map[string][]int{"within": {28}, "shiftclick": {40}, "unselectable": {201}, "field-range": {19, 32}}
+	edges := map[string][]int{"within": {28}, "shiftclick": {40}, "unselectable": {201}, "field-range": {19, 32}, "pre-range": {18}}
 	names := []string{"within", "blocks", "inline", "all", "element", "caret", "caretbr", "caretend",
 		"caretmid", "caretwrap", "caretup", "caretblock", "edrange", "none", "click", "shiftclick", "unselectable"}
 	for _, n := range []string{"before", "after", "alonebefore", "aloneafter", "onlybefore", "onlyafter"} {
@@ -250,6 +256,9 @@ func TestSelectionPaintChrome(t *testing.T) {
 	}
 	for _, n := range []string{"caret", "range", "away", "awaycaret", "awaytext", "back", "area", "areacaret"} {
 		names = append(names, "field-"+n)
+	}
+	for _, n := range []string{"end", "mid", "br", "wrapin", "wrap", "clamp", "range"} {
+		names = append(names, "pre-"+n)
 	}
 	for _, name := range names {
 		path, sel := "/", name

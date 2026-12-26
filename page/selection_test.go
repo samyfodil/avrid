@@ -5,6 +5,7 @@ import (
 	"image"
 	"image/png"
 	"os"
+	"strings"
 	"testing"
 	"unicode/utf8"
 )
@@ -107,6 +108,15 @@ func TestTextSelectionPaint(t *testing.T) {
 		{"taend", "<textarea id=f>first line\nsecond line</textarea>", 17, 17, 0, ""},
 		{"tanl", "<textarea id=f>ab\n\ncd\n</textarea>", 0, 9, 0, ""},
 		{"taeol", "<textarea id=f>ab\n</textarea>", 3, 3, 0, ""},
+		// Preserved spaces ending a line hang past it, and the caret after
+		// them stays in the line's box.
+		{"tasp", "<textarea id=f>ab  </textarea>", 4, 4, 0, ""},
+		{"taspnl", "<textarea id=f spellcheck=false>ab  \ncd</textarea>", 4, 4, 0, ""},
+		{"taspsel", "<textarea id=f>ab  </textarea>", 1, 4, 1, ""},
+		{"taspclamp", "<textarea id=f>ab" + strings.Repeat(" ", 40) + "</textarea>", 42, 42, 0, ""},
+		{"taspwrapin", "<textarea id=f spellcheck=false>abc" + strings.Repeat(" ", 30) + "de</textarea>", 20, 20, 0, ""},
+		{"taspwrap", "<textarea id=f spellcheck=false>abc" + strings.Repeat(" ", 30) + "de</textarea>", 33, 33, 0, ""},
+		{"insp", `<input id=f value="ab  ">`, 4, 4, 0, ""},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			p, err := Open([]byte(fieldStyle+c.body), Options{Width: 240, Height: 120, MinHeight: 120})

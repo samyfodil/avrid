@@ -1,0 +1,30 @@
+<!doctype html>
+<style>
+body { margin: 8px; font: 16px sans-serif }
+div { margin: 0 }
+</style>
+<div id=p contenteditable spellcheck=false style="white-space:pre-wrap;width:120px;border:1px solid;outline:none"></div>
+<script>
+const p = document.getElementById('p');
+function at(text, a, b = a) {
+	p.textContent = text;
+	p.focus();
+	const r = new Range();
+	r.setStart(p.firstChild, a);
+	r.setEnd(p.firstChild, b);
+	getSelection().removeAllRanges();
+	getSelection().addRange(r);
+}
+const cases = {
+	end: () => at('ab  ', 4),
+	mid: () => at('a   b', 2),
+	br: () => { at('ab  ', 4); p.append(document.createElement('br'), 'cd'); getSelection().collapse(p.firstChild, 4); },
+	wrapin: () => at('abc' + ' '.repeat(30) + 'de', 20),
+	wrap: () => at('abc' + ' '.repeat(30) + 'de', 33),
+	clamp: () => at('ab' + ' '.repeat(40), 42),
+	range: () => at('ab  ', 1, 4),
+};
+function sel(name) {
+	cases[name]();
+}
+</script>

@@ -415,12 +415,38 @@ func (e *engine) lineSel(l *liner, frags []frag, dx, exact, top, h float32) [4]i
 			grow(min(pa, pb), max(pa, pb))
 		}
 	}
+	spaced := false
+	if l.hasSpace && !e.style(l.space.style).WhiteSpace.Collapse() {
+		// Preserved spaces ending the line hang past its last word, so
+		// the line does not place them; their stops are there all the
+		// same, clamped into the line as caret_rect.cc's
+		// ComputeLocalCaretRectAtTextOffset clamps the caret.
+		if lo, hi, ok := e.fragRange(&l.space); ok && hi > lo {
+			right := max(l.x+l.w-1, end)
+			e.resetPens()
+			for k := int32(0); k <= hi-lo; k++ {
+				e.selPens.Push(selPen{k, min(end+l.space.w*float32(k)/float32(hi-lo), right)})
+			}
+			pens := e.selPens.Slice()
+			ct, ch := e.caretBox(e.style(l.space.style), exact)
+			for _, p := range pens {
+				e.stop(lo+p.off, p.x, ct, ch, false)
+			}
+			if a, b, ok := e.selSpan(lo, hi); ok {
+				pa, pb := penAt(pens, a), penAt(pens, b)
+				grow(min(pa, pb), max(pa, pb))
+			}
+			end, spaced = pens[len(pens)-1].x, true
+		}
+	}
 	text := [2]float32{x0, x1}
 	if l.brk != 0 {
 		it := e.items.At(int(l.brk - 1))
 		if o := e.selOffset(it.text); it.text != 0 && o >= 0 {
-			ct, ch := e.caretBox(e.style(it.style), exact)
-			e.stop(o, end, ct, ch, true)
+			if !spaced {
+				ct, ch := e.caretBox(e.style(it.style), exact)
+				e.stop(o, end, ct, ch, true)
+			}
 			if sel.Start <= o && o < sel.End {
 				grow(end, end+e.spaceWidth(e.style(it.style)))
 			}
@@ -675,20 +701,22 @@ func (e *engine) docLineSel(l *liner, frags []frag, dx, exact, top, h float32) {
 	e.docRuns.Truncate(0)
 	e.docTop, e.docH, e.docBreak = top, h, [2]float32{negInf, negInf}
 	end, last := dx, -1
-	for i := range frags {
-		f := &frags[i]
+	// visit lays out the selection and caret in frags[i], or with i < 0
+	// in f, the preserved spaces ending the line that it does not place,
+	// their pens clamped to right.
+	visit := func(f *frag, i int, right float32) {
 		m, lo, hi, ok := e.fragNode(f)
 		if !ok {
-			continue
+			return
 		}
 		fx := dx + f.x
-		if fx+f.w >= end {
+		if i >= 0 && fx+f.w >= end {
 			end, last = fx+f.w, i
 		}
 		k := e.docRunOf(m)
 		if k < 0 {
 			k = e.docRuns.Len()
-			e.docRuns.Push(docRun{m: m, first: i, lo: lo, hi: hi, x0: negInf, x1: negInf})
+			e.docRuns.Push(docRun{m: m, first: max(i, last), lo: lo, hi: hi, x0: negInf, x1: negInf})
 		}
 		run := e.docRuns.At(k)
 		run.lo, run.hi = min(run.lo, lo), max(run.hi, hi)
@@ -701,15 +729,23 @@ func (e *engine) docLineSel(l *liner, frags []frag, dx, exact, top, h float32) {
 			}
 		}
 		if !in && rank <= e.docCaret.rank || lo < 0 {
-			continue
+			return
 		}
 		var pens []selPen
 		if f.kind == itemWord {
 			pens = e.pensOf(e.bytes(f.text, f.n), e.style(f.style), fx, f.level&1 != 0, f.ctx)
-		} else {
+		} else if e.style(f.style).WhiteSpace.Collapse() || hi-lo < 2 && i >= 0 {
 			e.resetPens()
 			e.selPens.Push(selPen{0, fx})
 			e.selPens.Push(selPen{hi - lo, fx + f.w})
+			pens = e.selPens.Slice()
+		} else {
+			// Preserved spaces each have their place, a caret between
+			// them too.
+			e.resetPens()
+			for k := int32(0); k <= hi-lo; k++ {
+				e.selPens.Push(selPen{k, min(fx+f.w*float32(k)/float32(hi-lo), right)})
+			}
 			pens = e.selPens.Slice()
 		}
 		if rank > e.docCaret.rank {
@@ -720,6 +756,22 @@ func (e *engine) docLineSel(l *liner, frags []frag, dx, exact, top, h float32) {
 			pa, pb := penAt(pens, a-lo), penAt(pens, b-lo)
 			run.grow(min(pa, pb), max(pa, pb))
 		}
+	}
+	for i := range frags {
+		visit(&frags[i], i, posInf)
+	}
+	if l.hasSpace && !e.style(l.space.style).WhiteSpace.Collapse() {
+		// Preserved spaces ending the line hang past its last word, so
+		// the line does not place them; the caret goes among them all the
+		// same, clamped into the border box of the line's block as
+		// caret_rect.cc's ComputeLocalCaretRectAtTextOffset clamps it.
+		sp := l.space
+		sp.x = end - dx
+		cs := e.styleOf(l.container)
+		right := max(l.cx+l.cw+cs.Pad[style.Right]+cs.Border[style.Right], l.x+l.w) - 1
+		right = max(right, end)
+		visit(&sp, -1, right)
+		end = min(end+sp.w, right)
 	}
 	runs := e.docRuns.Slice()
 	for k := range runs {
