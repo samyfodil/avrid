@@ -116,10 +116,10 @@ func (p *pngInfo) rows(z []byte, d *dst) error {
 		rb := (pw*bits + 7) / 8
 		prev := zero[:rb]
 		x0, y0, dx, dy := adam7(pass, p.interlaced)
-		for r := range ph {
-			ft := raw[off]
+		for r := 0; r < ph; {
+			// Runs of Paeth rows are unfiltered up to four at a time.
+			ft, k := raw[off], 1
 			row := raw[off+1 : off+1+rb]
-			off += 1 + rb
 			switch ft {
 			case 0:
 			case 1:
@@ -129,16 +129,24 @@ func (p *pngInfo) rows(z []byte, d *dst) error {
 			case 3:
 				kern.UnfilterAverage(row, prev, p.bpp)
 			case 4:
-				kern.UnfilterPaeth(row, prev, p.bpp)
+				for k < 4 && r+k < ph && raw[off+k*(1+rb)] == 4 {
+					k++
+				}
+				kern.UnfilterPaethRows(raw[off+1:off+k*(1+rb)], 1+rb, k, prev, p.bpp)
 			default:
 				return errPNGFilt
 			}
-			prev = row
-			y := y0 + r*dy
-			o := y*stride + 4*x0
-			p.convert(row, d.pix[o:y*stride+4*p.w], pw, 4*dx)
-			if !p.interlaced && p.hasAlpha() && !p.straight {
-				kern.Premultiply(d.pix[y*stride : y*stride+4*p.w])
+			for range k {
+				row := raw[off+1 : off+1+rb]
+				off += 1 + rb
+				prev = row
+				y := y0 + r*dy
+				o := y*stride + 4*x0
+				p.convert(row, d.pix[o:y*stride+4*p.w], pw, 4*dx)
+				if !p.interlaced && p.hasAlpha() && !p.straight {
+					kern.Premultiply(d.pix[y*stride : y*stride+4*p.w])
+				}
+				r++
 			}
 		}
 	}
