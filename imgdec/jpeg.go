@@ -553,16 +553,29 @@ func (j *jpegDec) scan(b []byte, pos int) (int, error) {
 	mcu := 0
 	if ns == 1 {
 		c := sc[0]
+		runs := j.progressive && (ss > 0 || ah == 0)
 		for by := range c.bh {
-			for bx := range c.bw {
+			for bx := 0; bx < c.bw; {
 				if j.ri > 0 && mcu > 0 && mcu%j.ri == 0 {
 					j.restart()
+				}
+				if runs {
+					n := c.bw - bx
+					if j.ri > 0 {
+						n = min(n, j.ri-mcu%j.ri)
+					}
+					k := j.run(c, by*c.pw+bx, n, ss, se, ah, al)
+					bx, mcu = bx+k, mcu+k
+					if k == n {
+						continue
+					}
 				}
 				mcu++
 				if err := block(c, bx, by); err != nil {
 					return 0, err
 				}
 				j.checkShort()
+				bx++
 			}
 			if !j.progressive {
 				stride := c.ss * c.pw
@@ -664,7 +677,41 @@ func (j *jpegDec) baselineBits(c *jpegComp, blk *[64]int16) error {
 	return nil
 }
 
+// run decodes up to n blocks of a progressive scan of c alone, other than
+// a DC refinement, from block b on with the kern kernels, and returns how
+// many it decoded. Those leave the blocks they stop at to the bit reader.
+func (j *jpegDec) run(c *jpegComp, b, n, ss, se int, ah, al uint) int {
+	br := &j.br
+	if j.dry || br.marker {
+		return 0
+	}
+	s := kern.JPEGBits{Bits: br.bits, NB: br.nb, Pos: br.pos}
+	coef := c.coef[64*b : 64*(b+n)]
+	switch {
+	case ss == 0:
+		n = kern.JPEGDCFirst(&s, br.src, &j.t.huff[0][c.td].JPEGTable, &c.pred, al, coef)
+	case ah == 0:
+		n = kern.JPEGACFirst(&s, br.src, &j.t.huff[1][c.ta].JPEGTable, coef, ss, se, al, &j.eobrun)
+	default:
+		n = kern.JPEGACRefine(&s, br.src, &j.t.huff[1][c.ta].JPEGTable, coef, ss, se, al, &j.eobrun)
+	}
+	br.bits, br.nb, br.pos = s.Bits, s.NB, s.Pos
+	return n
+}
+
 func (j *jpegDec) dcFirst(c *jpegComp, blk *[64]int16, al uint) error {
+	if br := &j.br; !br.marker {
+		s := kern.JPEGBits{Bits: br.bits, NB: br.nb, Pos: br.pos}
+		if kern.JPEGDCFirst(&s, br.src, &j.t.huff[0][c.td].JPEGTable, &c.pred, al, blk[:]) == 1 {
+			br.bits, br.nb, br.pos = s.Bits, s.NB, s.Pos
+			return nil
+		}
+	}
+	return j.dcFirstBits(c, blk, al)
+}
+
+// dcFirstBits is dcFirst with the bit reader.
+func (j *jpegDec) dcFirstBits(c *jpegComp, blk *[64]int16, al uint) error {
 	s, err := j.br.decode(&j.t.huff[0][c.td])
 	if err != nil {
 		return err

@@ -212,3 +212,311 @@ func JPEGBlock(s *JPEGBits, src []byte, dc, ac *JPEGTable, pred *int32, blk *[64
 	*pred = p
 	return true
 }
+
+// jpegFill tops bits, holding nb bits of a scan's data, up from src at pos
+// as JPEGBlock does, reporting false where it cannot reach 32 bits.
+func jpegFill(src []byte, bits uint64, nb uint, pos int) (uint64, uint, int, bool) {
+	for nb < 32 {
+		if pos > len(src)-8 {
+			return bits, nb, pos, false
+		}
+		x := binary.BigEndian.Uint64(src[pos:])
+		k := (63 - nb) >> 3
+		y := ^x
+		ff := (y - 0x0101010101010101) &^ y & 0x8080808080808080
+		if ff>>(64-8*k) == 0 {
+			bits |= x &^ (1<<(64-8*k) - 1) >> nb
+			nb += 8 * k
+			pos += int(k)
+			continue
+		}
+		for nb <= 56 {
+			c := src[pos]
+			if c == 0xff {
+				if src[pos+1] != 0 {
+					return bits, nb, pos, nb >= 32
+				}
+				pos++
+			}
+			pos++
+			bits |= uint64(c) << (56 - nb)
+			nb += 8
+			if pos > len(src)-8 {
+				break
+			}
+		}
+	}
+	return bits, nb, pos, true
+}
+
+// jpegLong is the symbol and length of t's code of more than JPEGLookBits
+// bits at the top of bits, length 0 for one of more than 16.
+func jpegLong(t *JPEGTable, bits uint64) (uint8, uint) {
+	for l := uint(JPEGLookBits + 1); l <= 16; l++ {
+		if c := int32(bits >> (64 - l)); c <= t.MaxCode[l] {
+			return t.Vals[uint8(c+t.Delta[l])], l
+		}
+	}
+	return 0, 0
+}
+
+func checkJPEGBits(s *JPEGBits) {
+	if s.NB > 64 || s.Pos < 0 {
+		panic("kern: bad JPEG bit state")
+	}
+}
+
+// JPEGDCFirst decodes the DC differences of a progressive DC first scan
+// with point transform al for the blocks of coef, 64 coefficients each, in
+// turn, with table dc, adding each to *pred and storing it shifted in the
+// block's coefficient 0. It returns how many blocks it decoded, leaving s
+// and *pred after them. It stops, as JPEGBlock does, at a block that needs
+// what it leaves to the caller: a marker or fewer than 8 bytes of src to
+// fill from, a code of more than 16 bits or a difference of more than 16.
+func JPEGDCFirst(s *JPEGBits, src []byte, dc *JPEGTable, pred *int32, al uint, coef []int16) int {
+	checkJPEGBits(s)
+	bits, nb, pos := s.Bits, s.NB, s.Pos
+	p := *pred
+	i := 0
+	for ; 64*i < len(coef); i++ {
+		if nb < 32 {
+			var ok bool
+			if bits, nb, pos, ok = jpegFill(src, bits, nb, pos); !ok {
+				break
+			}
+		}
+		t, l := uint8(0), uint(0)
+		if e := dc.Look[bits>>(64-JPEGLookBits)]; e != 0 {
+			t, l = uint8(e), uint(e>>8)
+		} else if t, l = jpegLong(dc, bits); l == 0 {
+			break
+		}
+		if t > 16 {
+			break
+		}
+		bits <<= l
+		nb -= l
+		if m := uint(t); m != 0 {
+			v := int32(bits >> (64 - m))
+			bits <<= m
+			nb -= m
+			if v < 1<<(m-1) {
+				v += -1<<m + 1
+			}
+			p += v
+		}
+		coef[64*i] = int16(p << al)
+		s.Bits, s.NB, s.Pos = bits, nb, pos
+		*pred = p
+	}
+	return i
+}
+
+// JPEGACFirst decodes the coefficients ss to se of a progressive AC first
+// scan with point transform al, as libjpeg-turbo's decode_mcu_AC_first, for
+// the blocks of coef, 64 coefficients each, in turn, with table ac and the
+// end-of-band run *eobrun. It returns how many blocks it decoded, leaving s
+// and *eobrun after them. It stops, as JPEGBlock does, at a block that needs
+// what it leaves to the caller: a marker or fewer than 8 bytes of src to
+// fill from, a code of more than 16 bits or a run past se. That block may
+// have some coefficients stored, the ones its decode stores first.
+func JPEGACFirst(s *JPEGBits, src []byte, ac *JPEGTable, coef []int16, ss, se int, al uint, eobrun *int) int {
+	checkJPEGBits(s)
+	bits, nb, pos := s.Bits, s.NB, s.Pos
+	run := *eobrun
+	n := len(coef) / 64
+	i := 0
+blocks:
+	for i < n {
+		if run > 0 {
+			m := min(run, n-i)
+			run -= m
+			i += m
+			*eobrun = run
+			continue
+		}
+		blk := (*[64]int16)(coef[64*i:])
+		for k := ss; k <= se; {
+			if nb < 32 {
+				var ok bool
+				if bits, nb, pos, ok = jpegFill(src, bits, nb, pos); !ok {
+					break blocks
+				}
+			}
+			if e := ac.Fast[bits>>(64-JPEGLookBits)]; e != 0 {
+				l := uint(e & 255)
+				bits <<= l
+				nb -= l
+				if k += int(e >> 8 & 15); k > se {
+					break blocks
+				}
+				blk[jpegNatural[k&63]&63] = int16(e >> 16 << al)
+				k++
+				continue
+			}
+			rs, l := uint8(0), uint(0)
+			if e := ac.Look[bits>>(64-JPEGLookBits)]; e != 0 {
+				rs, l = uint8(e), uint(e>>8)
+			} else if rs, l = jpegLong(ac, bits); l == 0 {
+				break blocks
+			}
+			bits <<= l
+			nb -= l
+			r, m := int(rs>>4), uint(rs&15)
+			if m == 0 {
+				if r == 15 {
+					k += 16
+					continue
+				}
+				run = 1<<r - 1
+				if r > 0 {
+					run += int(bits >> (64 - uint(r)))
+					bits <<= uint(r)
+					nb -= uint(r)
+				}
+				break
+			}
+			if k += r; k > se {
+				break blocks
+			}
+			v := int32(bits >> (64 - m))
+			bits <<= m
+			nb -= m
+			if v < 1<<(m-1) {
+				v += -1<<m + 1
+			}
+			blk[jpegNatural[k&63]&63] = int16(v << al)
+			k++
+		}
+		i++
+		s.Bits, s.NB, s.Pos = bits, nb, pos
+		*eobrun = run
+	}
+	return i
+}
+
+// JPEGACRefine decodes the coefficients ss to se of a progressive AC
+// refinement scan with point transform al, as libjpeg-turbo's
+// decode_mcu_AC_refine, into the blocks of coef as JPEGACFirst does. It
+// stops at a block that needs a marker or fewer than 8 bytes of src to fill
+// from, or has a code of more than 16 bits. That block may have some
+// coefficients refined, which its decode leaves as they are.
+func JPEGACRefine(s *JPEGBits, src []byte, ac *JPEGTable, coef []int16, ss, se int, al uint, eobrun *int) int {
+	checkJPEGBits(s)
+	bits, nb, pos := s.Bits, s.NB, s.Pos
+	p1, m1 := int16(1)<<al, int16(-1)<<al
+	run := *eobrun
+	n := len(coef) / 64
+	// placed is where the block being decoded has coefficients that were
+	// zero before it, to be zeroed again where it stops.
+	var placed [64]uint8
+	np := 0
+	i := 0
+blocks:
+	for ; i < n; i++ {
+		blk := (*[64]int16)(coef[64*i:])
+		np = 0
+		k := ss
+		for run == 0 && k <= se {
+			if nb < 32 {
+				var ok bool
+				if bits, nb, pos, ok = jpegFill(src, bits, nb, pos); !ok {
+					break blocks
+				}
+			}
+			rs, l := uint8(0), uint(0)
+			if e := ac.Look[bits>>(64-JPEGLookBits)]; e != 0 {
+				rs, l = uint8(e), uint(e>>8)
+			} else if rs, l = jpegLong(ac, bits); l == 0 {
+				break blocks
+			}
+			bits <<= l
+			nb -= l
+			r, m := int(rs>>4), rs&15
+			var v int16
+			if m != 0 {
+				v = m1
+				if int64(bits) < 0 {
+					v = p1
+				}
+				bits <<= 1
+				nb--
+			} else if r != 15 {
+				run = 1 << r
+				if r > 0 {
+					run += int(bits >> (64 - uint(r)))
+					bits <<= uint(r)
+					nb -= uint(r)
+				}
+				break
+			}
+			for ; k <= se; k++ {
+				z := jpegNatural[k&63] & 63
+				c := blk[z]
+				if c == 0 {
+					if r == 0 {
+						break
+					}
+					r--
+					continue
+				}
+				if nb == 0 {
+					var ok bool
+					if bits, nb, pos, ok = jpegFill(src, bits, nb, pos); !ok {
+						break blocks
+					}
+				}
+				if int64(bits) < 0 && c&p1 == 0 {
+					if c >= 0 {
+						blk[z] = c + p1
+					} else {
+						blk[z] = c + m1
+					}
+				}
+				bits <<= 1
+				nb--
+			}
+			if m != 0 && k <= se {
+				z := jpegNatural[k&63] & 63
+				blk[z] = v
+				placed[np&63] = z
+				np++
+			}
+			k++
+		}
+		if run > 0 {
+			for ; k <= se; k++ {
+				z := jpegNatural[k&63] & 63
+				c := blk[z]
+				if c == 0 {
+					continue
+				}
+				if nb == 0 {
+					var ok bool
+					if bits, nb, pos, ok = jpegFill(src, bits, nb, pos); !ok {
+						break blocks
+					}
+				}
+				if int64(bits) < 0 && c&p1 == 0 {
+					if c >= 0 {
+						blk[z] = c + p1
+					} else {
+						blk[z] = c + m1
+					}
+				}
+				bits <<= 1
+				nb--
+			}
+			run--
+		}
+		s.Bits, s.NB, s.Pos = bits, nb, pos
+		*eobrun = run
+	}
+	if i < n {
+		blk := (*[64]int16)(coef[64*i:])
+		for _, z := range placed[:np] {
+			blk[z&63] = 0
+		}
+	}
+	return i
+}
