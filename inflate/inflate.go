@@ -7,6 +7,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"hash/crc32"
+	"math/bits"
 
 	"github.com/samyfodil/avrid/kern"
 )
@@ -25,24 +26,26 @@ var (
 )
 
 // Huffman tables are indexed by the next root bits of input (DEFLATE packs
-// codes LSB first, so codes are stored bit-reversed). An entry is
-// value<<16 | flags: the low 4 bits are the code length to consume, hufLink
-// marks a link to a subtable at value whose index width is in bits 5-8, and
-// hufBad marks a code that does not exist.
+// codes LSB first, so codes are stored bit-reversed), with entries in
+// kern.InflateFast's format; the code-length code's hold its symbols.
 const (
 	hufLink = kern.InflateLink
-	hufBad  = kern.InflateBad
+	hufExc  = kern.InflateExc
+	hufPair = kern.InflatePair
+	hufLit  = kern.InflateLit
+	hufBad  = hufExc
+	hufEOB  = kern.InflateEOB
 
 	litRoot  = kern.InflateLitRoot
 	distRoot = kern.InflateDistRoot
 	clRoot   = 7
-	// Each code longer than the root can add at most one subtable of
-	// 2^(15-root) entries.
-	litTabSize  = 1<<litRoot + 288<<(15-litRoot)
-	distTabSize = 1<<distRoot + 32<<(15-distRoot)
+	// Powers of two past the most entries a code's subtables can take,
+	// so indexes masked with them never leave the table.
+	litTabSize  = kern.InflateLitSize
+	distTabSize = kern.InflateDistSize
 )
 
-// Tables is the decoder's table space, about 90 KB: callers keep it in
+// Tables is the decoder's table space, about 21 KB: callers keep it in
 // scratch memory.
 type Tables struct {
 	lit  [litTabSize]uint32
@@ -51,10 +54,39 @@ type Tables struct {
 	lens [288 + 32]uint8
 }
 
-// buildHuffman fills tab for the code lengths in lens (0: unused symbol).
-// Over-subscribed codes are rejected; codes left incomplete decode their
-// missing codes to hufBad.
-func buildHuffman(tab []uint32, lens []uint8, root uint) error {
+// Entry templates by symbol, with the extra bits in the low byte; the
+// builder adds the code length to it and to bits 8-11.
+var (
+	litVals = func() (v [288]uint32) {
+		for s := range 256 {
+			v[s] = hufLit | uint32(s)<<16
+		}
+		v[256] = hufEOB
+		for s := range 29 {
+			v[257+s] = uint32(lenBase[s])<<16 | uint32(lenExtra[s])
+		}
+		v[286], v[287] = hufBad, hufBad
+		return v
+	}()
+	distVals = func() (v [32]uint32) {
+		for s := range 30 {
+			v[s] = distBase[s]<<16 | uint32(distExtr[s])
+		}
+		v[30], v[31] = hufBad, hufBad
+		return v
+	}()
+	clVals = func() (v [19]uint32) {
+		for s := range v {
+			v[s] = uint32(s) << 16
+		}
+		return v
+	}()
+)
+
+// buildHuffman fills tab for the code lengths in lens (0: unused symbol)
+// with the entries vals[sym]. Over-subscribed codes are rejected; codes
+// left incomplete decode their missing codes to hufBad.
+func buildHuffman(tab []uint32, lens []uint8, vals []uint32, root uint) error {
 	var count [16]uint16
 	maxLen := uint(0)
 	for _, l := range lens {
@@ -78,8 +110,10 @@ func buildHuffman(tab []uint32, lens []uint8, root uint) error {
 		next[l] = code
 	}
 	rootSize := 1 << root
-	for i := range rootSize {
-		tab[i] = hufBad
+	if left > 0 {
+		for i := range rootSize {
+			tab[i] = hufBad
+		}
 	}
 	// Subtable widths: the longest code under each root prefix.
 	used := rootSize
@@ -104,9 +138,11 @@ func buildHuffman(tab []uint32, lens []uint8, root uint) error {
 				if used+size > len(tab) {
 					return errDeflate
 				}
-				tab[p] = uint32(used)<<16 | uint32(w)<<5 | hufLink | uint32(root)
-				for i := range size {
-					tab[used+i] = hufBad
+				tab[p] = uint32(used)<<16 | uint32(w)<<8 | hufExc | hufLink | uint32(root)
+				if left > 0 {
+					for i := range size {
+						tab[used+i] = hufBad
+					}
 				}
 				used += size
 			}
@@ -119,29 +155,42 @@ func buildHuffman(tab []uint32, lens []uint8, root uint) error {
 		r := uint32(reverse(next[l], uint(l)))
 		next[l]++
 		if uint(l) <= root {
+			e := vals[sym] + uint32(l)*0x101
 			for i := r; i < uint32(rootSize); i += 1 << l {
-				tab[i] = uint32(sym)<<16 | uint32(l)
+				tab[i] = e
 			}
 			continue
 		}
 		link := tab[r&(1<<root-1)]
-		sub, w := link>>16, (link>>5)&15
+		sub, w := link>>16, (link>>8)&15
 		sl := uint(l) - root
+		e := vals[sym] + uint32(sl)*0x101
 		for i := r >> root; i < 1<<w; i += 1 << sl {
-			tab[sub+i] = uint32(sym)<<16 | uint32(sl)
+			tab[sub+i] = e
 		}
 	}
 	return nil
 }
 
-func reverse(code uint16, n uint) uint16 {
-	var r uint16
-	for range n {
-		r = r<<1 | code&1
-		code >>= 1
+// pairLiterals joins each root entry of a literal/length table that is a
+// literal whose bits leave room for the whole code of another literal
+// into one entry for both. It goes down, so the entry for the bits after
+// the first code is still a single one when it is read.
+func pairLiterals(tab []uint32) {
+	tab = tab[:1<<litRoot]
+	for i := len(tab) - 1; i >= 0; i-- {
+		e := tab[i]
+		n1 := e & 0xff
+		e2 := tab[i>>n1&(1<<litRoot-1)]
+		p := e2<<8&0xff000000 | e&0x00ff0000 | hufLit | hufPair | n1<<8 | (n1 + e2&0xff)
+		if e&e2&hufLit != 0 && n1+e2&0xff <= litRoot {
+			e = p
+		}
+		tab[i] = e
 	}
-	return r
 }
+
+func reverse(code uint16, n uint) uint16 { return bits.Reverse16(code) >> (16 - n) }
 
 var (
 	lenBase  = [29]uint16{3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, 17, 19, 23, 27, 31, 35, 43, 51, 59, 67, 83, 99, 115, 131, 163, 195, 227, 258}
@@ -192,22 +241,22 @@ func (f *inflater) take(n uint) uint32 {
 	return v
 }
 
-// decodeSym reads one symbol with tab (root bits wide). The caller has
-// refilled.
-func (f *inflater) decodeSym(tab []uint32, root uint) (uint32, bool) {
+// decodeSym reads one entry with tab (root bits wide) and takes its code's
+// bits: a literal's, without the extra bits of a length or distance. The
+// caller has refilled.
+func (f *inflater) decodeSym(tab []uint32, root uint) uint32 {
 	e := tab[f.bits&(1<<root-1)]
 	if e&hufLink != 0 {
 		f.bits >>= root
 		f.nb -= root
-		e = tab[e>>16+uint32(f.bits&(1<<((e>>5)&15)-1))]
+		e = tab[(e>>16+uint32(f.bits)&(1<<(e>>8&15)-1))&uint32(len(tab)-1)]
 	}
-	if e&hufBad != 0 {
-		return 0, false
+	if e&hufExc == 0 {
+		n := uint(e >> 8 & 15)
+		f.bits >>= n
+		f.nb -= n
 	}
-	n := uint(e & 15)
-	f.bits >>= n
-	f.nb -= n
-	return e >> 16, true
+	return e
 }
 
 // Zlib decompresses the zlib stream in into out, which it must fill
@@ -363,7 +412,14 @@ func (f *inflater) stored() error {
 }
 
 func (f *inflater) fixed() error {
-	l := f.t.lens[:288]
+	copy(f.t.lit[:], fixedLit[:])
+	copy(f.t.dist[:], fixedDist[:])
+	return f.codes()
+}
+
+// The tables of the fixed codes, which take no subtables.
+var fixedLit, fixedDist = func() (lit [1 << litRoot]uint32, dist [1 << distRoot]uint32) {
+	var l [288]uint8
 	for i := range l {
 		switch {
 		case i < 144:
@@ -376,18 +432,16 @@ func (f *inflater) fixed() error {
 			l[i] = 8
 		}
 	}
-	if err := buildHuffman(f.t.lit[:], l, litRoot); err != nil {
-		return err
-	}
-	d := f.t.lens[288:]
+	var d [30]uint8
 	for i := range d {
 		d[i] = 5
 	}
-	if err := buildHuffman(f.t.dist[:], d[:30], distRoot); err != nil {
-		return err
+	if buildHuffman(lit[:], l[:], litVals[:], litRoot) != nil || buildHuffman(dist[:], d[:], distVals[:], distRoot) != nil {
+		panic("inflate: fixed codes")
 	}
-	return f.codes()
-}
+	pairLiterals(lit[:])
+	return lit, dist
+}()
 
 func (f *inflater) dynamic() error {
 	f.refill()
@@ -400,16 +454,17 @@ func (f *inflater) dynamic() error {
 		f.refill()
 		cl[clOrder[i]] = uint8(f.take(3))
 	}
-	if err := buildHuffman(f.t.cl[:], cl[:], clRoot); err != nil {
+	if err := buildHuffman(f.t.cl[:], cl[:], clVals[:], clRoot); err != nil {
 		return err
 	}
 	lens := f.t.lens[:nlit+ndist]
 	for i := 0; i < len(lens); {
 		f.refill()
-		sym, ok := f.decodeSym(f.t.cl[:], clRoot)
-		if !ok || f.overrun() {
+		e := f.decodeSym(f.t.cl[:], clRoot)
+		if e&hufExc != 0 || f.overrun() {
 			return errDeflate
 		}
+		sym := e >> 16
 		if sym < 16 {
 			lens[i] = uint8(sym)
 			i++
@@ -439,83 +494,67 @@ func (f *inflater) dynamic() error {
 	if lens[256] == 0 {
 		return errDeflate
 	}
-	if err := buildHuffman(f.t.lit[:], lens[:nlit], litRoot); err != nil {
+	if err := buildHuffman(f.t.lit[:], lens[:nlit], litVals[:], litRoot); err != nil {
 		return err
 	}
-	if err := buildHuffman(f.t.dist[:], lens[nlit:], distRoot); err != nil {
+	pairLiterals(f.t.lit[:])
+	if err := buildHuffman(f.t.dist[:], lens[nlit:], distVals[:], distRoot); err != nil {
 		return err
 	}
 	return f.codes()
 }
 
 // codes decodes one block of literal/length and distance codes: with
-// kern.InflateCodes while input and output room last, then here.
+// kern.InflateFast while input and output room last, then here.
 func (f *inflater) codes() error {
-	lit, dist := f.t.lit[:], f.t.dist[:]
-	s := kern.InflateState{Bits: f.bits, NB: f.nb, Pos: f.pos, Op: f.op}
-	r := kern.InflateCodes(&s, f.in, f.out, lit, dist)
-	if r == kern.InflateCorrupt {
+	st := kern.InflateState{Bits: f.bits, NB: f.nb, Pos: f.pos, Op: f.op}
+	switch kern.InflateFast(&st, f.in, f.out, &f.t.lit, &f.t.dist) {
+	case kern.InflateCorrupt:
 		return errDeflate
-	}
-	f.bits, f.nb, f.pos, f.op = s.Bits, s.NB, s.Pos, s.Op
-	if r == kern.InflateEnd {
+	case kern.InflateEnd:
+		f.bits, f.nb, f.pos, f.op = st.Bits, st.NB, st.Pos, st.Op
 		return nil
 	}
+	f.bits, f.nb, f.pos, f.op = st.Bits, st.NB, st.Pos, st.Op
+	lit, dist := f.t.lit[:], f.t.dist[:]
 	out, op := f.out, f.op
 	for {
 		f.refill()
-		e := lit[f.bits&(1<<litRoot-1)]
-		if e&hufLink != 0 {
-			f.bits >>= litRoot
-			f.nb -= litRoot
-			e = lit[e>>16+uint32(f.bits&(1<<((e>>5)&15)-1))]
-		}
-		if e&hufBad != 0 {
-			return errDeflate
-		}
-		n := uint(e & 15)
-		f.bits >>= n
-		f.nb -= n
-		sym := e >> 16
-		if sym < 256 {
+		e := f.decodeSym(lit, litRoot)
+		if e&hufLit != 0 {
 			if op == len(out) {
 				return errTooMuch
 			}
-			out[op] = byte(sym)
+			out[op] = byte(e >> 16)
 			op++
 			continue
 		}
-		if sym == 256 {
+		if e&hufExc != 0 {
+			if e&^0xfff != hufEOB {
+				return errDeflate
+			}
+			f.take(uint(e >> 8 & 15))
 			f.op = op
 			return nil
 		}
-		sym -= 257
-		if sym >= 29 {
+		length := int(e>>16) + int(f.take(uint(e&0xff-e>>8&15)))
+		d := f.decodeSym(dist, distRoot)
+		if d&hufExc != 0 {
 			return errDeflate
 		}
-		length := int(lenBase[sym]) + int(f.take(uint(lenExtra[sym])))
-		ds, ok := f.decodeSym(dist, distRoot)
-		if !ok || ds >= 30 {
-			return errDeflate
-		}
-		d := int(distBase[ds]) + int(f.take(uint(distExtr[ds])))
+		dd := int(d>>16) + int(f.take(uint(d&0xff-d>>8&15)))
 		if f.overrun() {
 			return errTruncated
 		}
-		if d > op {
+		if dd > op {
 			return errDeflate
 		}
 		if op+length > len(out) {
 			return errTooMuch
 		}
-		src := op - d
-		if d >= length {
+		src := op - dd
+		if dd >= length {
 			copy(out[op:op+length], out[src:src+length])
-		} else if d >= 8 && op+length+8 <= cap(out) {
-			o := out[:cap(out)]
-			for i := 0; i < length; i += 8 {
-				binary.LittleEndian.PutUint64(o[op+i:], binary.LittleEndian.Uint64(o[src+i:]))
-			}
 		} else {
 			for i := range length {
 				out[op+i] = out[src+i]

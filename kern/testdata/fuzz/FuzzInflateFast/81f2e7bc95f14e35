@@ -1,0 +1,6 @@
+go test fuzz v1
+uint64(122)
+uint16(3017)
+uint16(32958)
+uint16(29892)
+bool(false)

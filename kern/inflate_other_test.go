@@ -2,4 +2,4 @@
 
 package kern
 
-func withInflateBMI2(on bool, f func()) { f() }
+func withInflateAsm(f func()) { f() }

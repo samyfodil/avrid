@@ -91,7 +91,7 @@ func imageRows(r *rand.Rand, n int) []byte {
 var kinds = []string{"random", "runs", "periods", "text", "image", "far"}
 
 // TestZlibStdlib decodes what compress/zlib makes, at every level, at
-// sizes around the room kern.InflateCodes needs and past its chunks.
+// sizes around the room the fast loop needs.
 func TestZlibStdlib(t *testing.T) {
 	r := rand.New(rand.NewPCG(5, 6))
 	var sizes []int

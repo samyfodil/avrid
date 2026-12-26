@@ -3,21 +3,33 @@ package kern
 import "encoding/binary"
 
 // DEFLATE's Huffman tables, as package inflate builds them, are indexed by
-// the next InflateLitRoot (literal/length) or InflateDistRoot (distance) bits
-// of input, LSB first. An entry is value<<16 | flags: the low 4 bits are the
-// bits the code takes, InflateLink marks a link to the subtable at value,
-// indexed by as many more bits as bits 5-8 say, and InflateBad marks a code
-// that does not exist.
+// the next InflateLitRoot (literal/length) or InflateDistRoot (distance)
+// bits of input, LSB first, and hold InflateLitSize and InflateDistSize
+// entries: past the root, the subtables. An entry's low byte is the bits
+// it takes: its code's, plus the extra bits of a length or distance, or
+// both codes of two literals. Bits 8-11 are the code's own length (the
+// first literal's, for two), or a link's subtable index width. The flags
+// are in bits 12-15 and the value in the top half: a literal byte (and
+// the second literal above it), a length or distance base, or a link's
+// subtable offset. An InflateExc entry without InflateLink is the end of
+// block when its value is 1 and a code that does not exist when it is 0.
+// As in DEFLATE, a length with its extra bits is at most 258.
 const (
-	InflateLink     = 1 << 4
-	InflateBad      = 1 << 9
-	InflateLitRoot  = 10
+	InflateLink = 1 << 12
+	InflateExc  = 1 << 13
+	InflatePair = 1 << 14
+	InflateLit  = 1 << 15
+	InflateEOB  = InflateExc | 1<<16
+
+	InflateLitRoot  = 11
 	InflateDistRoot = 8
+	InflateLitSize  = 1 << 12
+	InflateDistSize = 1 << 10
 )
 
-// InflateCodes' results.
+// InflateFast's results.
 const (
-	// InflateMore: less input or output room is left than a code may
+	// InflateMore: less input or output room is left than a step may
 	// need, and the caller finishes the block.
 	InflateMore = iota
 	// InflateEnd: the end-of-block code was decoded.
@@ -38,38 +50,31 @@ type InflateState struct {
 	Op   int
 }
 
-const (
-	// inflateRoom is the output room a code needs: a 258-byte match, and a
-	// 16-byte store from its last byte.
-	inflateRoom  = 258 + 16
-	inflateChunk = 16 << 10
-)
+// InflateRoom is the output room a step needs: two literals and a 258-byte
+// match copied 16 bytes at a time.
+const InflateRoom = 4 + 272 + 4
 
-var (
-	inflateLenBase   = [29]uint16{3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, 17, 19, 23, 27, 31, 35, 43, 51, 59, 67, 83, 99, 115, 131, 163, 195, 227, 258}
-	inflateLenExtra  = [29]uint8{0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 0}
-	inflateDistBase  = [30]uint16{1, 2, 3, 4, 5, 7, 9, 13, 17, 25, 33, 49, 65, 97, 129, 193, 257, 385, 513, 769, 1025, 1537, 2049, 3073, 4097, 6145, 8193, 12289, 16385, 24577}
-	inflateDistExtra = [30]uint8{0, 0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10, 11, 11, 12, 12, 13, 13}
-)
+const inflateChunk = 16 << 10
 
-// InflateCodes decodes the literal/length and distance codes of a DEFLATE
-// block from in into out, from s, with the tables lit and dist, whose codes
-// take at most 15 bits as DEFLATE's do. out also holds the window: a match
-// copies from before s.Op. Before each code, it tops s.Bits up as package
-// inflate does: it ORs in the 8 bytes at s.Pos shifted left by s.NB,
-// advances s.Pos by (63-s.NB)/8 and sets s.NB to s.NB|56. It stops before
-// a code when fewer than 8 bytes of in are left at s.Pos or fewer than 274
+// InflateFast decodes the literal/length and distance codes of a DEFLATE
+// block from in into out, from s, with the tables lit and dist. out also
+// holds the window: a match copies from before s.Op. Each step tops s.Bits
+// up as package inflate does: it ORs in the 8 bytes at s.Pos shifted left
+// by s.NB, advances s.Pos by (63-s.NB)/8 and sets s.NB to s.NB|56; then it
+// decodes up to three literals, or a length and distance after one or two
+// of them, refilling once more before those. It stops before a step when
+// fewer than 8 bytes of in are left at s.Pos or fewer than InflateRoom
 // bytes of out at s.Op, and returns InflateMore; the caller decodes the
 // rest. Bytes of out past s.Op may be overwritten.
-func InflateCodes(s *InflateState, in, out []byte, lit, dist []uint32) int {
-	if len(lit) < 1<<InflateLitRoot || len(dist) < 1<<InflateDistRoot {
-		panic("kern: inflate tables too small")
-	}
-	if s.NB > 63 || s.Pos < 0 || s.Op < 0 {
+func InflateFast(s *InflateState, in, out []byte, lit *[InflateLitSize]uint32, dist *[InflateDistSize]uint32) int {
+	if s.NB > 63 || s.Pos < 0 || s.Op < 0 || s.Pos > len(in) {
 		panic("kern: bad inflate state")
 	}
+	end := len(out) - InflateRoom
+	if !inflateAsm {
+		return inflateFastRef(s, in, out, lit, dist, end)
+	}
 	for {
-		end := len(out) - inflateRoom
 		if s.Pos > len(in)-8 || s.Op > end {
 			return InflateMore
 		}
@@ -79,84 +84,156 @@ func InflateCodes(s *InflateState, in, out []byte, lit, dist []uint32) int {
 	}
 }
 
-// inflateCodesRef is the kernel's reference: InflateCodes for as long as
-// s.Pos <= len(in)-8 and s.Op <= end, with end at most len(out)-274. With
-// end len(out)-274, it is InflateCodes.
-func inflateCodesRef(s *InflateState, in, out []byte, lit, dist []uint32, end int) int {
-	bits, nb, pos, op := s.Bits, s.NB, s.Pos, s.Op
-	r := InflateMore
-	for pos <= len(in)-8 && op <= end {
-		bits |= binary.LittleEndian.Uint64(in[pos:]) << nb
-		pos += int(63-nb) >> 3
-		nb |= 56
+// For a distance d under 8, repeatWord[d] repeats a d-byte value across a
+// word by multiplication. A word of the repeating pattern shifted right
+// and left by rotateWord[d][0] and [1] bits and joined is the word after
+// it, and by [2] and [3] the word 16 bytes on.
+var (
+	repeatWord = [8]uint64{1: 0x0101010101010101, 2: 0x0001000100010001, 3: 0x0001000001000001, 4: 0x0000000100000001, 5: 1<<40 | 1, 6: 1<<48 | 1, 7: 1<<56 | 1}
+	rotateWord = func() (t [8][4]uint8) {
+		for d := 1; d < 8; d++ {
+			r8, r16 := 8%d, 16%d
+			t[d] = [4]uint8{uint8(8 * r8), uint8(8 * (d - r8)), uint8(8 * r16), uint8(8 * (d - r16))}
+		}
+		return t
+	}()
+)
 
+// inflateFastRef is the kernel's reference: InflateFast for as long as
+// s.Pos <= len(in)-8 and s.Op <= end before each step, with end at most
+// len(out)-InflateRoom.
+func inflateFastRef(s *InflateState, in, out []byte, lit *[InflateLitSize]uint32, dist *[InflateDistSize]uint32, end int) int {
+	bits, nb, op := s.Bits, s.NB, s.Op
+	in0 := in
+	in = in[s.Pos:]
+	r := InflateMore
+	for len(in) >= 8 && op <= end {
+		// At least 56 bits after a refill: three literals of at most
+		// InflateLitRoot bits each, or a length and a distance with their extra
+		// bits, 48 at most.
+		bits |= binary.LittleEndian.Uint64(in) << (nb & 63)
+		in = in[(63-nb)>>3:]
+		nb |= 56
 		e := lit[bits&(1<<InflateLitRoot-1)]
-		if e&InflateLink != 0 {
+		if e&InflateLit != 0 {
+			bits >>= e & 63
+			nb -= uint(e & 63)
+			binary.LittleEndian.PutUint16(out[op:], uint16(e>>16))
+			op += 1 + int(e>>14&1)
+			e = lit[bits&(1<<InflateLitRoot-1)]
+			if e&InflateLit != 0 {
+				bits >>= e & 63
+				nb -= uint(e & 63)
+				binary.LittleEndian.PutUint16(out[op:], uint16(e>>16))
+				op += 1 + int(e>>14&1)
+				e = lit[bits&(1<<InflateLitRoot-1)]
+				if e&InflateLit != 0 {
+					bits >>= e & 63
+					nb -= uint(e & 63)
+					binary.LittleEndian.PutUint16(out[op:], uint16(e>>16))
+					op += 1 + int(e>>14&1)
+					continue
+				}
+			}
+			// The refill keeps the low bits, so e stays the entry.
+			if len(in) < 8 {
+				break
+			}
+			bits |= binary.LittleEndian.Uint64(in) << (nb & 63)
+			in = in[(63-nb)>>3:]
+			nb |= 56
+		}
+		if e&InflateExc != 0 {
+			if e&InflateLink == 0 {
+				if e != InflateEOB|e&0xfff {
+					return InflateCorrupt
+				}
+				bits >>= e & 63
+				nb -= uint(e & 63)
+				r = InflateEnd
+				break
+			}
 			bits >>= InflateLitRoot
 			nb -= InflateLitRoot
-			i := int(e>>16) + int(bits&(1<<((e>>5)&15)-1))
-			if i >= len(lit) {
+			e = lit[(e>>16+uint32(bits)&(1<<(e>>8&15)-1))&(InflateLitSize-1)]
+			if e&InflateLit != 0 {
+				bits >>= e & 63
+				nb -= uint(e & 63)
+				out[op] = byte(e >> 16)
+				op++
+				continue
+			}
+			if e&InflateExc != 0 {
+				if e != InflateEOB|e&0xfff {
+					return InflateCorrupt
+				}
+				bits >>= e & 63
+				nb -= uint(e & 63)
+				r = InflateEnd
+				break
+			}
+		}
+		saved := bits
+		bits >>= e & 63
+		nb -= uint(e & 63)
+		length := int(e>>16) + int(saved&(1<<(e&63)-1)>>(e>>8&15))
+
+		d := dist[bits&(1<<InflateDistRoot-1)]
+		if d&InflateExc != 0 {
+			if d&InflateLink == 0 {
 				return InflateCorrupt
 			}
-			e = lit[i]
-		}
-		if e&InflateBad != 0 {
-			return InflateCorrupt
-		}
-		n := uint(e & 15)
-		bits >>= n
-		nb -= n
-		sym := e >> 16
-		if sym < 256 {
-			out[op] = byte(sym)
-			op++
-			continue
-		}
-		if sym == 256 {
-			r = InflateEnd
-			break
-		}
-		sym -= 257
-		if sym >= 29 {
-			return InflateCorrupt
-		}
-		n = uint(inflateLenExtra[sym])
-		length := int(inflateLenBase[sym]) + int(bits&(1<<n-1))
-		bits >>= n
-		nb -= n
-
-		e = dist[bits&(1<<InflateDistRoot-1)]
-		if e&InflateLink != 0 {
 			bits >>= InflateDistRoot
 			nb -= InflateDistRoot
-			i := int(e>>16) + int(bits&(1<<((e>>5)&15)-1))
-			if i >= len(dist) {
+			d = dist[(d>>16+uint32(bits)&(1<<(d>>8&15)-1))&(InflateDistSize-1)]
+			if d&InflateExc != 0 {
 				return InflateCorrupt
 			}
-			e = dist[i]
 		}
-		if e&InflateBad != 0 {
+		saved = bits
+		bits >>= d & 63
+		nb -= uint(d & 63)
+		dd := int(d>>16) + int(saved&(1<<(d&63)-1)>>(d>>8&15))
+		if dd > op {
 			return InflateCorrupt
 		}
-		n = uint(e & 15)
-		bits >>= n
-		nb -= n
-		ds := e >> 16
-		if ds >= 30 {
-			return InflateCorrupt
-		}
-		n = uint(inflateDistExtra[ds])
-		d := int(inflateDistBase[ds]) + int(bits&(1<<n-1))
-		bits >>= n
-		nb -= n
-		if d > op {
-			return InflateCorrupt
-		}
-		for i := range length {
-			out[op+i] = out[op-d+i]
+		src := op - dd
+		switch {
+		case dd >= 16:
+			binary.LittleEndian.PutUint64(out[op:], binary.LittleEndian.Uint64(out[src:]))
+			for i := 8; i < length; i += 16 {
+				binary.LittleEndian.PutUint64(out[op+i:], binary.LittleEndian.Uint64(out[src+i:]))
+				binary.LittleEndian.PutUint64(out[op+i+8:], binary.LittleEndian.Uint64(out[src+i+8:]))
+			}
+		case dd >= 8:
+			for i := 0; i < length; i += 8 {
+				binary.LittleEndian.PutUint64(out[op+i:], binary.LittleEndian.Uint64(out[src+i:]))
+			}
+		default:
+			// The distance's bytes repeated to a word. When 8 is not a
+			// multiple of the distance, the next word and the one 16
+			// bytes on are rotations of the pattern: the word shifted
+			// right and left by rotateWord's bits and joined.
+			w := (binary.LittleEndian.Uint64(out[src:]) & (1<<(8*dd) - 1)) * repeatWord[dd]
+			binary.LittleEndian.PutUint64(out[op:], w)
+			if 8%dd == 0 {
+				for i := 8; i < length; i += 16 {
+					binary.LittleEndian.PutUint64(out[op+i:], w)
+					binary.LittleEndian.PutUint64(out[op+i+8:], w)
+				}
+				break
+			}
+			t := &rotateWord[dd]
+			r8, l8, r16, l16 := uint(t[0]), uint(t[1]), uint(t[2]), uint(t[3])
+			w1, w2 := w>>r8|w<<l8, w>>r16|w<<l16
+			for i := 8; i < length; i += 16 {
+				binary.LittleEndian.PutUint64(out[op+i:], w1)
+				binary.LittleEndian.PutUint64(out[op+i+8:], w2)
+				w1, w2 = w1>>r16|w1<<l16, w2>>r16|w2<<l16
+			}
 		}
 		op += length
 	}
-	s.Bits, s.NB, s.Pos, s.Op = bits, nb, pos, op
+	s.Bits, s.NB, s.Pos, s.Op = bits, nb, len(in0)-len(in), op
 	return r
 }

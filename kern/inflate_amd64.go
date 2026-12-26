@@ -2,15 +2,11 @@ package kern
 
 import "golang.org/x/sys/cpu"
 
-// inflateBMI2 selects inflateCodesBMI2, which shifts and masks with BMI2.
-var inflateBMI2 = cpu.X86.HasBMI2
+// inflateAsm selects the kernel, which shifts with BMI2 and repeats
+// short-distance matches with SSSE3 shuffles.
+var inflateAsm = cpu.X86.HasBMI2 && cpu.X86.HasSSSE3
 
+// inflateKernel is inflateFastRef in assembly.
+//
 //go:noescape
-func inflateCodesBMI2(s *InflateState, in, out []byte, lit, dist []uint32, end int) int
-
-func inflateKernel(s *InflateState, in, out []byte, lit, dist []uint32, end int) int {
-	if inflateBMI2 {
-		return inflateCodesBMI2(s, in, out, lit, dist, end)
-	}
-	return inflateCodes(s, in, out, lit, dist, end)
-}
+func inflateKernel(s *InflateState, in, out []byte, lit *[InflateLitSize]uint32, dist *[InflateDistSize]uint32, end int) int
