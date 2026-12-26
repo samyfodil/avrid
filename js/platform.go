@@ -360,13 +360,21 @@ func (r *Runtime) web(g, api wjs.Value) error {
 	if r.trustedText, err = out.Get("trustedText"); err != nil {
 		return err
 	}
-	r.vm.SetModifyCodeGenerationFromStringsCallback(r.codeGeneration)
 	if r.classCall, err = out.Get("classCall"); err != nil {
 		return err
 	}
-	r.vm.SetClassCallCallback(r.classCalled)
+	r.hookVM()
 	r.renamed, err = out.Get("renamed")
 	return err
+}
+
+// hookVM has the VM call r's code generation and class call callbacks, as
+// it calls those of the last window set up in it; a frame's window that
+// closes gives them back to the VM's own.
+func (r *Runtime) hookVM() {
+	r.vm.SetModifyCodeGenerationFromStringsCallback(r.codeGeneration)
+	r.vm.SetClassCallCallback(r.classCalled)
+	r.vmRuntime().hooked = r
 }
 
 // classCalled is the class call callback of the page's VM: the platform's
@@ -687,18 +695,30 @@ func (r *Runtime) webHost() wjs.Value {
 	// with the global object of the context whose code called it before
 	// its own arguments, as a Blink binding knows the window that called
 	// it, which web.js's own function, running in its own window's
-	// realm, would not.
+	// realm, would not. Its functions are those of a template, each
+	// carrying function 2 on itself, so that none pins what the realm of
+	// the window it is for holds.
 	set("incumbent", func(c wjs.FunctionCall) (wjs.Value, error) {
-		name, impl := c.Argument(0).String(), c.Argument(2).Keep()
-		f, err := r.vm.NewLentFunction(name, r.lend(name, func(c wjs.FunctionCall) (wjs.Value, error) {
-			g, err := r.vm.IncumbentGlobal()
+		if r.incumbents == nil {
+			l := r.held(nil, func(c wjs.FunctionCall) (wjs.Value, error) {
+				g, err := r.vm.IncumbentGlobal()
+				if err != nil {
+					return wjs.Value{}, err
+				}
+				return c.Data.Call(c.This, append([]wjs.Value{g}, c.Arguments...)...)
+			}, nil)
+			tmpl, err := r.vm.NewFunctionTemplate("", 0, l.body("incumbent"))
 			if err != nil {
 				return wjs.Value{}, err
 			}
-			return impl.Call(c.This, append([]wjs.Value{g}, c.Arguments...)...)
-		}))
+			r.incumbents = tmpl
+		}
+		f, err := r.incumbents.New(c.Argument(2))
 		if err == nil {
 			err = f.DefineDataProperty("length", c.Argument(1), false, false, true)
+		}
+		if err == nil {
+			err = f.DefineDataProperty("name", c.Argument(0), false, false, true)
 		}
 		return f, err
 	})

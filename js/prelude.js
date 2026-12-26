@@ -307,9 +307,12 @@ function release() {
 	queueMicrotask(() => { releasing = false; });
 }
 
+// The WeakRefs the tables the windows of the VM share hold are the first
+// window's, so that none keeps the realm of a window that closed.
+const SharedWeakRef = S.WeakRef ??= WeakRef;
 function weak(o) {
 	release();
-	return new WeakRef(o);
+	return new SharedWeakRef(o);
 }
 
 function deref(w) {
@@ -2621,7 +2624,7 @@ class CSSComputedStyle {
 	// matches styles once.
 	#list() {
 		if (!this.#names) {
-			this.#names = this.#el.isConnected ? S.typedomModule().computedNames(this.#el) : [];
+			this.#names = this.#el.isConnected ? typedomModule().computedNames(this.#el) : [];
 			queueMicrotask(() => { this.#names = null; });
 		}
 		return this.#names;
@@ -3154,7 +3157,7 @@ class Element extends Node {
 	matches(sel) { return select(this, 'matches', h.matches, String(sel)); }
 	webkitMatchesSelector(sel) { return select(this, 'webkitMatchesSelector', h.matches, String(sel)); }
 	closest(sel) { return wrap(select(this, 'closest', h.closest, String(sel))); }
-	computedStyleMap() { return S.typedomModule().computedStyleMap(this); }
+	computedStyleMap() { return typedomModule().computedStyleMap(this); }
 	getBoundingClientRect() {
 		const b = h.bounds(ref(this));
 		return b ? new DOMRect(b[0], b[1], b[2], b[3]) : new DOMRect();
@@ -3812,7 +3815,7 @@ class HTMLElement extends Element {
 		return s;
 	}
 	set style(v) { this.setAttribute('style', v); }
-	get attributeStyleMap() { return S.typedomModule().attributeStyleMap(this); }
+	get attributeStyleMap() { return typedomModule().attributeStyleMap(this); }
 	get dataset() {
 		let d = datasets.get(this);
 		if (!d) datasets.set(this, d = datasetProxy(this));
@@ -3989,7 +3992,7 @@ for (const p of ['role', 'ariaAtomic', 'ariaAutoComplete', 'ariaBrailleLabel', '
 class SVGElement extends Element {
 	get style() { return Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'style').get.call(this); }
 	set style(v) { this.setAttribute('style', v); }
-	get attributeStyleMap() { return S.typedomModule().attributeStyleMap(this); }
+	get attributeStyleMap() { return typedomModule().attributeStyleMap(this); }
 	get dataset() { return Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'dataset').get.call(this); }
 	focus(options = undefined) { h.focus(ref(this), focusOptions('SVGElement', options)); }
 	blur() { h.blur(ref(this)); }
@@ -4000,7 +4003,7 @@ class SVGElement extends Element {
 class MathMLElement extends Element {
 	get style() { return Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'style').get.call(this); }
 	set style(v) { this.setAttribute('style', v); }
-	get attributeStyleMap() { return S.typedomModule().attributeStyleMap(this); }
+	get attributeStyleMap() { return typedomModule().attributeStyleMap(this); }
 	get dataset() { return Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'dataset').get.call(this); }
 	focus(options = undefined) { h.focus(ref(this), focusOptions('MathMLElement', options)); }
 	blur() { h.blur(ref(this)); }
@@ -4186,7 +4189,8 @@ const svgInterfaces = {
 	View: ['view', 'Element', 'viewBox:R preserveAspectRatio:P zoomAndPan=', 'SVG_ZOOMANDPAN_UNKNOWN=0 SVG_ZOOMANDPAN_DISABLE=1 SVG_ZOOMANDPAN_MAGNIFY=2'],
 };
 const svgClasses = new Map();
-const svgdom = () => S.svgdomModule();
+let typedomModule, svgdomModule;
+const svgdom = () => svgdomModule();
 // svgOrders are the names of each SVG interface's members in Chrome's
 // order, which svgOrder puts their prototypes in once the platform has
 // added its own.
@@ -4226,7 +4230,7 @@ const svgOrders = new Map();
 }
 // Constants, which cannot be moved once defined, go on the prototypes
 // here, after their attributes.
-S.svgOrder = () => {
+const svgOrder = () => {
 	for (const [p, [fields, consts, methods]] of svgOrders) {
 		const move = k => {
 			const d = Object.getOwnPropertyDescriptor(p, k);
@@ -12053,7 +12057,7 @@ function fireNative(t, ev) {
 return {
 	api: {
 		DOMException, QuotaExceededError, Event, EventTarget, Element, Node, Document, DOMRect, document, setTimer, clearTimer, reportError, eventHandlers, builtins, onListen, accessors, unforgeable, shared: S,
-		illegal, below, interfaceOf, needs, platform, fileList, listFiles, DOMRectReadOnly, DOMPoint, DOMPointReadOnly, DOMQuad,
+		illegal, below, interfaceOf, needs, platform, fileList, listFiles, DOMRectReadOnly, DOMPoint, DOMPointReadOnly, DOMQuad, svgOrder,
 		// typedomHost is what CSS Typed OM reads and writes styles with.
 		typedomHost: {
 			declarations, setDeclarations, expanded, isShorthand, longhands, propName,
@@ -12067,6 +12071,9 @@ return {
 			},
 		},
 		setEventClass(f) { eventClass = f; },
+		// setModules gives the window's loaders of CSS Typed OM and of the
+		// SVG DOM, which load them in its realm.
+		setModules(typedom, svgdom) { typedomModule = typedom; svgdomModule = svgdom; },
 		setFileOf(f) { fileOf = f; },
 		// interfacesMade notes the window's interfaces made, those on it.
 		interfacesMade() {
@@ -12133,6 +12140,8 @@ return {
 	// handle target and document doc, which closed, and its timers.
 	forgetWindow(target, doc, id) {
 		for (const [tid, t] of timers) if (t.win === target) clearTimer(tid);
+		const w = winOf.get(target);
+		for (const e of S.windows ?? []) if (e.g === w) S.windows.delete(e);
 		winOf.delete(target);
 		makers.delete(doc);
 		S.sameVM?.delete(id);

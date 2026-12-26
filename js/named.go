@@ -12,7 +12,7 @@ import wjs "github.com/samyfodil/warp/js"
 // without asking. Blink makes it the same way, with named property
 // handlers on an object template.
 func (r *Runtime) windowProperties(c wjs.FunctionCall) (wjs.Value, error) {
-	return r.vm.NewInterceptedObject(windowNamed{r, c.Argument(0).Keep(), c.Argument(1).Keep()}, nil, c.Argument(0))
+	return r.vm.NewInterceptedObject(r.hold(nil, windowNamed{r, c.Argument(0).Keep(), c.Argument(1).Keep()}), nil, c.Argument(0))
 }
 
 type windowNamed struct {
@@ -91,23 +91,32 @@ var _ wjs.Interceptor = windowNamed{}
 // property of already, as location, keeps it.
 func (r *Runtime) namedDocument(c wjs.FunctionCall) (wjs.Value, error) {
 	doc, resolve := c.Argument(0).Keep(), c.Argument(1).Keep()
+	// The engine keeps the accessors of the properties, which reach what
+	// they read through l.
+	l := r.held(nil, func(c wjs.FunctionCall) (wjs.Value, error) {
+		ns := r.page.DocumentNamed(c.Argument(0).String(), r.named[:0])
+		r.named = ns[:0]
+		if len(ns) == 0 {
+			return wjs.Value{}, nil
+		}
+		hs := make([]wjs.Value, len(ns))
+		for i, n := range ns {
+			hs[i] = r.handleOf(n)
+		}
+		clear(ns)
+		arr, err := r.vm.NewArray(hs...)
+		if err != nil {
+			return wjs.Value{}, err
+		}
+		return resolve.Call(wjs.Value{}, arr)
+	}, nil)
 	get := func(name string) func() (wjs.Value, error) {
 		return func() (wjs.Value, error) {
-			ns := r.page.DocumentNamed(name, r.named[:0])
-			r.named = ns[:0]
-			if len(ns) == 0 {
+			r, fn := l.r, l.fn
+			if r == nil {
 				return wjs.Value{}, nil
 			}
-			hs := make([]wjs.Value, len(ns))
-			for i, n := range ns {
-				hs[i] = r.handleOf(n)
-			}
-			clear(ns)
-			arr, err := r.vm.NewArray(hs...)
-			if err != nil {
-				return wjs.Value{}, err
-			}
-			return resolve.Call(wjs.Value{}, arr)
+			return fn(wjs.FunctionCall{Arguments: []wjs.Value{r.val(name)}})
 		}
 	}
 	r.page.WatchDocumentNames(func(name string, added bool) {

@@ -36,6 +36,15 @@ type blankWin struct {
 	// events.
 	visibility wjs.Value
 	unloaded   bool
+	// clockDate is its web.js's, which the clock tells the time it sets,
+	// and lents its host functions.
+	clockDate wjs.Value
+	lents     []*lent
+	// webHost is the host object of its web.js.
+	webHost wjs.Value
+	// held are what the engine keeps of the Go of its realm's objects,
+	// which let go of it as the window is dropped.
+	held lents
 	// frameKeys are the properties its global has for its frames.
 	frameKeys []string
 	// stream is the parser document.open made, writes the writes of the
@@ -102,12 +111,23 @@ func (r *Runtime) blankFor(el page.Node, make bool) *blankWin {
 // wrapIn is the wrap of the realm whose host object is h, which makes
 // the objects of nodes there; undefined for the page's own.
 func (r *Runtime) wrapIn(h wjs.Value) wjs.Value {
-	for _, b := range r.blanks {
-		if b.host.StrictEquals(h) {
-			return b.wrap
-		}
+	if b := r.blankOfHost(h); b != nil {
+		return b.wrap
 	}
 	return wjs.Value{}
+}
+
+// blankOfHost is the about:blank window whose host object, its prelude's
+// or its web.js's, is h, nil for none: a host function of the page that a
+// window's script called through its host object, as each window's host
+// object inherits the page's functions, finds the window so.
+func (r *Runtime) blankOfHost(h wjs.Value) *blankWin {
+	for _, b := range r.blanks {
+		if b.host.StrictEquals(h) || b.webHost.StrictEquals(h) {
+			return b
+		}
+	}
+	return nil
 }
 
 // windowIn is the id of the window whose document holds node n.
@@ -195,7 +215,8 @@ func (r *Runtime) openBlank(el page.Node) (_ *blankWin, err error) {
 	if err != nil {
 		return nil, err
 	}
-	wout, err := web.Call(wjs.Value{}, r.blankWebHost(b), b.g, api)
+	b.webHost = r.blankWebHost(b).Keep()
+	wout, err := web.Call(wjs.Value{}, b.webHost, b.g, api)
 	if err != nil {
 		return nil, err
 	}
@@ -215,7 +236,8 @@ func (r *Runtime) openBlank(el page.Node) (_ *blankWin, err error) {
 	if err != nil {
 		return nil, err
 	}
-	r.clockDates = append(r.clockDates, clockDate.Keep())
+	b.clockDate = clockDate.Keep()
+	r.clockDates = append(r.clockDates, b.clockDate)
 	for _, src := range r.opt.InitScripts {
 		r.taskBegins()
 		if _, err := r.vm.RunScriptInContext(b.g, "", src, wjs.Value{}); err != nil {
@@ -273,10 +295,55 @@ func (r *Runtime) closeBlank(b *blankWin) {
 			r.closeBlank(w)
 		}
 	}
-	if r.forget.IsUndefined() {
+	if !r.forget.IsUndefined() {
+		r.call(r.forget, r.handleOf(b.target), r.handleOf(b.doc), r.val(b.win))
+	}
+	r.closedBlanks = append(r.closedBlanks, b)
+}
+
+// dropBlanks lets go, between tasks, of what the windows that closed
+// keep of their realms, so that a realm no script reaches is collected:
+// their host functions, which a script that kept a window may still call,
+// keep only its nodes. A script of the window that closed it may run on
+// until its task ends, as in Chrome.
+func (r *Runtime) dropBlanks() {
+	if len(r.closedBlanks) == 0 {
 		return
 	}
-	r.call(r.forget, r.handleOf(b.target), r.handleOf(b.doc), r.val(b.win))
+	// The objects of the nodes of their documents, which are no longer
+	// the page's, are held only weakly, and the events at them or their
+	// windows are done with.
+	r.handles(r.sweep, nil)
+	closed := map[page.Node]bool{}
+	for _, b := range r.closedBlanks {
+		closed[b.doc], closed[b.target] = true, true
+	}
+	for id, x := range r.events.byID {
+		n := x.ev.Target
+		if n.IsZero() {
+			continue
+		}
+		for up := n.Parent(); !up.IsZero(); up = up.Parent() {
+			n = up
+		}
+		if closed[n] {
+			delete(r.events.byID, id)
+			delete(r.events.byEv, x.ev)
+		}
+	}
+	for _, b := range r.closedBlanks {
+		b.held.drop()
+		r.clockDates = slices.DeleteFunc(r.clockDates, func(v wjs.Value) bool { return v.StrictEquals(b.clockDate) })
+		*b = blankWin{el: b.el, doc: b.doc, target: b.target, win: b.win, parent: b.parent, unloaded: b.unloaded, lents: b.lents}
+	}
+	r.closedBlanks = nil
+}
+
+// lend is r.lend for a host function of window b, which goes with b.
+func (b *blankWin) lend(r *Runtime, name string, fn func(wjs.FunctionCall) (wjs.Value, error)) func(wjs.FunctionCall) (wjs.Value, error) {
+	l := &lent{r: r, fn: fn}
+	b.lents = append(b.lents, l)
+	return l.body(name)
 }
 
 // scripted reports whether node n is of a document scripts run in, whose
@@ -403,7 +470,7 @@ func (r *Runtime) blankHost(b *blankWin) wjs.Value {
 		}
 	}
 	set := func(name string, fn func(c wjs.FunctionCall) (wjs.Value, error)) {
-		f, err := r.vm.NewLentFunction(name, r.lend(name, fn))
+		f, err := r.vm.NewLentFunction(name, b.lend(r, name, fn))
 		if err != nil {
 			panic(err)
 		}
@@ -429,6 +496,9 @@ func (r *Runtime) blankHost(b *blankWin) wjs.Value {
 	set("target", func(wjs.FunctionCall) (wjs.Value, error) { return wjs.Value{}, nil })
 	put("window", r.give(b.target))
 	put("document", r.give(b.doc))
+	// The page watches the names its own document's elements give it,
+	// which are not this document's.
+	set("namedDocument", func(wjs.FunctionCall) (wjs.Value, error) { return wjs.Value{}, nil })
 	root := func() page.Node {
 		for c := b.doc.FirstChild(); !c.IsZero(); c = c.NextSibling() {
 			if c.Type() == page.ElementNode {
@@ -573,7 +643,7 @@ func (r *Runtime) blankWebHost(b *blankWin) wjs.Value {
 		panic(err)
 	}
 	set := func(name string, fn func(c wjs.FunctionCall) (wjs.Value, error)) {
-		f, err := r.vm.NewLentFunction(name, r.lend(name, fn))
+		f, err := r.vm.NewLentFunction(name, b.lend(r, name, fn))
 		if err == nil {
 			err = h.Set(name, f)
 		}

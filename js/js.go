@@ -681,6 +681,16 @@ type Runtime struct {
 	// gone is set once the runtime has closed: its realm can outlive it
 	// in a VM it shares, but not its page.
 	gone bool
+	// lents are the window's host functions, which let go of it as it
+	// closes, and closedBlanks the about:blank windows that closed since
+	// dropBlanks last ran.
+	lents        lents
+	closedBlanks []*blankWin
+	// incumbents makes the functions h.incumbent wraps in the window, and
+	// hooked is the window whose code generation and class call callbacks
+	// the VM calls, of those whose realms are in it.
+	incumbents *wjs.FunctionTemplate
+	hooked     *Runtime
 	// sess is the joint session history of a top-level window's document
 	// and its frames', doc a frame's document's number in it, and atPath
 	// the frame's path there.
@@ -1116,8 +1126,15 @@ func recovered(p any) error {
 // only its message, and to fail the runtime if it was a fault in Go code
 // rather than an exception thrown through it.
 func (r *Runtime) lend(name string, fn func(wjs.FunctionCall) (wjs.Value, error)) func(wjs.FunctionCall) (wjs.Value, error) {
+	l := &lent{r: r, fn: fn}
+	r.lents.add(l)
+	return l.body(name)
+}
+
+func (l *lent) body(name string) func(wjs.FunctionCall) (wjs.Value, error) {
 	return func(c wjs.FunctionCall) (v wjs.Value, err error) {
-		if r.gone {
+		r, fn := l.r, l.fn
+		if r == nil || r.gone {
 			return wjs.Value{}, errWindowGone
 		}
 		defer func() {
@@ -1272,6 +1289,16 @@ func (r *Runtime) close() error {
 		r.wasmEngine.rt.Close(r.wasmEngine.ctx)
 	}
 	r.gone = true
+	r.lents.drop()
+	for _, b := range r.blanks {
+		for _, l := range b.lents {
+			l.drop()
+		}
+		b.held.drop()
+	}
+	if o := r.guestOf; o != nil && o.hooked == r {
+		o.hookVM()
+	}
 	return r.page.Close()
 }
 
@@ -2335,6 +2362,7 @@ func (r *Runtime) Advance(d time.Duration) {
 	r.captureCanvases()
 	r.runKids(d)
 	r.runFrames(d)
+	r.dropBlanks()
 	r.reduceMemory()
 }
 

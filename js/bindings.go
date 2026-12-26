@@ -270,7 +270,7 @@ func (r *Runtime) newFunc(name string, fn Func) (wjs.Value, error) {
 	if fn == nil {
 		return wjs.Value{}, fmt.Errorf("js: binding %s is nil", name)
 	}
-	return r.vm.NewFunction(name, func(fc wjs.FunctionCall) (wjs.Value, error) {
+	l := r.held(nil, func(fc wjs.FunctionCall) (wjs.Value, error) {
 		c := &Call{Args: make([]Value, len(fc.Arguments)), Page: r.page, URL: r.page.URL(), Origin: r.origin(), name: name, r: r}
 		for i, a := range fc.Arguments {
 			c.Args[i] = Value{r: r, v: a}
@@ -287,6 +287,12 @@ func (r *Runtime) newFunc(name string, fn Func) (wjs.Value, error) {
 			return wjs.Value{}, r.vm.ThrowTypeError("%s: result: %v", name, err)
 		}
 		return v, nil
+	}, nil)
+	return r.vm.NewFunction(name, func(fc wjs.FunctionCall) (wjs.Value, error) {
+		if fn := l.fn; fn != nil {
+			return fn(fc)
+		}
+		return wjs.Value{}, errWindowGone
 	})
 }
 
