@@ -1,6 +1,9 @@
 package js
 
-import wjs "github.com/samyfodil/warp/js"
+import (
+	"github.com/samyfodil/avrid/page"
+	wjs "github.com/samyfodil/warp/js"
+)
 
 // windowProperties is h.windowProperties(proto, resolve): the window's
 // named properties object, as WebIDL has a [Global] interface's, of
@@ -12,12 +15,15 @@ import wjs "github.com/samyfodil/warp/js"
 // without asking. Blink makes it the same way, with named property
 // handlers on an object template.
 func (r *Runtime) windowProperties(c wjs.FunctionCall) (wjs.Value, error) {
-	return r.vm.NewInterceptedObject(windowNamed{r, c.Argument(0).Keep(), c.Argument(1).Keep()}, nil, c.Argument(0))
+	return r.vm.NewInterceptedObject(r.hold(nil, windowNamed{r: r, proto: c.Argument(0).Keep(), resolve: c.Argument(1).Keep()}), nil, c.Argument(0))
 }
 
+// windowNamed are the named property handlers of the window of the
+// page's document, or of frame, an about:blank frame's.
 type windowNamed struct {
 	r              *Runtime
 	proto, resolve wjs.Value
+	frame          page.Node
 }
 
 func (w windowNamed) Get(_, key wjs.Value) (wjs.Value, bool, error) {
@@ -30,7 +36,12 @@ func (w windowNamed) Get(_, key wjs.Value) (wjs.Value, bool, error) {
 	}
 	name := key.String()
 	r := w.r
-	ns := r.page.WindowNamed(name, r.named[:0])
+	var ns []page.Node
+	if w.frame.IsZero() {
+		ns = r.page.WindowNamed(name, r.named[:0])
+	} else {
+		ns = r.page.FrameWindowNamed(w.frame, name, r.named[:0])
+	}
 	r.named = ns[:0]
 	if len(ns) == 0 {
 		return wjs.Value{}, false, nil
@@ -90,27 +101,49 @@ var _ wjs.Interceptor = windowNamed{}
 // put them on the document's wrapper. A name the document has its own
 // property of already, as location, keeps it.
 func (r *Runtime) namedDocument(c wjs.FunctionCall) (wjs.Value, error) {
+	return r.namedDocumentOf(nil, c)
+}
+
+// namedDocumentOf is namedDocument for the document of window b, an
+// about:blank one, or the page's if b is nil.
+func (r *Runtime) namedDocumentOf(b *blankWin, c wjs.FunctionCall) (wjs.Value, error) {
 	doc, resolve := c.Argument(0).Keep(), c.Argument(1).Keep()
+	named := r.page.DocumentNamed
+	watch := r.page.WatchDocumentNames
+	if b != nil {
+		frame := b.doc
+		named = func(name string, out []page.Node) []page.Node { return r.page.FrameDocumentNamed(frame, name, out) }
+		watch = func(f func(string, bool)) { r.page.WatchFrameDocumentNames(frame, f) }
+	}
+	// The engine keeps the accessors of the properties, which reach what
+	// they read through l.
+	l := r.held(b, func(c wjs.FunctionCall) (wjs.Value, error) {
+		ns := named(c.Argument(0).String(), r.named[:0])
+		r.named = ns[:0]
+		if len(ns) == 0 {
+			return wjs.Value{}, nil
+		}
+		hs := make([]wjs.Value, len(ns))
+		for i, n := range ns {
+			hs[i] = r.handleOf(n)
+		}
+		clear(ns)
+		arr, err := r.vm.NewArray(hs...)
+		if err != nil {
+			return wjs.Value{}, err
+		}
+		return resolve.Call(wjs.Value{}, arr)
+	}, nil)
 	get := func(name string) func() (wjs.Value, error) {
 		return func() (wjs.Value, error) {
-			ns := r.page.DocumentNamed(name, r.named[:0])
-			r.named = ns[:0]
-			if len(ns) == 0 {
+			r, fn := l.r, l.fn
+			if r == nil {
 				return wjs.Value{}, nil
 			}
-			hs := make([]wjs.Value, len(ns))
-			for i, n := range ns {
-				hs[i] = r.handleOf(n)
-			}
-			clear(ns)
-			arr, err := r.vm.NewArray(hs...)
-			if err != nil {
-				return wjs.Value{}, err
-			}
-			return resolve.Call(wjs.Value{}, arr)
+			return fn(wjs.FunctionCall{Arguments: []wjs.Value{r.val(name)}})
 		}
 	}
-	r.page.WatchDocumentNames(func(name string, added bool) {
+	watch(func(name string, added bool) {
 		if !added {
 			doc.Delete(name)
 			return

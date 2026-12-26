@@ -435,6 +435,12 @@ type Page struct {
 	// frameDocs are the documents of frames' windows, NewFrameDocument
 	// made, the event targets of their windows and their iframes.
 	frameDocs map[dom.Ref]frameDoc
+	// closedDocs are the documents of frames' windows that closed, true,
+	// and the event targets of those windows, false: no event reaches the
+	// listeners of their trees, as Chrome runs none of a document whose
+	// browsing context is gone, and one dispatched at a node of such a
+	// document reports itself canceled, as Chrome's does.
+	closedDocs map[dom.Ref]bool
 	// frameViews are the views of the frameDocs their iframes show, by
 	// iframe (see layOutFrameDocs); view is set for such a view, and host
 	// is its page, whose views and live frames paint its frames.
@@ -1825,6 +1831,21 @@ func (p *Page) Close() error {
 	}
 	p.closed = true
 	p.img = image.RGBA{}
+	// It lets go of what its embedder gave it, which the node objects of a
+	// script engine, holding their nodes and so the page as long as they
+	// live, would keep: its listeners, hooks and callbacks.
+	p.events = events{}
+	p.onCollect, p.onNavigate, p.onConsole, p.onPost, p.onFormData = nil, nil, nil, nil, nil
+	p.onFaceReset, p.onFaceRestore, p.onPickFiles, p.onEdit = nil, nil, nil, nil
+	p.onFullscreenRemoved, p.onLeaving, p.onTask, p.onTimerTask = nil, nil, nil, nil
+	p.opt.Resources, p.opt.OpenFile, p.opt.Referred, p.opt.Timing = nil, nil, nil, nil
+	p.opt.Script, p.opt.Started, p.opt.blobs = nil, nil, nil
+	p.liveFrames, p.frameViews = nil, nil
+	p.toplayer.watchers.fire = nil
+	if d := p.doc; d != nil {
+		d.FrameOwner, d.FrameNames, d.Designing, d.Pattern, d.AbsoluteURL = nil, nil, nil, nil, nil
+		d.WatchDocumentNames(nil)
+	}
 	return putMemory(p.mem)
 }
 

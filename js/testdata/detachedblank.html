@@ -1,0 +1,65 @@
+<!doctype html><body><script>
+const log = [];
+const f = document.createElement('iframe');
+document.body.appendChild(f);
+const w = f.contentWindow, d = f.contentDocument;
+w.x = 1;
+d.body.innerHTML = '<form name=f><input name=i></form><p id=p class=a>hi</p><button id=b>b</button>';
+const p = d.getElementById('p'), b = d.getElementById('b'), kids = d.body.children, forms = d.forms;
+w.addEventListener('message', () => log.push('message arrived'));
+w.addEventListener('foo', () => log.push('window foo'));
+w.setTimeout(() => log.push('early timer ran'), 50);
+f.remove();
+setTimeout(() => {
+	const t = (name, fn) => {
+		try {
+			log.push(`${name}: ${fn()}`);
+		} catch (e) {
+			log.push(`${name}: threw ${e.name}`);
+		}
+	};
+	t('closed', () => w.closed);
+	t('expando', () => w.x);
+	t('document', () => w.document === d);
+	t('text', () => d.body.textContent);
+	t('create', () => d.createElement('div').tagName);
+	t('append', () => { d.body.appendChild(d.createElement('span')); return kids.length; });
+	t('query', () => d.querySelector('#p').textContent);
+	t('forms', () => `${forms.length} ${forms[0].elements.length} ${forms.f === forms[0]}`);
+	t('classList', () => { p.classList.add('b'); return `${p.className} ${p.classList.length} ${p.classList[1]}`; });
+	t('all', () => `${typeof d.all} ${d.all.length}`);
+	t('postMessage', () => w.postMessage('m', '*'));
+	t('setTimeout', () => w.setTimeout(() => log.push('timer ran'), 0));
+	t('setInterval', () => w.setInterval(() => log.push('interval ran'), 0));
+	t('rAF', () => w.requestAnimationFrame(() => log.push('raf ran')));
+	t('queueMicrotask', () => w.queueMicrotask(() => log.push('microtask ran')));
+	t('Promise', () => { w.Promise.resolve().then(() => log.push('promise ran')); return 'ok'; });
+	t('location', () => w.location.href);
+	t('parent', () => w.parent);
+	t('top', () => w.top);
+	t('frameElement', () => w.frameElement);
+	t('length', () => w.length);
+	t('name', () => JSON.stringify(w.name));
+	t('style', () => w.getComputedStyle(p).display);
+	t('builtins', () => `${new w.Array(3).length} ${w.JSON.stringify({ a: 1 })}`);
+	let n = 0;
+	p.addEventListener('foo', () => n++);
+	p.addEventListener('click', () => n += 10);
+	b.addEventListener('click', () => n += 100);
+	t('dispatch', () => `${p.dispatchEvent(new Event('foo'))} ${n}`);
+	t('dispatch window', () => w.dispatchEvent(new Event('foo')));
+	t('click', () => { p.click(); return n; });
+	t('button click', () => { b.click(); return n; });
+	t('dispatch click', () => { p.dispatchEvent(new MouseEvent('click')); return n; });
+	const loose = d.createElement('div');
+	let m = 0;
+	loose.addEventListener('click', () => m++);
+	t('loose click', () => { loose.click(); return m; });
+	const mine = document.createElement('div');
+	let k = 0;
+	mine.addEventListener('click', () => k++);
+	t('page loose click', () => { mine.click(); return k; });
+	t('innerHTML', () => { d.body.innerHTML = '<b>x</b>'; return d.body.innerHTML; });
+	setTimeout(() => { window.result = log.join('\n'); }, 50);
+}, 100);
+</script>
