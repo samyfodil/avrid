@@ -1,4 +1,8 @@
 page names: true undefined
-frame names: undefined
+frame names: true undefined object
+frame renamed: undefined true
+frame img: true true
+frame removed: undefined
+frame written: true undefined
 typed om: true true true false
 svg: true

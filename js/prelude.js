@@ -1623,6 +1623,7 @@ class EventTarget {
 		const s = state.get(ev);
 		if (!s) throw new TypeError('not an Event');
 		if (s.dispatching) throw new DOMException('the event is being dispatched', 'InvalidStateError');
+		if (ofClosed(t)) return false;
 		s.dispatching = true;
 		s.trusted = trust.next;
 		trust.next = false;
@@ -1645,6 +1646,17 @@ class EventTarget {
 // dispatchJS dispatches ev at an event target that is not a node, and the
 // targets jsParents gives above it: capturing down to it, at it, its
 // capturing listeners first, and bubbling up if ev bubbles.
+// closedDocs are the documents of frames' windows that closed; ofClosed
+// reports whether t is a node out of every document's tree whose node
+// document is one, whose listeners Chrome runs no event to, as it runs
+// none of such a document's own tree, which the page leaves out.
+const closedDocs = S.closedDocs ??= new WeakSet();
+function ofClosed(t) {
+	if (!S.closedCount || !refs.has(t)) return false;
+	const root = wrap(h.treeRoot(ref(t)));
+	return root.nodeType !== 9 && closedDocs.has(docOfRoot(root));
+}
+
 function dispatchJS(t, ev, s) {
 	s.target = t;
 	s.canceled = false;
@@ -3833,7 +3845,9 @@ class HTMLElement extends Element {
 	set tabIndex(v) { this.setAttribute('tabindex', v | 0); }
 	focus(options = undefined) { h.focus(ref(this), focusOptions('HTMLElement', options)); }
 	blur() { h.blur(ref(this)); }
-	click() { h.click(ref(this)); }
+	click() {
+		if (!ofClosed(this)) h.click(ref(this));
+	}
 	get isContentEditable() { return isEditable(this); }
 	get popover() {
 		const v = this.getAttribute('popover');
@@ -6110,6 +6124,8 @@ const timers = S.timers ??= new Map();
 // if repeat. A script's names invoker, the API it set it with, and user,
 // the callback it gave it.
 function setTimer(fn, ms, args, repeat, invoker = '', user = fn) {
+	// A window that closed sets none, as Chrome's gives 0.
+	if (!winOf.has(WINDOW)) return 0;
 	const id = h.timer(+ms || 0, repeat, invoker !== '');
 	timers.set(id, { fn, args, repeat, win: WINDOW, F: Function, invoker, user });
 	return id;
@@ -11854,6 +11870,7 @@ const globals = {
 	clearTimeout(id = 0) { clearTimer(id); },
 	clearInterval(id = 0) { clearTimer(id); },
 	requestAnimationFrame(cb) {
+		if (!winOf.has(WINDOW)) return 0;
 		const id = rafs.next++;
 		rafs.frames.set(id, cb);
 		h.wantFrame();
@@ -12140,6 +12157,11 @@ return {
 	// handle target and document doc, which closed, and its timers.
 	forgetWindow(target, doc, id) {
 		for (const [tid, t] of timers) if (t.win === target) clearTimer(tid);
+		const held = loose.get(doc), d = nodes.get(doc) ?? (held && deref(held));
+		if (d) {
+			closedDocs.add(d);
+			S.closedCount = (S.closedCount ?? 0) + 1;
+		}
 		const w = winOf.get(target);
 		for (const e of S.windows ?? []) if (e.g === w) S.windows.delete(e);
 		winOf.delete(target);

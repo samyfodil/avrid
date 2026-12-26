@@ -269,8 +269,6 @@ I and U, undo and redo, copy, cut and paste, and drag and drop. A gap remains: a
   for its opener.
 - An iframe that moves loads its document again only once the page is next laid out, where
   Chrome starts as the iframe is inserted.
-- An about:blank frame's document has no named properties: the forms, images and other
-  elements it names are not properties of it, where Chrome's are.
 - Long animation frame entries have no `resolve-promise` script entries.
 - The favicons the server has none of are remembered by each process, so contexts that each run
   in a process of their own ask for them again, where Chrome asks once for the whole browser. An

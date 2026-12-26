@@ -496,9 +496,7 @@ func (r *Runtime) blankHost(b *blankWin) wjs.Value {
 	set("target", func(wjs.FunctionCall) (wjs.Value, error) { return wjs.Value{}, nil })
 	put("window", r.give(b.target))
 	put("document", r.give(b.doc))
-	// The page watches the names its own document's elements give it,
-	// which are not this document's.
-	set("namedDocument", func(wjs.FunctionCall) (wjs.Value, error) { return wjs.Value{}, nil })
+	set("namedDocument", func(c wjs.FunctionCall) (wjs.Value, error) { return r.namedDocumentOf(b, c) })
 	root := func() page.Node {
 		for c := b.doc.FirstChild(); !c.IsZero(); c = c.NextSibling() {
 			if c.Type() == page.ElementNode {
@@ -630,7 +628,8 @@ func (r *Runtime) blankHost(b *blankWin) wjs.Value {
 		return wjs.Value{}, nil
 	})
 	set("windowProperties", func(c wjs.FunctionCall) (wjs.Value, error) {
-		return r.vm.NewInterceptedObject(nil, nil, c.Argument(0))
+		w := windowNamed{r: r, proto: c.Argument(0).Keep(), resolve: c.Argument(1).Keep(), frame: b.doc}
+		return r.vm.NewInterceptedObject(r.hold(b, w), nil, c.Argument(0))
 	})
 	return h
 }

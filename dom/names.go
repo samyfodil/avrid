@@ -116,7 +116,7 @@ func (d *Document) staleNames() {
 	d.windowNames, d.documentNames, d.controlNames = names{}, names{}, names{}
 	watch := d.watchNames
 	d.watchNames = nil
-	d.countSubtree(d.Root, 1)
+	d.countSubtree(d.Root, d.Root, 1)
 	d.watchNames = watch
 }
 
@@ -216,20 +216,57 @@ func (d *Document) countNames(n Ref, delta int32) {
 	}
 }
 
+// namesRoot is the root of n's tree, whose names are counted: Root, or
+// another document node when FrameNames counts the names of its tree;
+// else 0.
+func (d *Document) namesRoot(n Ref) Ref {
+	for {
+		p := d.Parent(n)
+		if p == 0 {
+			break
+		}
+		n = p
+	}
+	if n == d.Root || d.FrameNames != nil && d.Kind(n) == KindDocument {
+		return n
+	}
+	return 0
+}
+
+// countNamesIn is countNames for element n of the tree of root.
+func (d *Document) countNamesIn(root, n Ref, delta int32) {
+	if root == d.Root {
+		d.countNames(n, delta)
+		return
+	}
+	if !d.hasNameAttr(n) {
+		return
+	}
+	wid, wname := d.WindowNames(n)
+	id, name := d.DocumentNames(n)
+	for i, v := range [...][]byte{wid, wname, id, name} {
+		if len(v) > 0 {
+			d.FrameNames(root, v, delta, i < 2)
+		}
+	}
+}
+
 // countTree adds delta to the counts of the names the elements of n and
 // its subtree give, if parent, which n is put in or taken out of, is in
-// the tree.
+// a tree whose names are counted.
 func (d *Document) countTree(parent, n Ref, delta int32) {
-	if d.held == 0 && d.inTree(parent) {
-		d.countSubtree(n, delta)
+	if d.held == 0 {
+		if root := d.namesRoot(parent); root != 0 {
+			d.countSubtree(root, n, delta)
+		}
 	}
 }
 
 // countSubtree adds delta to the counts of the names the elements of n
-// and its subtree give.
-func (d *Document) countSubtree(n Ref, delta int32) {
+// and its subtree give, in the tree of root.
+func (d *Document) countSubtree(root, n Ref, delta int32) {
 	for c := n; c != 0; {
-		d.countNames(c, delta)
+		d.countNamesIn(root, c, delta)
 		if k := d.FirstChild(c); k != 0 {
 			c = k
 			continue
@@ -249,24 +286,30 @@ func (d *Document) countSubtree(n Ref, delta int32) {
 // counts, to be put back by namesChanged with what it returns.
 func (d *Document) namesChanging(n Ref, ns Namespace, name []byte) bool {
 	if d.held != 0 || ns != NSNone || name != nil && string(name) != "id" && string(name) != "name" ||
-		name == nil && !d.hasNameAttr(n) || !d.inTree(n) {
+		name == nil && !d.hasNameAttr(n) {
 		return false
 	}
-	d.countNames(n, -1)
+	root := d.namesRoot(n)
+	if root == 0 {
+		return false
+	}
+	d.countNamesIn(root, n, -1)
 	return true
 }
 
 func (d *Document) namesChanged(n Ref, changing bool) {
 	if changing {
-		d.countNames(n, 1)
+		d.countNamesIn(d.namesRoot(n), n, 1)
 	}
 }
 
 // AttrsSet counts the names element n gives once the records NewAttrs
 // gave it are filled, which its caller then calls it for.
 func (d *Document) AttrsSet(n Ref) {
-	if d.held == 0 && d.hasNameAttr(n) && d.inTree(n) {
-		d.countNames(n, 1)
+	if d.held == 0 && d.hasNameAttr(n) {
+		if root := d.namesRoot(n); root != 0 {
+			d.countNamesIn(root, n, 1)
+		}
 	}
 	d.inputAttrsSet(n)
 }

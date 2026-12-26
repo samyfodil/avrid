@@ -371,3 +371,9 @@ function srcs(n) {
 // document's named properties, and its CSS Typed OM and SVG DOM objects of
 // its own realm, as Chrome 143 does; testdata/blankframerealm.html.
 func TestBlankFrameRealm(t *testing.T) { chromePage(t, "blankframerealm") }
+
+// TestDetachedBlank: the window and document of an about:blank frame that
+// left the document, which a script kept, as Chrome 143 has them: its
+// document and its nodes go on, its timers, messages and listeners do
+// not; testdata/detachedblank.html.
+func TestDetachedBlank(t *testing.T) { chromePage(t, "detachedblank") }

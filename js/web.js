@@ -5659,7 +5659,7 @@ if (scope === null) {
 	const frame = h.frameElement();
 	if (frame) {
 		defineAll(g, {
-			get frameElement() { return typeof frame === 'object' ? frame : api.wrap(frame); },
+			get frameElement() { return !h.related(myWin, 2) ? null : typeof frame === 'object' ? frame : api.wrap(frame); },
 			get closed() { return !h.related(myWin, 2); },
 		});
 	}
