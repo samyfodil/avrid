@@ -377,3 +377,76 @@ func TestBlankFrameRealm(t *testing.T) { chromePage(t, "blankframerealm") }
 // document and its nodes go on, its timers, messages and listeners do
 // not; testdata/detachedblank.html.
 func TestDetachedBlank(t *testing.T) { chromePage(t, "detachedblank") }
+
+// TestFrameInitialWindow: a frame whose document is on its way shows the
+// initial about:blank document, in a window of the page's origin, which a
+// document of that origin takes over with the properties, event handlers
+// and listeners scripts gave it, and one of another origin does not;
+// either way a script that kept it posts to the frame's new document, as
+// in Chrome 143.
+func TestFrameInitialWindow(t *testing.T) {
+	l := &logger{t: t}
+	opt := l.opt()
+	opt.Fetch = func(req *Request) (*Response, error) {
+		if req.Document && strings.Contains(req.URL, "/inner.html") {
+			return &Response{Body: []byte(`<!doctype html><p>inner</p><script>
+try { parent.say('inner script: ' + typeof window.marker + ' ' + typeof onload); } catch (e) {}
+onmessage = e => e.source.postMessage(e.data + ' from ' + (e.source === parent ? 'the parent' : 'elsewhere') + ' at ' + location.search, '*');
+</script>
+`)}, nil
+		}
+		return &Response{Status: 404}, nil
+	}
+	r, err := Open([]byte(`<!doctype html><body><script>
+const say = s => console.log(s);
+window.say = say;
+let next;
+onmessage = e => { say('page got ' + e.data); next(); };
+function probe(name, src, then) {
+	const f = document.createElement('iframe');
+	f.src = src;
+	document.body.appendChild(f);
+	const w = f.contentWindow, d = f.contentDocument;
+	say([name + ' first:', typeof w.addEventListener, w.location.href, d && d.readyState, d && d.body && d.body.outerHTML,
+		w === frames[frames.length - 1], w.document === d].join(' '));
+	w.marker = name;
+	w.addEventListener('DOMContentLoaded', e => say(name + ' DOMContentLoaded at the first window: ' + (e.target === f.contentDocument)));
+	w.onload = () => say(name + ' onload of the first window');
+	d.addEventListener('DOMContentLoaded', () => say(name + ' DOMContentLoaded at the first document'));
+	f.addEventListener('load', () => {
+		let marker, url;
+		try { marker = f.contentWindow.marker; } catch (e) { marker = e.name; }
+		try { url = f.contentDocument && f.contentDocument.URL.replace(/^.*\//, ''); } catch (e) { url = e.name; }
+		say([name + ' element load:', marker, url, w.closed].join(' '));
+		next = then;
+		w.postMessage('hi ' + name, '*');
+	});
+}
+probe('same', '/inner.html?same', () => probe('cross', 'https://other.test/inner.html?cross', () => say('done')));
+</script>
+`), page.Options{Width: 200, Height: 100, BaseURL: "https://e.test/p.html"}, opt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	for i := 0; i < 200 && !strings.Contains(strings.Join(l.out, "|"), "done"); i++ {
+		r.Frame()
+		r.Advance(time.Millisecond)
+		time.Sleep(time.Millisecond)
+	}
+	want := []string{
+		"log: same first: function about:blank complete <body></body> true true",
+		"log: inner script: string function",
+		"log: same DOMContentLoaded at the first window: true",
+		"log: same onload of the first window",
+		"log: same element load: same inner.html?same false",
+		"log: page got hi same from the parent at ?same",
+		"log: cross first: function about:blank complete <body></body> true true",
+		"log: cross element load: SecurityError  false",
+		"log: page got hi cross from the parent at ?cross",
+		"log: done",
+	}
+	if got := strings.Join(l.out, "\n"); got != strings.Join(want, "\n") {
+		t.Fatalf("console:\n%s\nwant\n%s", got, strings.Join(want, "\n"))
+	}
+}

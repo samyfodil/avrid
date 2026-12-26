@@ -14,7 +14,7 @@ adds is a page listener, so input Go gives the page reaches it, and Go sees what
 | `js/host.go`, `js/webhost.go` and the other `.go` files | The Go side of those APIs: the host functions, and what has to be Go (URL parsing, cryptography, storage, cookies, compression, canvas drawing, WebAssembly on wazy). |
 | `js/agent.go` | The identity the page sees: Chrome's user agent, brands and client hints. |
 | `js/group.go` | A window and the workers it starts, which message each other. |
-| `js/frames.go`, `js/blank.go`, `js/held.go` | Frames: documents in frames, and `about:blank` frames as realms in the same runtime, which are collected once their frames are gone and no script reaches them. |
+| `js/frames.go`, `js/blank.go`, `js/held.go` | Frames: documents in frames, and `about:blank` frames as realms in the same runtime, as is a frame's initial `about:blank` window while its first document is on its way, which a document of its origin takes over; their realms are collected once their frames are gone and no script reaches them. |
 | `js/timing.go` | The performance timeline: navigation, resource, paint, largest contentful paint, element, layout shift, event and long animation frame entries. |
 
 The JavaScript files are embedded in the binary and run when a runtime starts. The prelude and
