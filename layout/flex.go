@@ -1172,11 +1172,11 @@ func (e *engine) absExtent(c dom.Ref, cs *style.Style, cw float32) (w, h float32
 
 // streamMark is the layout state a dry layout rewinds to.
 type streamMark struct {
-	cmds, runs, groups, clips, pend, icbs, pens, icons, boxes, borders, snaps, imgs, bars        int
+	cmds, runs, groups, clips, pend, icbs, pens, icons, boxes, borders, snaps, imgs, bars              int
 	rclips, rwraps, wraps, persps, flats, perspDone, turns, rounds, spaces, moves, places, fades, inks int
-	corners, cornerWraps, redecos, shifts, moved, collapsed                                      int
-	last                                                                                         run
-	key, clip                                                                                    uint32
+	corners, cornerWraps, redecos, shifts, moved, collapsed                                            int
+	last                                                                                               run
+	key, clip                                                                                          uint32
 }
 
 func (e *engine) markStream() streamMark {
