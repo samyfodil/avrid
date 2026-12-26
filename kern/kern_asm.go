@@ -51,10 +51,17 @@ func affine1(dst, src *byte, n, stride, u, v, du, dv int)
 //go:noescape
 func indexAny2(p *byte, n int, c1, c2 byte) int
 
-// stream64 copies n bytes, a multiple of 64, to a 16-byte aligned dst.
+// stream64 copies n bytes, a multiple of 64, to a 64-byte aligned dst,
+// and streamFill64 fills them with color; streamFence orders their stores
+// before later ones.
 //
 //go:noescape
 func stream64(dst, src *byte, n int)
+
+//go:noescape
+func streamFill64(dst *byte, n int, color uint32)
+
+func streamFence()
 
 // blendRect handles any w.
 //

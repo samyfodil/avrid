@@ -618,6 +618,24 @@ TEXT ·stream64(SB), NOSPLIT, $0-24
 	MOVQ dst+0(FP), DI
 	MOVQ src+8(FP), SI
 	MOVQ n+16(FP), CX
+	CMPB ·avx2(SB), $0
+	JEQ  stream_loop
+
+stream_y:
+	TESTQ    CX, CX
+	JZ       stream_ydone
+	VMOVDQU  0(SI), Y0
+	VMOVDQU  32(SI), Y1
+	VMOVNTDQ Y0, 0(DI)
+	VMOVNTDQ Y1, 32(DI)
+	ADDQ     $64, SI
+	ADDQ     $64, DI
+	SUBQ     $64, CX
+	JMP      stream_y
+
+stream_ydone:
+	VZEROUPPER
+	RET
 
 stream_loop:
 	TESTQ CX, CX
@@ -636,6 +654,49 @@ stream_loop:
 	JMP   stream_loop
 
 stream_done:
+	RET
+
+// func streamFill64(dst *byte, n int, color uint32)
+TEXT ·streamFill64(SB), NOSPLIT, $0-20
+	MOVQ   dst+0(FP), DI
+	MOVQ   n+8(FP), CX
+	MOVL   color+16(FP), AX
+	MOVQ   AX, X0
+	PSHUFL $0, X0, X0
+	CMPB   ·avx2(SB), $0
+	JEQ    sfill_loop
+
+	VPBROADCASTD X0, Y0
+
+sfill_y:
+	TESTQ    CX, CX
+	JZ       sfill_ydone
+	VMOVNTDQ Y0, 0(DI)
+	VMOVNTDQ Y0, 32(DI)
+	ADDQ     $64, DI
+	SUBQ     $64, CX
+	JMP      sfill_y
+
+sfill_ydone:
+	VZEROUPPER
+	RET
+
+sfill_loop:
+	TESTQ  CX, CX
+	JZ     sfill_done
+	MOVNTO X0, 0(DI)
+	MOVNTO X0, 16(DI)
+	MOVNTO X0, 32(DI)
+	MOVNTO X0, 48(DI)
+	ADDQ   $64, DI
+	SUBQ   $64, CX
+	JMP    sfill_loop
+
+sfill_done:
+	RET
+
+// func streamFence()
+TEXT ·streamFence(SB), NOSPLIT, $0-0
 	SFENCE
 	RET
 

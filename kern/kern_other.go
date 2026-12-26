@@ -46,6 +46,10 @@ func span4(dst *byte, n int, pm uint32) { spanRef(unsafe.Slice(dst, 4*n), pm) }
 
 func stream64(dst, src *byte, n int) { copy(unsafe.Slice(dst, n), unsafe.Slice(src, n)) }
 
+func streamFill64(dst *byte, n int, color uint32) { fillRef(unsafe.Slice(dst, n), color) }
+
+func streamFence() {}
+
 func composite4(dst, src *byte, n int, alpha uint32) {
 	compositeRef(unsafe.Slice(dst, 4*n), unsafe.Slice(src, 4*n), alpha)
 }

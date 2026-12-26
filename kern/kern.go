@@ -12,6 +12,7 @@ package kern
 
 import (
 	"math"
+	"math/bits"
 	"unsafe"
 )
 
@@ -91,20 +92,71 @@ func Fill(dst []byte, color uint32) {
 	fillRef(dst[4*n:4*px], color)
 }
 
-// Stream copies src into dst, which must be as long, with stores that bypass
-// the cache where the CPU has them: for output nothing reads again soon, so
-// writing it costs no read of the lines it replaces.
-func Stream(dst, src []byte) {
-	if len(dst) != len(src) {
-		panic("kern: Stream lengths differ")
+// StreamRows writes the len(dst)/stride rows of dst, at most 64, with
+// stores that bypass the cache where the CPU has them: for output nothing
+// reads again soon, so writing it costs no read of the lines it replaces.
+// Row y is src's if bit y of rows is set, and color's pixels if not; src
+// has as many rows as dst.
+func StreamRows(dst, src []byte, stride int, rows uint64, color uint32) {
+	if stride <= 0 || stride%4 != 0 || len(dst)%stride != 0 || len(dst)/stride > 64 || len(src) != len(dst) {
+		panic("kern: StreamRows sizes")
 	}
-	head := min(len(dst), int(-uintptr(unsafe.Pointer(unsafe.SliceData(dst)))&15))
-	copy(dst[:head], src[:head])
+	n := len(dst) / stride
+	if n < 64 {
+		rows &= 1<<n - 1
+	}
+	for y := 0; y < n; {
+		set := rows>>y&1 != 0
+		run := bits.TrailingZeros64(rows >> y)
+		if set {
+			run = bits.TrailingZeros64(^(rows >> y))
+		}
+		e := min(y+run, n)
+		if a, b := y*stride, e*stride; set {
+			streamCopy(dst[a:b], src[a:b])
+		} else {
+			streamFill(dst[a:b], color)
+		}
+		y = e
+	}
+	streamFence()
+}
+
+// streamCopy streams the whole cache lines of dst and stores the rest.
+func streamCopy(dst, src []byte) {
+	head := min(len(dst), int(-uintptr(unsafe.Pointer(unsafe.SliceData(dst)))&63))
+	copy(dst[:head], src)
 	end := head + (len(dst)-head)&^63
 	for i := head; i < end; i += 4 * chunk {
 		stream64(&dst[i], &src[i], min(4*chunk, end-i))
 	}
 	copy(dst[end:], src[end:])
+}
+
+// streamFill is streamCopy of color's pixels.
+func streamFill(dst []byte, color uint32) {
+	head := min(len(dst), int(-uintptr(unsafe.Pointer(unsafe.SliceData(dst)))&63))
+	if head%4 != 0 {
+		Fill(dst, color)
+		return
+	}
+	Fill(dst[:head], color)
+	end := head + (len(dst)-head)&^63
+	for i := head; i < end; i += 4 * chunk {
+		streamFill64(&dst[i], min(4*chunk, end-i), color)
+	}
+	Fill(dst[end:], color)
+}
+
+// streamRowsRef is StreamRows with plain stores.
+func streamRowsRef(dst, src []byte, stride int, rows uint64, color uint32) {
+	for y := 0; y < len(dst)/stride; y++ {
+		if rows>>y&1 != 0 {
+			copy(dst[y*stride:(y+1)*stride], src[y*stride:])
+		} else {
+			fillRef(dst[y*stride:(y+1)*stride], color)
+		}
+	}
 }
 
 // ScaleRow composites len(dst)/4 pixels of a bilinearly scaled image onto

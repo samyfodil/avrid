@@ -8,6 +8,7 @@ import (
 	"bytes"
 	"cmp"
 	"math"
+	"math/bits"
 	"runtime"
 	"runtime/debug"
 	"slices"
@@ -25,6 +26,9 @@ import (
 
 // BandRows is the height of one unit of paint work.
 const BandRows = 32
+
+// A band's rows are the bits of a uint64.
+const _ uint = 64 - BandRows
 
 var opaque = func() []byte {
 	b := make([]byte, 4096)
@@ -519,10 +523,13 @@ func band(cmds []layout.Cmd, clips []layout.Clip, order []uint32, glyphs, mem *p
 	base := fb[(y0-row)*stride : (y1-row)*stride]
 	if stream {
 		base = layers[:(y1-y0)*stride]
-	}
-	if !keep {
+	} else if !keep {
 		kern.Fill(base, bg)
 	}
+	// filled, when streaming, has bit y-y0 set once base's row y holds
+	// the background: rows no command reaches are streamed out as it
+	// without going through base.
+	var filled uint64
 	depth := 0
 	var lcdScale [3][256]uint8
 	var lcdColor uint32
@@ -571,6 +578,12 @@ func band(cmds []layout.Cmd, clips []layout.Clip, order []uint32, glyphs, mem *p
 		}
 		if x0 >= x1 || r0 >= r1 {
 			continue
+		}
+		if stream {
+			if m := (1<<(r1-y0) - 1) &^ (1<<(r0-y0) - 1) &^ filled; m != 0 {
+				fillRows(base, stride, m, bg)
+				filled |= m
+			}
 		}
 		t := depth
 		if c.Kind == layout.CmdLayerEnd {
@@ -844,7 +857,17 @@ func band(cmds []layout.Cmd, clips []layout.Clip, order []uint32, glyphs, mem *p
 		}
 	}
 	if stream {
-		kern.Stream(fb[(y0-row)*stride:(y1-row)*stride], base)
+		kern.StreamRows(fb[(y0-row)*stride:(y1-row)*stride], base, stride, filled, bg)
+	}
+}
+
+// fillRows fills with bg the rows of band whose bits are set in m.
+func fillRows(band []byte, stride int, m uint64, bg uint32) {
+	for m != 0 {
+		r0 := bits.TrailingZeros64(m)
+		r1 := r0 + bits.TrailingZeros64(^(m >> r0))
+		kern.Fill(band[r0*stride:r1*stride], bg)
+		m &^= 1<<r1 - 1
 	}
 }
 

@@ -429,6 +429,29 @@ stream_loop:
 stream_done:
 	RET
 
+// func streamFill64(dst *byte, n int, color uint32)
+TEXT ·streamFill64(SB), NOSPLIT, $0-20
+	MOVD  dst+0(FP), R0
+	MOVD  n+8(FP), R2
+	MOVWU color+16(FP), R3
+	VDUP  R3, V0.S4
+	VMOV  V0.B16, V1.B16
+
+sfill_loop:
+	CBZ  R2, sfill_done
+	WORD $0xAC000400 // STNP Q0, Q1, [R0]
+	WORD $0xAC010400 // STNP Q0, Q1, [R0, #32]
+	ADD  $64, R0
+	SUB  $64, R2
+	B    sfill_loop
+
+sfill_done:
+	RET
+
+// func streamFence()
+TEXT ·streamFence(SB), NOSPLIT, $0-0
+	RET
+
 // func blendRect(dst *byte, dstride int, mask *byte, mstride, w, h int, c, ca uint32)
 TEXT ·blendRect(SB), NOSPLIT, $0-56
 	MOVD  dst+0(FP), R0

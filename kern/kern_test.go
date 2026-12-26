@@ -255,28 +255,56 @@ func BenchmarkScaleRow(b *testing.B) {
 	}
 }
 
-func TestStream(t *testing.T) {
-	src := make([]byte, 3*4*chunk+300)
-	for i := range src {
-		src[i] = byte(i*7 + i>>8)
-	}
-	dst := make([]byte, len(src)+16)
-	for _, off := range []int{0, 1, 5, 15, 16} {
-		for _, n := range []int{0, 1, 15, 63, 64, 65, 200, 4 * chunk, len(src) - 16} {
-			for i := range dst {
-				dst[i] = 0xee
+// StreamRows matches its reference at every alignment of dst and of its
+// rows, for runs of copied and filled rows of every length.
+func TestStreamRows(t *testing.T) {
+	for _, w := range []int{1, 3, 16, 17, 300, chunk + 5} {
+		stride := 4 * w
+		for _, n := range []int{0, 1, 2, 5, 64} {
+			if n*stride > 1<<22 {
+				continue
 			}
-			Stream(dst[off:off+n], src[3:3+n])
-			if !bytes.Equal(dst[off:off+n], src[3:3+n]) {
-				t.Fatalf("offset %d, %d bytes: copy differs", off, n)
+			src := make([]byte, n*stride)
+			for i := range src {
+				src[i] = byte(i*7 + i>>8)
 			}
-			for i, b := range dst {
-				if (i < off || i >= off+n) && b != 0xee {
-					t.Fatalf("offset %d, %d bytes: wrote byte %d outside dst", off, n, i)
+			for _, rows := range []uint64{0, ^uint64(0), 1, 0b10, 0b10110, 0xf0f0f0f00ff0f00f, 1 << 63} {
+				for _, off := range []int{0, 1, 4, 20, 60} {
+					got, want := make([]byte, n*stride+128), make([]byte, n*stride+128)
+					for i := range got {
+						got[i], want[i] = 0xee, 0xee
+					}
+					streamRowsRef(want[off:off+n*stride], src, stride, rows, 0x11223344)
+					for _, wide := range []bool{false, true} {
+						withAVX2(wide, func() { StreamRows(got[off:off+n*stride], src, stride, rows, 0x11223344) })
+						if !bytes.Equal(got, want) {
+							t.Fatalf("%d px, %d rows %#x, offset %d, wide vectors %v: differs", w, n, rows, off, wide)
+						}
+					}
 				}
 			}
 		}
 	}
+}
+
+func FuzzStreamRows(f *testing.F) {
+	f.Add(uint16(200), uint8(32), uint64(0x00ff00f0f), uint32(0x80402010), uint8(4), byte(9))
+	f.Fuzz(func(t *testing.T, w uint16, n uint8, rows uint64, color uint32, off uint8, seed byte) {
+		stride, h, o := 4*(int(w)%3000+1), int(n)%65, int(off)%64
+		src := make([]byte, h*stride)
+		for i := range src {
+			src[i] = byte(i) ^ seed
+		}
+		got, want := make([]byte, h*stride+64), make([]byte, h*stride+64)
+		streamRowsRef(want[o:o+h*stride], src, stride, rows, color)
+		for _, wide := range []bool{false, true} {
+			clear(got)
+			withAVX2(wide, func() { StreamRows(got[o:o+h*stride], src, stride, rows, color) })
+			if !bytes.Equal(got, want) {
+				t.Fatalf("%d bytes a row, %d rows %#x, offset %d, wide vectors %v: differs", stride, h, rows, o, wide)
+			}
+		}
+	})
 }
 
 // BlendRect matches BlendMask's reference row by row, leaves the pixels
