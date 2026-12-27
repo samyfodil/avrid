@@ -4,8 +4,9 @@
 // and network states and the events that
 // tell of them, play and pause with Chrome's autoplay policy, seeking,
 // looping and the end of playback, the playback rate and volume, and the
-// time ranges. Time runs with the page's clock; there is no audio output,
-// as with Chrome's --mute-audio.
+// time ranges. A file's audio plays in Go (js/media_audio.go), whose clock
+// gives the time as it plays; without audio, time runs with the page's
+// clock.
 (function (h, g, api, shared) {
 'use strict';
 const { DOMException, Event, setTimer, clearTimer } = api;
@@ -70,6 +71,11 @@ function state(el, byParser = false) {
 			// or length; progressAt is when progress last fired, stalled
 			// whether stalled fired since.
 			net: 0, netIdle: false, streaming: false, progressAt: 0, stalled: false,
+			// audio is the file's audio renderer, 0 for none; audioLast
+			// the last time it gave while playing, which time does not go
+			// back from, as PipelineImpl::GetMediaTime keeps it; audioDone
+			// whether it ended before the video; pitch preservesPitch.
+			audio: 0, audioLast: 0, audioDone: false, pitch: true,
 		};
 		states.set(el, st);
 	}
@@ -161,7 +167,8 @@ function mediaTime(st) {
 	if (st.readyState === NOTHING) return 0;
 	if (st.stream) return st.stream.time;
 	let t = st.pos;
-	if (st.anchor !== null) t += (now() - st.anchor) / 1000 * st.rate;
+	if (st.anchor !== null && st.audio) t = st.audioLast = Math.max(st.audioLast, h.mediaAudioTime(st.audio));
+	else if (st.anchor !== null) t += (now() - st.anchor) / 1000 * st.rate;
 	if (st.ended && st.duration !== Infinity) return st.duration;
 	return Number.isNaN(st.duration) ? t : Math.max(0, Math.min(t, st.duration));
 }
@@ -237,6 +244,8 @@ function updatePlayState(el) {
 		st.stream?.sink?.resume();
 		if (st.anchor === null) {
 			st.anchor = now();
+			st.audioLast = st.pos;
+			if (st.audio) h.mediaAudioRate(st.audio, st.rate);
 			st.framed = true;
 			armEnd(el);
 			st.poster = false;
@@ -252,6 +261,7 @@ function updatePlayState(el) {
 		if (st.anchor !== null) {
 			rebase(st);
 			st.anchor = null;
+			if (st.audio) h.mediaAudioRate(st.audio, 0);
 			st.stream?.sink?.pause();
 			netClock(st);
 		}
@@ -272,7 +282,9 @@ function armEnd(el) {
 	clearTimer(st.endTimer);
 	st.endTimer = 0;
 	if (st.mse) return armBufferedEnd(el);
-	if (st.anchor === null || !Number.isFinite(st.duration) || st.rate <= 0) return;
+	// Where there is audio, playback ends as the audio heard ends, and
+	// then as the video does.
+	if (st.anchor === null || !Number.isFinite(st.duration) || st.rate <= 0 || st.audio && !st.audioDone) return;
 	const left = (st.duration - mediaTime(st)) / st.rate * 1000;
 	st.endTimer = setTimer(() => {
 		st.endTimer = 0;
@@ -283,6 +295,38 @@ function armEnd(el) {
 		st.ended = true;
 		timeChanged(el);
 	}, Math.max(0, left), [], false);
+}
+
+// startAudio has the file's audio renderer play the element's audio, as
+// RendererImpl has the audio renderer the time source.
+function startAudio(el, st) {
+	const gen = st.gen;
+	st.audio = h.mediaAudio(st.file, (ended, err) => {
+		if (st.gen !== gen) return;
+		if (err) {
+			if (!st.error) {
+				engineError(el, 3, 'PipelineStatus::PIPELINE_ERROR_DECODE: ' + err);
+				pauseInternal(el, 'pause');
+			}
+		} else if (ended && st.anchor !== null) audioEnded(el);
+	});
+	st.audioDone = false;
+	if (!st.audio) return;
+	h.mediaAudioVolume(st.audio, effectiveVolume(st));
+	h.mediaAudioPitch(st.audio, st.pitch);
+}
+// audioEnded ends playback as the audio heard ends, as
+// AudioRendererImpl::OnPlaybackEnded has the pipeline end, or once the
+// video does where it runs on.
+function audioEnded(el) {
+	const st = state(el);
+	st.audioDone = true;
+	if (st.hasVideo && mediaTime(st) < st.duration) return armEnd(el);
+	rebase(st);
+	st.anchor = null;
+	st.pos = st.duration;
+	st.ended = true;
+	timeChanged(el);
 }
 
 // armBufferedEnd sets the timer that stops a MediaSource's playback where
@@ -602,6 +646,8 @@ function invokeLoad(el) {
 function resetPlayer(el) {
 	const st = state(el);
 	st.gen++;
+	if (st.audio) h.mediaAudioFree(st.audio);
+	st.audio = 0;
 	if (st.file || st.net) h.mediaFree(st.file || st.net);
 	st.file = st.net = 0;
 	st.streaming = st.netIdle = false;
@@ -983,6 +1029,7 @@ function loaded(el, res) {
 		}
 		[st.file, st.duration, st.width, st.height, st.hasAudio, st.hasVideo] = res;
 		if (st.hasVideo) videos.add(el);
+		if (st.hasAudio) startAudio(el, st);
 		setReadyState(el, METADATA);
 		// A paused element whose preload is not auto suspends its pipeline
 		// once it has its first frame, which WebMediaPlayerImpl reports as
@@ -1252,6 +1299,11 @@ function seek(el, time) {
 	st.pos = time;
 	st.ended = false;
 	st.pipeSeeking = true;
+	if (st.audio) {
+		h.mediaAudioSeek(st.audio, time);
+		st.audioLast = time;
+		st.audioDone = false;
+	}
 	const gen = st.gen;
 	if (st.readyState > METADATA) setReadyState(el, METADATA);
 	clearTimer(st.seekTask);
@@ -1352,6 +1404,7 @@ function setRate(el, rate) {
 	if (st.rate !== rate) {
 		rebase(st);
 		st.rate = rate;
+		if (st.audio && st.anchor !== null) h.mediaAudioRate(st.audio, rate);
 		schedule(el, 'ratechange');
 		armEnd(el);
 		netClock(st);
@@ -1366,6 +1419,7 @@ const validRate = r => r === 0 || r >= minRate && r <= maxRate;
 function volumeChanged(el) {
 	const st = state(el);
 	schedule(el, 'volumechange');
+	if (st.audio) h.mediaAudioVolume(st.audio, effectiveVolume(st));
 	if (effectiveVolume(st) && !st.paused && !activation()[1] && !activation()[0] && isVideo(el)) pauseInternal(el, 'pause');
 }
 
@@ -1508,6 +1562,12 @@ const members = {
 		updatePlayState(el);
 	},
 	getDefaultRate: el => state(el).defaultRate,
+	getPitch: el => state(el).pitch,
+	setPitch(el, v) {
+		const st = state(el);
+		st.pitch = v;
+		if (st.audio) h.mediaAudioPitch(st.audio, v);
+	},
 	setDefaultRate(el, v) {
 		const st = state(el);
 		if (st.defaultRate === v || !validRate(v)) return;

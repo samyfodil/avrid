@@ -1,0 +1,98 @@
+<!doctype html><body style="margin:0"><div style="width:100px;height:100px"></div><script>
+// Media element audio as it plays on Chrome's fake output: the time its
+// audio clock gives, held back by the output's delay, pause, rate,
+// seeks, the end, loops and muted elements.
+const lines = [];
+const raw = [];
+const log = s => lines.push(s);
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const now = () => performance.now();
+const near = (x, lo, hi) => x >= lo && x <= hi;
+const load = src => new Promise(r => {
+  const a = new Audio(src);
+  a.preload = 'auto';
+  a.oncanplaythrough = () => r(a);
+  a.onerror = () => r(a);
+});
+async function run() {
+  const a = await load('media-1s.wav');
+  log(`pitch ${a.preservesPitch} ${(a.preservesPitch = false, a.preservesPitch)} ${(a.preservesPitch = 1, a.preservesPitch)}`);
+  const events = [];
+  for (const e of ['play', 'playing', 'pause', 'ended', 'seeking', 'seeked', 'waiting'])
+    a.addEventListener(e, () => events.push(e));
+  const t0 = now();
+  await a.play();
+  const samples = [];
+  for (const ms of [5, 15, 40, 80, 150, 250]) {
+    while (now() - t0 < ms) await sleep(1);
+    samples.push([now() - t0, a.currentTime]);
+  }
+  raw.push('samples ' + samples.map(([t, c]) => `${t.toFixed(1)}:${(c * 1000).toFixed(1)}`).join(' '));
+  const lag = samples.map(([t, c]) => t / 1000 - c);
+  // The output plays a buffer late, so time holds back from the clock.
+  log(`lag ${near(lag[4], 0.02, 0.12)} ${near(lag[5], 0.02, 0.12)} ${lag[5] >= lag[1]}`);
+  log(`moving ${samples.every((s, i) => !i || s[1] >= samples[i - 1][1])} ${samples[5][1] > 0.1}`);
+  a.pause();
+  const p0 = a.currentTime;
+  await sleep(100);
+  log(`paused ${a.currentTime === p0} ${a.paused}`);
+  await a.play();
+  const r0 = now(), c0 = a.currentTime;
+  await sleep(100);
+  const d = a.currentTime - c0;
+  raw.push(`resumed ${(c0 - p0) * 1000} +${d * 1000} in ${now() - r0}`);
+  log(`resumed ${c0 >= p0} ${d > 0}`);
+  a.playbackRate = 2;
+  const c1 = a.currentTime, t1 = now();
+  await sleep(150);
+  const d2 = a.currentTime - c1;
+  raw.push(`rate2 +${d2 * 1000} in ${now() - t1}`);
+  log(`rate2 ${near(d2 / ((now() - t1) / 1000), 1.1, 2.1)}`);
+  a.playbackRate = 1;
+  a.currentTime = 0.2;
+  await new Promise(r => a.addEventListener('seeked', r, { once: true }));
+  const s0 = now();
+  await sleep(100);
+  const ds = a.currentTime - 0.2;
+  raw.push(`seeked +${ds * 1000} in ${now() - s0}`);
+  log(`seeked ${near(ds, 0, 0.1)}`);
+  const endAt = new Promise(r => a.addEventListener('ended', () => r([now(), a.currentTime, a.paused]), { once: true }));
+  const e0 = now(), c3 = a.currentTime;
+  const [te, ce, pe] = await endAt;
+  const late = (te - e0) / 1000 - (a.duration - c3);
+  raw.push(`ended late ${late * 1000}`);
+  log(`ended ${ce === a.duration} ${pe} ${near(late, -0.01, 0.15)} ${a.ended}`);
+  log(`events ${events.join(' ')}`);
+
+  // Muted, it plays to a null sink, whose delay is two buffers too.
+  const m = await load('media-half.wav');
+  m.muted = true;
+  const m0 = now();
+  await m.play();
+  await sleep(200);
+  const ml = (now() - m0) / 1000 - m.currentTime;
+  raw.push(`muted lag ${ml * 1000}`);
+  log(`muted ${near(ml, 0.01, 0.12)}`);
+  m.muted = false;
+  await sleep(100);
+  log(`unmuted ${!m.paused} ${m.currentTime > 0.2}`);
+  const mend = await new Promise(r => m.addEventListener('ended', () => r(m.currentTime), { once: true }));
+  log(`half ${mend} ${m.duration}`);
+
+  // A loop plays on past its end.
+  const l = await load('media-half.wav');
+  l.loop = true;
+  let ends = 0, seeks = 0;
+  l.onended = () => ends++;
+  l.onseeked = () => seeks++;
+  await l.play();
+  await sleep(700);
+  log(`loop ${ends} ${seeks >= 1} ${l.currentTime < 0.4} ${!l.paused}`);
+  l.pause();
+}
+document.body.onclick = () => run().then(() => {
+  window.result = lines.join('\n');
+  window.raw = raw.join("\n"); console.log(raw.join('\n'));
+}, e => { window.result = 'error ' + e; });
+window.result = 'not run';
+</script>

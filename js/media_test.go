@@ -167,3 +167,8 @@ func servedPages(t *testing.T, group string, names ...string) {
 // with no device, as the page's clock drives it: their autoplay, states,
 // events, latencies, clock and output timestamps, and samples.
 func TestAudioContextChrome(t *testing.T) { chromeDrive(t, "audiocontext") }
+
+// TestMediaAudioChrome plays media elements' audio on Chrome's fake
+// output: the time the audio clock gives, held back by the output's
+// delay, through pause, rate changes, seeks, the end, loops and muting.
+func TestMediaAudioChrome(t *testing.T) { chromeDrive(t, "mediaaudio") }

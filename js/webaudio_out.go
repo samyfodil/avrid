@@ -235,6 +235,7 @@ func (h *audioHandles) close() {
 	for _, o := range outs {
 		o.close()
 	}
+	h.closeElements()
 }
 
 // realtimeHost gives webaudio.js AudioContexts' outputs. Its functions

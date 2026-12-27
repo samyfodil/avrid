@@ -1833,7 +1833,7 @@ function trackElementMembers(tracks) {
 // mediaKeys, as there are no speakers, no key system and only the streams
 // scripts make, and puts the members in the order Chrome has them.
 function mediaElementMembers() {
-	const M = g.HTMLMediaElement, objects = new WeakMap(), pitch = new WeakMap();
+	const M = g.HTMLMediaElement, objects = new WeakMap();
 	const method = f => ({ configurable: true, enumerable: true, writable: true, value: f });
 	const failed = op => `Failed to execute '${op}' on 'HTMLMediaElement': `;
 	const media = () => load('playback').members;
@@ -1916,7 +1916,7 @@ function mediaElementMembers() {
 		} }.cancelVideoFrameCallback),
 	});
 	Object.defineProperties(M.prototype, {
-		preservesPitch: accessors({ get preservesPitch() { return pitch.get(this) ?? true; }, set preservesPitch(v) { pitch.set(this, !!v); } }),
+		preservesPitch: accessors({ get preservesPitch() { return media().getPitch(own(this)); }, set preservesPitch(v) { media().setPitch(own(this), !!v); } }),
 		webkitAudioDecodedByteCount: accessors({ get webkitAudioDecodedByteCount() { return 0; } }),
 		webkitVideoDecodedByteCount: accessors({ get webkitVideoDecodedByteCount() { return 0; } }),
 		srcObject: accessors({

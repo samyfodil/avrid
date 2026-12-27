@@ -32,6 +32,11 @@ type audioHandles struct {
 	nodes   map[*audio.Node]int
 	next    int
 	outputs map[int]*realtime
+	// The page's media elements' audio and the mixers it plays to, used
+	// on the page's goroutine only.
+	elements  map[int]*elementAudio
+	elementID int
+	mixers    map[audio.Params]*mixerOut
 }
 
 func (h *audioHandles) keep(x any) int {
@@ -74,6 +79,7 @@ func writeFloats(b []byte, f []float32) {
 func (r *Runtime) webAudioHost(hostSet func(string, func(c wjs.FunctionCall) (wjs.Value, error))) {
 	h := &r.audio
 	r.realtimeHost(hostSet)
+	r.elementAudioHost(hostSet)
 	set := func(name string, fn func(c wjs.FunctionCall) (wjs.Value, error)) {
 		hostSet(name, func(c wjs.FunctionCall) (wjs.Value, error) {
 			h.mu.Lock()
