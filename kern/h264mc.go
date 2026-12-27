@@ -3,7 +3,9 @@ package kern
 // The H.264 motion compensation kernels work on 8-bit planes, a block of
 // w×h samples at a time: w and h are 2, 4, 8 or 16. Each names the
 // FFmpeg function whose result it gives (libavcodec/h264qpel_template.c,
-// h264chroma_template.c, h264dsp_template.c).
+// h264chroma_template.c, h264dsp_template.c). dst must not overlap the
+// blocks read, but H264Avg's, H264Weight's and H264Biweight's may be one
+// of them.
 
 // mcInside reports whether a w×h block at b[o:], rows stride apart, and
 // reach samples before and after each row and rows before and after it,
@@ -31,6 +33,10 @@ func H264LumaH(dst []byte, do, ds int, src []byte, so, ss, w, h int) {
 	if !mcSize(w, h) || !mcInside(len(dst), do, ds, w, h, 0, 0, 0, 0) || !mcInside(len(src), so, ss, w, h, 2, 3, 0, 0) {
 		panic("kern: H264LumaH outside its buffers")
 	}
+	if h264MCAsm() && w >= 4 {
+		h264LumaH(&dst[do], ds, &src[so], ss, w, h)
+		return
+	}
 	h264LumaHRef(dst, do, ds, src, so, ss, w, h)
 }
 
@@ -40,6 +46,10 @@ func H264LumaH(dst []byte, do, ds int, src []byte, so, ss, w, h int) {
 func H264LumaV(dst []byte, do, ds int, src []byte, so, ss, w, h int) {
 	if !mcSize(w, h) || !mcInside(len(dst), do, ds, w, h, 0, 0, 0, 0) || !mcInside(len(src), so, ss, w, h, 0, 0, 2, 3) {
 		panic("kern: H264LumaV outside its buffers")
+	}
+	if h264MCAsm() && w >= 4 {
+		h264LumaV(&dst[do], ds, &src[so], ss, w, h)
+		return
 	}
 	h264LumaVRef(dst, do, ds, src, so, ss, w, h)
 }
@@ -52,6 +62,10 @@ func H264LumaHV(dst []byte, do, ds int, src []byte, so, ss, w, h int) {
 	if !mcSize(w, h) || !mcInside(len(dst), do, ds, w, h, 0, 0, 0, 0) || !mcInside(len(src), so, ss, w, h, 2, 3, 2, 3) {
 		panic("kern: H264LumaHV outside its buffers")
 	}
+	if h264MCAsm() && w >= 4 {
+		h264LumaHV(&dst[do], ds, &src[so], ss, w, h)
+		return
+	}
 	h264LumaHVRef(dst, do, ds, src, so, ss, w, h)
 }
 
@@ -60,6 +74,10 @@ func H264LumaHV(dst []byte, do, ds int, src []byte, so, ss, w, h int) {
 func H264Avg(dst []byte, do, ds int, a []byte, ao, as int, b []byte, bo, bs, w, h int) {
 	if !mcSize(w, h) || !mcInside(len(dst), do, ds, w, h, 0, 0, 0, 0) || !mcInside(len(a), ao, as, w, h, 0, 0, 0, 0) || !mcInside(len(b), bo, bs, w, h, 0, 0, 0, 0) {
 		panic("kern: H264Avg outside its buffers")
+	}
+	if h264MCAsm() && w >= 4 {
+		h264Avg(&dst[do], ds, &a[ao], as, &b[bo], bs, w, h)
+		return
 	}
 	h264AvgRef(dst, do, ds, a, ao, as, b, bo, bs, w, h)
 }
@@ -74,6 +92,11 @@ func H264ChromaMC(dst []byte, do, ds int, src []byte, so, ss, w, h, fx, fy int) 
 	if !mcSize(w, h) || fx < 0 || fx > 7 || fy < 0 || fy > 7 || !mcInside(len(dst), do, ds, w, h, 0, 0, 0, 0) || !mcInside(len(src), so, ss, w, h, 0, 1, 0, 1) {
 		panic("kern: H264ChromaMC outside its buffers")
 	}
+	if h264MCAsm() {
+		abcd := (8-fx)*(8-fy) | fx*(8-fy)<<8 | (8-fx)*fy<<16 | fx*fy<<24
+		h264ChromaMC(&dst[do], ds, &src[so], ss, w, h, abcd)
+		return
+	}
 	h264ChromaMCRef(dst, do, ds, src, so, ss, w, h, fx, fy)
 }
 
@@ -83,6 +106,10 @@ func H264ChromaMC(dst []byte, do, ds int, src []byte, so, ss, w, h, fx, fy int) 
 func H264Weight(dst []byte, do, ds int, p []byte, po, ps, w, h, denom, wt, o int) {
 	if !mcSize(w, h) || denom < 0 || denom > 7 || !mcInside(len(dst), do, ds, w, h, 0, 0, 0, 0) || !mcInside(len(p), po, ps, w, h, 0, 0, 0, 0) {
 		panic("kern: H264Weight outside its buffers")
+	}
+	if h264MCAsm() && w >= 4 && wt >= -128 && wt <= 128 && o >= -128 && o <= 127 {
+		h264Weight(&dst[do], ds, &p[po], ps, w, h, wt, 1<<denom>>1, denom, o)
+		return
 	}
 	h264WeightRef(dst, do, ds, p, po, ps, w, h, denom, int32(wt), int32(o))
 }
@@ -94,6 +121,10 @@ func H264Weight(dst []byte, do, ds int, p []byte, po, ps, w, h, denom, wt, o int
 func H264Biweight(dst []byte, do, ds int, a []byte, ao, as int, b []byte, bo, bs, w, h, denom, w0, w1, o int) {
 	if !mcSize(w, h) || denom < 0 || denom > 7 || !mcInside(len(dst), do, ds, w, h, 0, 0, 0, 0) || !mcInside(len(a), ao, as, w, h, 0, 0, 0, 0) || !mcInside(len(b), bo, bs, w, h, 0, 0, 0, 0) {
 		panic("kern: H264Biweight outside its buffers")
+	}
+	if h264MCAsm() && w >= 4 && w0 >= -128 && w0 <= 128 && w1 >= -128 && w1 <= 128 && o >= -128 && o <= 127 {
+		h264Biweight(&dst[do], ds, &a[ao], as, &b[bo], bs, w, h, w0, w1, denom, o)
+		return
 	}
 	h264BiweightRef(dst, do, ds, a, ao, as, b, bo, bs, w, h, denom, int32(w0), int32(w1), int32(o))
 }
