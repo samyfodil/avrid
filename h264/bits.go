@@ -1,6 +1,7 @@
 package h264
 
 import (
+	"bytes"
 	"encoding/binary"
 	"math/bits"
 )
@@ -102,24 +103,20 @@ func (r *bitReader) moreRBSP() bool { return r.pos < r.end-1 }
 
 func (r *bitReader) aligned() bool { return r.pos&7 == 0 }
 
-// unescape copies a NAL unit's payload to dst without its emulation
-// prevention bytes (7.4.1) and returns it with the trailing zeros
-// (cabac_zero_words) removed, and the bit length up to its stop bit.
-func unescape(dst, src []byte) ([]byte, int) {
-	dst = dst[:0]
-	zeros := 0
-	for i := 0; i < len(src); i++ {
-		c := src[i]
-		if zeros >= 2 && c == 3 {
-			zeros = 0
-			continue
+// unescape gives a NAL unit's payload without its emulation prevention
+// bytes (7.4.1): src itself if it has none, else a copy in *buf. It
+// removes the trailing zeros (cabac_zero_words) and gives the bit length
+// up to the stop bit.
+func unescape(buf *[]byte, src []byte) ([]byte, int) {
+	dst := src
+	if i := bytes.Index(src, emulation); i >= 0 {
+		dst = (*buf)[:0]
+		for ; i >= 0; i = bytes.Index(src, emulation) {
+			dst = append(dst, src[:i+2]...)
+			src = src[i+3:]
 		}
-		if c == 0 {
-			zeros++
-		} else {
-			zeros = 0
-		}
-		dst = append(dst, c)
+		dst = append(dst, src...)
+		*buf = dst
 	}
 	n := len(dst)
 	for n > 0 && dst[n-1] == 0 {
@@ -131,3 +128,5 @@ func unescape(dst, src []byte) ([]byte, int) {
 	}
 	return dst, n*8 - bits.TrailingZeros8(dst[n-1]) - 1
 }
+
+var emulation = []byte{0, 0, 3}

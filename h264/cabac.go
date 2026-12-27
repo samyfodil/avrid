@@ -15,16 +15,33 @@ type cabac struct {
 }
 
 // States are kept as FFmpeg keeps them: 2*pStateIdx + valMPS.
-var cabacMPS, cabacLPS [128]uint8
+// cabacNext[s] is the state after the MPS, cabacNext[256+s] after the
+// LPS; cabacRangeLPS[s<<2|q] is codIRangeLPS for quantized range q.
+var (
+	cabacNext     [512]uint8
+	cabacRangeLPS [1024]uint8
+	// cabacTab[s<<2|q] holds codIRangeLPS, then the states after the MPS
+	// and after the LPS, a byte each.
+	cabacTab [1024]uint32
+	// cabacNorm[r] is the renormalization shift of codIRange r.
+	cabacNorm [512]uint8
+)
 
 func init() {
+	for r := 1; r < 512; r++ {
+		cabacNorm[r] = uint8(9 - bits.Len32(uint32(r)))
+	}
 	for s := range 128 {
 		p, m := s>>1, s&1
-		cabacMPS[s] = uint8(2*int(transIdxMPS[p]) + m)
+		cabacNext[s] = uint8(2*int(transIdxMPS[p]) + m)
 		if p == 0 {
 			m ^= 1
 		}
-		cabacLPS[s] = uint8(2*int(transIdxLPS[p]) + m)
+		cabacNext[256+s] = uint8(2*int(transIdxLPS[p]) + m)
+		for q := range 4 {
+			cabacRangeLPS[s<<2|q] = rangeTabLPS[p][q]
+			cabacTab[s<<2|q] = uint32(rangeTabLPS[p][q]) | uint32(cabacNext[s])<<8 | uint32(cabacNext[256+s])<<16
+		}
 	}
 }
 
@@ -51,42 +68,60 @@ func (c *cabac) init(b []byte) bool {
 }
 
 func (c *cabac) decide(st *uint8) int {
-	s := *st
-	lps := uint32(rangeTabLPS[s>>1][(c.rng>>6)&3])
-	c.rng -= lps
-	var bit uint8
-	if r := uint64(c.rng) << c.k; c.val < r {
-		*st = cabacMPS[s]
-		bit = s & 1
-		if c.rng < 256 {
-			c.rng <<= 1
-			c.k--
-		}
-	} else {
-		c.val -= r
-		n := uint(9 - bits.Len32(lps))
-		c.rng = lps << n
-		c.k -= n
-		*st = cabacLPS[s]
-		bit = s&1 ^ 1
-	}
+	s := uint(*st)
+	lps := uint32(cabacRangeLPS[(s<<2|uint(c.rng>>6)&3)&1023])
+	rng := c.rng - lps
+	r := uint64(rng) << c.k
+	_, borrow := bits.Sub64(c.val, r, 0)
+	m := borrow - 1 // all ones for the LPS
+	c.val -= r & m
+	rng ^= (rng ^ lps) & uint32(m)
+	l := uint(m & 1)
+	*st = cabacNext[(l<<8|s)&511]
+	n := uint(9 - bits.Len32(rng))
+	c.rng = rng << n
+	c.k -= n
 	if c.k < 16 {
 		c.fill()
 	}
-	return int(bit)
+	return int((s ^ l) & 1)
+}
+
+// decideIn is decide on an engine held in registers, leaving the refill
+// to the caller.
+func decideIn(val uint64, rng uint32, k uint, st *uint8) (uint64, uint32, uint, int) {
+	s := uint32(*st)
+	e := cabacTab[s<<2|rng>>6&3]
+	lps := e & 0xff
+	rng -= lps
+	r := uint64(rng) << k
+	b := int(s & 1)
+	*st = uint8(e >> 8)
+	if val >= r {
+		val -= r
+		rng = lps
+		*st = uint8(e >> 16)
+		b ^= 1
+	}
+	n := uint(cabacNorm[rng])
+	return val, rng << n, k - n, b
+}
+
+func (c *cabac) refill(val uint64, k uint) (uint64, uint) {
+	c.val, c.k = val, k
+	c.fill()
+	return c.val, c.k
 }
 
 func (c *cabac) bypass() int {
 	c.k--
-	bit := 0
-	if r := uint64(c.rng) << c.k; c.val >= r {
-		c.val -= r
-		bit = 1
-	}
+	r := uint64(c.rng) << c.k
+	_, borrow := bits.Sub64(c.val, r, 0)
+	c.val -= r & (borrow - 1)
 	if c.k < 16 {
 		c.fill()
 	}
-	return bit
+	return int(borrow ^ 1)
 }
 
 // terminate decodes end_of_slice_flag, or the bin of mb_type that marks
@@ -767,15 +802,26 @@ func (d *Decoder) cabacBlock(out []int32, cat int, scan []uint8, qmul []int32, m
 	case !dc && maxCoeff == 64:
 		so := &sigOff8[fld]
 		i := 0
+		val, rng, k := c.val, c.rng, c.k
+		var bit int
 		for ; i < 63; i++ {
-			if c.decide(&s.ctx[sig+int(so[i])]) == 1 {
+			val, rng, k, bit = decideIn(val, rng, k, &s.ctx[sig+int(so[i])])
+			if k < 16 {
+				val, k = c.refill(val, k)
+			}
+			if bit == 1 {
 				index[n] = uint8(i)
 				n++
-				if c.decide(&s.ctx[last+int(lastOff8[i])]) == 1 {
+				val, rng, k, bit = decideIn(val, rng, k, &s.ctx[last+int(lastOff8[i])])
+				if k < 16 {
+					val, k = c.refill(val, k)
+				}
+				if bit == 1 {
 					break
 				}
 			}
 		}
+		c.val, c.rng, c.k = val, rng, k
 		if i == 63 {
 			index[n] = 63
 			n++
@@ -797,15 +843,26 @@ func (d *Decoder) cabacBlock(out []int32, cat int, scan []uint8, qmul []int32, m
 		}
 	default:
 		i := 0
+		val, rng, k := c.val, c.rng, c.k
+		var bit int
 		for ; i < maxCoeff-1; i++ {
-			if c.decide(&s.ctx[sig+i]) == 1 {
+			val, rng, k, bit = decideIn(val, rng, k, &s.ctx[sig+i])
+			if k < 16 {
+				val, k = c.refill(val, k)
+			}
+			if bit == 1 {
 				index[n] = uint8(i)
 				n++
-				if c.decide(&s.ctx[last+i]) == 1 {
+				val, rng, k, bit = decideIn(val, rng, k, &s.ctx[last+i])
+				if k < 16 {
+					val, k = c.refill(val, k)
+				}
+				if bit == 1 {
 					break
 				}
 			}
 		}
+		c.val, c.rng, c.k = val, rng, k
 		if i == maxCoeff-1 {
 			index[n] = uint8(i)
 			n++

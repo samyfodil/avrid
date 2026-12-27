@@ -249,9 +249,8 @@ func (d *Decoder) paramSet(nal []byte) {
 
 func (d *Decoder) decodeSPS(b []byte) {
 	var r bitReader
-	var n int
-	d.rbsp, n = unescape(d.rbsp, b)
-	r.init(d.rbsp)
+	rbsp, n := unescape(&d.rbsp, b)
+	r.init(rbsp)
 	r.end = max(n, 0)
 	var s sps
 	if !parseSPS(&r, &s) {
@@ -269,9 +268,8 @@ func (d *Decoder) decodeSPS(b []byte) {
 
 func (d *Decoder) decodePPS(b []byte) {
 	var r bitReader
-	var n int
-	d.rbsp, n = unescape(d.rbsp, b)
-	r.init(d.rbsp)
+	rbsp, n := unescape(&d.rbsp, b)
+	r.init(rbsp)
 	r.end = n
 	var p pps
 	if parsePPS(&r, &p, &d.spss) {
@@ -404,10 +402,9 @@ func (d *Decoder) decodeNAL(nal []byte) error {
 		}
 		d.hasSlice = true
 		d.nalType = typ
-		var n int
-		d.rbsp, n = unescape(d.rbsp, nal[1:])
+		rbsp, n := unescape(&d.rbsp, nal[1:])
 		var r bitReader
-		r.init(d.rbsp)
+		r.init(rbsp)
 		r.end = n
 		return d.slice(&r, typ, refIdc)
 	case 7:

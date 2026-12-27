@@ -6,9 +6,8 @@ import "bytes"
 // ff_h264_sei_decode does: recovery points, and the x264 version string
 // of unregistered user data.
 func (d *Decoder) decodeSEI(nal []byte) {
-	var n int
-	d.rbsp, n = unescape(d.rbsp, nal)
-	p := d.rbsp[:n/8]
+	p, n := unescape(&d.rbsp, nal)
+	p = p[:n/8]
 	for len(p) > 2 && (p[0] != 0 || p[1] != 0) {
 		typ, size := 0, 0
 		for {
