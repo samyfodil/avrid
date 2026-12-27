@@ -1,0 +1,13 @@
+<!doctype html>
+<style>body { margin: 0 } video { display: inline-block; vertical-align: top }</style>
+<video src="hb.mkv" muted></video><video src="hb.mov" muted></video><video src="hb.3gp" muted></video>
+<script>
+const out = [];
+Promise.all([...document.querySelectorAll('video')].map(v => new Promise(r => {
+	v.addEventListener('loadeddata', () => {
+		v.currentTime = 0.55;
+		v.addEventListener('seeked', () => { out.push(v.getAttribute('src') + ' ' + v.currentTime + ' ' + v.videoWidth + 'x' + v.videoHeight); r(); }, { once: true });
+	}, { once: true });
+	v.addEventListener('error', () => { out.push(v.getAttribute('src') + ' error ' + v.error.code); r(); }, { once: true });
+}))).then(() => setTimeout(() => requestAnimationFrame(() => requestAnimationFrame(() => console.log(out.sort().join('\n')))), 300));
+</script>
