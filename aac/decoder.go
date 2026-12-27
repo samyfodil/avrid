@@ -148,6 +148,9 @@ func (d *Decoder) decodeASC(oc *outputConfig, r *bitReader) error {
 	case aotERELD:
 		return d.decodeELDSpecific(r, m)
 	}
+	// Chromium's FFmpeg reads a USAC config as a GASpecificConfig and
+	// then decodes no frame of the stream, so Chrome fails every USAC
+	// file; failing at open fails it the same.
 	return errUnsupported
 }
 
