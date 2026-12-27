@@ -125,8 +125,8 @@ its first video track's frames, the first of which has the element's metadata, t
 times, and its audio at once. `captureStream()` gives Chrome's tracks of what an element loads, its
 video's frames 30 times a second once it has played, and of a stream it plays, which share its
 tracks' state.
-VP8, VP9 and H.264 video, from a file or a MediaSource, are decoded as libvpx and FFmpeg's h264
-decoder decode them, bit for bit, and drawn as Chrome draws them in a screenshot, pixel for pixel: a paused or seeked element shows the frame
+VP8, VP9, H.264 and AV1 video, from a file or a MediaSource, are decoded as libvpx, FFmpeg's h264
+decoder and dav1d decode them, bit for bit, and drawn as Chrome draws them in a screenshot, pixel for pixel: a paused or seeked element shows the frame
 for its time, a playing one the frame Chrome's renderer picks for the coming display interval,
 and the poster shows until a frame is available, by Chrome's rules. Frames are converted to RGB
 with libyuv's matrix for the track's color space and scaled into the rectangle `object-fit` and
@@ -151,7 +151,8 @@ MediaSource; like Chrome, avrid plays neither MPEG-2 TS nor HLS from a `src`.
 Video decodes on the GPU where the machine has a decoder for it, as Chrome's does: on
 VideoToolbox on macOS (H.264, HEVC Main and Main 10, and VP9 profiles 0 and 2 and AV1 where the
 Mac's hardware has them), on VA-API on Linux (H.264 Constrained Baseline, Main and High, HEVC
-Main, Main Still Picture and Main 10, and VP9 profiles 0 and 2, in 4:2:0 where the driver has
+Main, Main Still Picture and Main 10, VP9 profiles 0 and 2, and AV1 Main without spatial layers or
+super-resolution, in 4:2:0 where the driver has
 their profiles, as Chrome's VaapiWrapper maps them, on a render node of any driver but NVIDIA's,
 which Chrome skips too) and through Media Foundation on
 Windows (H.264, and HEVC, VP9 and AV1 where Windows has decoders for them, on a D3D11 device with
@@ -188,14 +189,24 @@ color space, else the bitstream's, and a MediaSource's default to BT.709 as Chro
 them; PQ and HLG frames are converted as Chrome converts them for a screenshot, without tone mapping.
 VP8 and VP9 in WebM with an alpha channel (`AlphaMode` and `BlockAdditions`) decode it with a second
 decoder, as VpxVideoDecoder does, and are blended over the page and on a canvas as Chrome blends
-them. VP9 plays from WebM and MP4 files and from WebM and fragmented MP4 through a MediaSource. What
-they lack:
+them. VP9 plays from WebM and MP4 files and from WebM and fragmented MP4 through a MediaSource.
+AV1 is decoded in its three profiles, 8 to 12 bits, 4:2:0, 4:2:2, 4:4:4 and monochrome, with film
+grain, super-resolution, intra block copy, scaled references, size changes and spatial and temporal
+layers, as the dav1d Chrome 143 bundles decodes them: dav1d's and libaom's test vectors match bit for
+bit. Its frames come out in the order dav1d's frame threads, as many as Chrome gives it, put a
+stream with spatial layers in; a frame it fails gives dav1d's error in Chrome's message. Its colors
+follow the sequence header's where it gives any, else the container's. AV1 plays from WebM and MP4
+files and from WebM and fragmented MP4 through a MediaSource. What they lack:
 - WebM, MP4 (fragmented too), Ogg, WAV, MP3, FLAC and ADTS are demuxed, with Chrome's
   durations; an Ogg stream that does not start at 0 is taken to.
 - A file is fetched whole before it plays.
 - No sound is made.
-- Only VP8, VP9 and H.264 are decoded in software: an AV1 video plays only where the hardware
-  decodes it, and shows its poster, or nothing, elsewhere, where Chrome shows its frames.
+- An AV1 error dav1d meets in a tile, which it reports as a later picture is taken (Chrome's
+  `dav1d_get_picture() failed`), is reported as the frame is sent (`dav1d_send_data() failed`).
+  dav1d's low-delay mode, one frame thread, which Chrome takes for real-time streams, is not
+  modelled: in it two frames of a stream with spatial layers can come out in another order.
+- VA-API AV1 is unchecked: the one driver it has met, Intel's iHD 24.1.0, fails every AV1 frame,
+  FFmpeg's too, and the video falls back to software.
 - On VA-API a VP9 inter frame that changes size is dropped, as VP9Decoder drops it, with the
   frames after it to the next key frame, and the 76th fails the video; libvpx scales the
   references instead. libvpx's 27 test vectors that resize, or have spatial layers, differ from
@@ -213,6 +224,11 @@ they lack:
   compensation, loop filter and 4×4 and 8×8 inverse DCTs run in AVX2 and NEON at every bit depth;
   its larger and ADST transforms, entropy decoding and a scaled reference's horizontal filter run
   in Go.
+- AV1 is decoded on one goroutine, 3.3 to 4 times slower than dav1d on one thread (on an M4, 1080p
+  at 121 frames/s against 403, 360p at 1486 against 6150). Its 8-bit motion compensation, CDEF and
+  Wiener filter run in AVX2 and NEON; its entropy decoding, inverse transforms, loop filter,
+  self-guided filter, film grain, warped and masked prediction, scaled references and high bit
+  depths run in Go.
 - VP9 frames up to 16384 samples on a side decode, as Chrome's do, but their pictures count
   against the page's memory, 512 MiB by default, so a video of 10240×6400 or more fails with a
   decode error where Chrome plays it.
