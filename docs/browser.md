@@ -150,8 +150,11 @@ VA-API on Linux, Media Foundation on Windows), loaded with no cgo; with none, so
 `video.SetAccelerator` makes it the process's, and `Options.HWVideo` (avrid's `-hwvideo`) chooses
 `auto` (hardware for a video 360 lines high or more, as Chrome chooses), `on` or `off`, the zero
 value being `auto`. avrid and desktop apps in their native windows set it; a program that sets
-none, as tests do, decodes in software alone. A hardware
-decoder that fails hands the video to software.
+none, as tests do, decodes in software alone. A decoder that fails before it gives a picture
+hands the video to the next, hardware to software or software to hardware, as Chrome's
+DecoderStream falls back; one that fails after is the video's decode error. On VA-API, packages
+h264, h265 and vp9 parse the stream and keep its pictures, as Chrome's accelerated decoders do,
+leaving the hardware the slices and frames.
 
 ## Windows
 

@@ -150,16 +150,28 @@ from MP4, QuickTime, 3GP and Matroska files and from fragmented MP4 and MPEG-2 T
 MediaSource; like Chrome, avrid plays neither MPEG-2 TS nor HLS from a `src`.
 Video decodes on the GPU where the machine has a decoder for it, as Chrome's does: on
 VideoToolbox on macOS (H.264, HEVC Main and Main 10, and VP9 profiles 0 and 2 and AV1 where the
-Mac's hardware has them), on VA-API on Linux (H.264 Constrained Baseline, Main and High, on a
-render node of any driver but NVIDIA's, which Chrome skips too) and through Media Foundation on
+Mac's hardware has them), on VA-API on Linux (H.264 Constrained Baseline, Main and High, HEVC
+Main, Main Still Picture and Main 10, and VP9 profiles 0 and 2, in 4:2:0 where the driver has
+their profiles, as Chrome's VaapiWrapper maps them, on a render node of any driver but NVIDIA's,
+which Chrome skips too) and through Media Foundation on
 Windows (H.264, and HEVC, VP9 and AV1 where Windows has decoders for them, on a D3D11 device with
 the decoder profile of the stream, as Chrome's D3D11VideoDecoder asks). As Chrome's DecoderSelector
 does, a video 360 lines high or more goes to the hardware and a smaller one to software; a codec
-software does not decode goes to the hardware at any size. A hardware decoder that fails, as it
-starts or later, hands the video to software, which decodes it again from its last key frame.
-The hardware's pictures are copied into the page's memory and converted as software's are. It
-decodes H.264 from the pictures the h264 decoder parses, so frames come out in the same order,
-and those of every conformance stream it takes match software's bit for bit. HEVC, which Chrome
+software does not decode goes to the hardware at any size. A decoder that fails before it has
+given a picture hands the video to the next, hardware to software or software to hardware, which
+decodes it again from its last key frame, as DecoderStream falls back; one that fails after is a
+decode error, its `MediaError` message naming the first error a decoder logged, as Chrome's does
+(on VA-API `VaapiVideoDecoder: error decoding stream`). The hardware's pictures are copied into
+the page's memory and converted as software's are. It decodes H.264 from the pictures the h264
+decoder parses, so frames come out in the same order, and those of every conformance stream it
+takes match software's bit for bit. On VA-API, HEVC decodes from the pictures package h265 parses,
+with the reference picture sets and output order of Chrome's H265Decoder: libx265 and VA-API
+encoded clips with B-pyramids, open GOPs, RADL and RASL pictures, slices, tiles, WPP, scaling
+lists, weighted prediction, 10 bits and cropped odd sizes match FFmpeg's decode bit for bit (one
+with 16-sample CTBs matches FFmpeg's VA-API decode and VideoToolbox's, where FFmpeg 6.1's software
+decode differs from both). VP9 decodes there from the headers package vp9 parses, as VP9Decoder hands frames to
+its accelerator: 275 of libvpx's test vectors, and clips with hidden alt-ref frames, frames shown
+again, tiles, segmentation and 10 bits, match software bit for bit. HEVC, which Chrome
 decodes on hardware alone, plays where there is a decoder for its profile, `canPlayType` and
 `isTypeSupported` answering for `hev1` and `hvc1` as Chrome does there, and elsewhere as Chrome
 does on a machine without one. `browser.Options.HWVideo` and avrid's `-hwvideo` choose `auto`,
@@ -184,13 +196,15 @@ they lack:
 - No sound is made.
 - Only VP8, VP9 and H.264 are decoded in software: an AV1 video plays only where the hardware
   decodes it, and shows its poster, or nothing, elsewhere, where Chrome shows its frames.
-- VA-API decodes only H.264, so HEVC, which Chrome plays there, does not play on Linux.
+- On VA-API a VP9 inter frame that changes size is dropped, as VP9Decoder drops it, with the
+  frames after it to the next key frame, and the 76th fails the video; libvpx scales the
+  references instead. libvpx's 27 test vectors that resize, or have spatial layers, differ from
+  software there. No HEVC with long-term reference pictures has been decoded on VA-API: no encoder
+  at hand makes them.
 - Media Foundation has decoded only on a machine with no GPU, in its decoders' own software, which
   avrid uses only in tests; its GPU path, and its HEVC, VP9 and AV1, have not run.
 - The hardware takes no Extended, High 10, 4:2:2, 4:4:4, monochrome or lossless H.264, none whose
-  `frame_num` skips, and on macOS no interlaced H.264: those decode in software. A hardware
-  decoder that fails after giving frames hands the video to software, where Chrome's
-  DecoderStream fails it with a decode error.
+  `frame_num` skips, and on macOS no interlaced H.264: those decode in software.
 - The macroblocks a damaged H.264 slice loses are left undecoded, where FFmpeg conceals them from
   their neighbours, so frames differ from Chrome's until the next key frame.
 - H.264 is decoded on one goroutine, slower than FFmpeg decodes it on one thread.
