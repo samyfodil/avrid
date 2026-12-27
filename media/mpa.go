@@ -124,7 +124,35 @@ func sniffMP3(b []byte) bool {
 		return true
 	}
 	h2, ok := be32(b, p+m.size)
-	return !ok && p+m.size == len(b) || ok && h2&mpaSameMask == h&mpaSameMask
+	return !ok && p+m.size == len(b) || ok && h2&mpaSameMask == h&mpaSameMask || mp3Chain(b[p:]) >= 7
+}
+
+// mp3Chain is how many frames follow each other from the start of b, as
+// mp3_read_probe counts them: up to one whose bytes hold the header more
+// than twice.
+func mp3Chain(b []byte) int {
+	n := 0
+	for p := 0; p+4 < len(b); n++ {
+		h, _ := be32(b, p)
+		m, ok := parseMPA(h)
+		if !ok {
+			break
+		}
+		emu := 0
+		for q := p + 4; q < min(p+m.size, len(b)-4); q++ {
+			if v, _ := be32(b, q); v&mpaSameMask == h&mpaSameMask {
+				emu++
+			}
+		}
+		if emu > 2 {
+			break
+		}
+		if p+m.size > len(b)-4 {
+			return n + 1
+		}
+		p += m.size
+	}
+	return n
 }
 
 // probeFrames is how many frames FFmpeg reads probing a raw audio stream
@@ -173,10 +201,7 @@ func openMP3(b []byte) (*File, error) {
 			}
 		}
 	}
-	f := &File{Container: "mp3", Tracks: []Track{{Number: 1, Kind: Audio, Codec: MP3, Default: true, Rate: first.rate, Channels: first.channels}}}
-	if first.layer != 3 {
-		f.Tracks[0].Codec = invalidCodec
-	}
+	f := &File{Container: "mp3", Tracks: []Track{{Number: 1, Kind: Audio, Codec: MP3, Default: true}}}
 	at := func(n int64) Time { return Time((n*1e6 + int64(first.rate)/2) / int64(first.rate)) }
 	var heads []mpaHeader
 	var offs []int
@@ -190,6 +215,8 @@ func openMP3(b []byte) (*File, error) {
 		p += m.size
 	}
 	f.Frames = mp3Packets(b, data, first.rate, tags)
+	t := &f.Tracks[0]
+	t.Codec, t.Rate, t.Channels = mp3Stream(f.Frames)
 	var dur Time
 	if frames > 0 {
 		dur = at(int64(frames)*int64(spf) - int64(tags.startPad) - int64(tags.endPad))
@@ -255,6 +282,53 @@ func mp3Packets(b []byte, data, rate int, tags mp3Tags) []Frame {
 		from = end
 	}
 	return frames
+}
+
+// mp3Stream is the codec, rate and channels the stream of MP3 packets
+// frames has once avformat_find_stream_info has read its probe: those of
+// the last header the mpegaudio parser takes in them, one once its
+// header_count passes 0, or 1 for a layer other than the codec's so far;
+// the count starts again past junk between frames and a change of
+// version, layer or rate. Decoding the first packet gives its frame's.
+func mp3Stream(frames []Frame) (Codec, int, int) {
+	codec, layer := MP3, 3
+	var rate, channels, count int
+	var last uint32
+	for i, fr := range frames[:min(len(frames), probeFrames)] {
+		j := 0
+		var h uint32
+		var m mpaHeader
+		for ; j+4 <= len(fr.Data); j++ {
+			v, _ := be32(fr.Data, j)
+			if mm, ok := parseMPA(v); ok && mm.size >= 4 {
+				h, m = v, mm
+				break
+			}
+		}
+		if j >= 2 {
+			count = -2
+		}
+		const same = 0xffe00000 | 3<<19 | 3<<17 | 3<<10
+		if last != 0 && h&same != last&same {
+			count = -3
+		}
+		last = h
+		count++
+		threshold := 0
+		if m.layer != layer {
+			threshold = 1
+		}
+		if count > threshold || i == 0 {
+			rate, channels = m.rate, m.channels
+		}
+		if count > threshold {
+			layer = m.layer
+		}
+	}
+	if layer != 3 {
+		codec = invalidCodec
+	}
+	return codec, rate, channels
 }
 
 // mp3Tags is what the tag in an MPEG audio file's first frame says, as

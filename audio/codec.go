@@ -43,6 +43,8 @@ func NewPacketDecoder(t *media.Track) (PacketDecoder, DecoderConfig, error) {
 		return newOpus(t)
 	case media.MPEG4AAC, media.MPEG2AAC:
 		return newAAC(t)
+	case media.MP3:
+		return newMP3Decoder(t.Rate), DecoderConfig{Rate: t.Rate, Channels: t.Channels}, nil
 	default:
 		return nil, DecoderConfig{}, ErrCodec
 	}
