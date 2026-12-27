@@ -161,8 +161,25 @@ TEXT ·vp9LF(SB), NOSPLIT, $0-48
 	VROWS(X15, Q6)
 	JMP filter
 
-	// A horizontal edge: 16 rows from p7 to q7.
+	// A horizontal edge: the 8 rows from p3 to q3, or 16 from p7 to q7.
 hload:
+	CMPQ CX, $16
+	JEQ  hload16
+	MOVQ AX, R8
+	SHLQ $2, R8
+	NEGQ R8
+	ADDQ SI, R8
+	HROW(P3)
+	HROW(P2)
+	HROW(P1)
+	HROW(P0)
+	HROW(Q0)
+	HROW(Q1)
+	HROW(Q2)
+	HROW(Q3)
+	JMP  filter
+
+hload16:
 	MOVQ AX, R8
 	SHLQ $3, R8
 	NEGQ R8
@@ -225,8 +242,21 @@ filter:
 	VPCMPEQW X13, X13, X13
 	VPXOR    X12, X13, X13
 	VPANDN   X13, X0, X14
-	CMPQ     CX, $16
-	JNE      filter4
+
+	// Nothing changes where no sample filters; only filter4 runs where
+	// none is flat, and filter8 where none is flat to the 8th.
+	VPTEST X13, X13
+	JEQ    done
+	CMPQ   CX, $4
+	JEQ    filter4
+	VPTEST X14, X14
+	JNE    flat
+	MOVQ   $4, CX
+	JMP    filter4
+
+flat:
+	CMPQ CX, $16
+	JNE  filter4
 
 	// The outer half of flat_mask5, and X14, into X15.
 	W(P4, X1)
@@ -247,6 +277,9 @@ filter:
 	MAXD(X1, X8, X3, X0)
 	VPCMPGTW ONE, X0, X0
 	VPANDN   X14, X0, X15
+	VPTEST   X15, X15
+	JNE      filter4
+	MOVQ     $8, CX
 
 filter4:
 	// filter4 in signed halfwords, clamped as signed_char_clamp, where X13
@@ -405,8 +438,35 @@ store:
 	VMOVDQU X7, (R8)
 	RET
 
-	// A horizontal edge: the 14 rows from p6 to q6.
+	// A horizontal edge: the rows filter4, filter8 or filter16 change,
+	// p1 to q1, p2 to q2 or p6 to q6.
 hstore:
+	CMPQ CX, $8
+	JEQ  hstore8
+	JGT  hstore16
+	LEAQ (AX)(AX*2), R8
+	NEGQ R8
+	ADDQ SI, R8
+	HOUT(P1)
+	HOUT(P0)
+	HOUT(Q0)
+	HOUT(Q1)
+	RET
+
+hstore8:
+	MOVQ AX, R8
+	SHLQ $2, R8
+	NEGQ R8
+	ADDQ SI, R8
+	HOUT(P2)
+	HOUT(P1)
+	HOUT(P0)
+	HOUT(Q0)
+	HOUT(Q1)
+	HOUT(Q2)
+	RET
+
+hstore16:
 	MOVQ AX, R8
 	SHLQ $3, R8
 	NEGQ R8
@@ -425,4 +485,7 @@ hstore:
 	HOUT(Q4)
 	HOUT(Q5)
 	HOUT(Q6)
+	RET
+
+done:
 	RET

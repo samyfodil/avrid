@@ -70,6 +70,9 @@
 // HOUT steps R5 across the edge and writes row r of the copy there.
 #define HOUT(r) ADD R2, R5; FMOVD OUT+r(R1), F0; FMOVD F0, (R5)
 
+// ZERO sets the flags to whether v is all zero.
+#define ZERO(v) VMOV v.D[0], R7; VMOV v.D[1], R8; ORR R8, R7, R7; CMP $0, R7
+
 // VPAIR interleaves the bytes of the copy's rows r and r+8 into v.
 #define VPAIR(r, v) FMOVD OUT+r(R1), F0; FMOVD OUT+r+8(R1), F1; VZIP1 V1.B16, V0.B16, v.B16
 
@@ -138,8 +141,22 @@ TEXT ·vp9LF(SB), NOSPLIT, $0-48
 	VST1   [V12.B16, V13.B16, V14.B16, V15.B16], (R5)
 	B      filter
 
-	// A horizontal edge: 16 rows from p7 to q7.
+	// A horizontal edge: the 8 rows from p3 to q3, or 16 from p7 to q7.
 hload:
+	CMP $16, R4
+	BEQ hload16
+	SUB R2<<2, R0, R5
+	HROW(P3)
+	HROW(P2)
+	HROW(P1)
+	HROW(P0)
+	HROW(Q0)
+	HROW(Q1)
+	HROW(Q2)
+	HROW(Q3)
+	B   filter
+
+hload16:
 	SUB R2<<3, R0, R5
 	HROW(P7)
 	HROW(P6)
@@ -197,8 +214,21 @@ filter:
 	VCMGT V13.H8, V2.H8, V2.H8
 	VNOT  V12.B16, V13.B16
 	VBIC  V0.B16, V13.B16, V14.B16
-	CMP   $16, R4
-	BNE   filter4
+
+	// Nothing changes where no sample filters; only filter4 runs where
+	// none is flat, and filter8 where none is flat to the 8th.
+	ZERO(V13)
+	BEQ  done
+	CMP  $4, R4
+	BEQ  filter4
+	ZERO(V14)
+	BNE  flat
+	MOVD $4, R4
+	B    filter4
+
+flat:
+	CMP $16, R4
+	BNE filter4
 
 	// The outer half of flat_mask5, and V14, into V15.
 	W(P4, F1, V1)
@@ -219,6 +249,9 @@ filter:
 	MAXD(V1, V8, V3, V0)
 	VCMGT V16.H8, V0.H8, V0.H8
 	VBIC  V0.B16, V14.B16, V15.B16
+	ZERO(V15)
+	BNE   filter4
+	MOVD  $8, R4
 
 filter4:
 	// filter4 in signed halfwords, clamped as signed_char_clamp, where V13
@@ -370,8 +403,31 @@ store:
 	VST1.P [V7.B16], (R5)(R3)
 	RET
 
-	// A horizontal edge: the 14 rows from p6 to q6.
+	// A horizontal edge: the rows filter4, filter8 or filter16 change,
+	// p1 to q1, p2 to q2 or p6 to q6.
 hstore:
+	CMP $8, R4
+	BEQ hstore8
+	BGT hstore16
+	ADD R2<<1, R2, R7
+	SUB R7, R0, R5
+	HOUT(P1)
+	HOUT(P0)
+	HOUT(Q0)
+	HOUT(Q1)
+	RET
+
+hstore8:
+	SUB R2<<2, R0, R5
+	HOUT(P2)
+	HOUT(P1)
+	HOUT(P0)
+	HOUT(Q0)
+	HOUT(Q1)
+	HOUT(Q2)
+	RET
+
+hstore16:
 	SUB R2<<3, R0, R5
 	HOUT(P6)
 	HOUT(P5)
@@ -387,4 +443,7 @@ hstore:
 	HOUT(Q4)
 	HOUT(Q5)
 	HOUT(Q6)
+	RET
+
+done:
 	RET
