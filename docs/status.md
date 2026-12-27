@@ -139,7 +139,8 @@ that fails to decode gives `MEDIA_ERR_DECODE` with Chrome's message. What they l
   durations; an Ogg stream that does not start at 0 is taken to.
 - A file is fetched whole before it plays.
 - No sound is made.
-- Only VP8 is decoded: an H.264, VP9 or AV1 video shows no frame.
+- Only VP8 is decoded: an H.264, VP9 or AV1 video shows its poster, or nothing, where Chrome
+  shows its frames.
 - Frames are decoded on the page's goroutine as they are needed, not on a thread of their own.
 - `drawImage` of a video at a size other than its own filters it otherwise than Chrome: pixels
   differ by up to 15 levels in a whole frame enlarged, 57 at the edges of a part of one enlarged,

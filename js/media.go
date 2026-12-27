@@ -232,6 +232,8 @@ func (r *Runtime) mediaHost(set func(string, func(c wjs.FunctionCall) (wjs.Value
 			return wjs.Value{}, nil
 		}
 		t := &mf.f.Tracks[mf.track]
+		// A video no decoder here plays never has a frame to show.
+		avail = avail && video.Plays(t.Codec)
 		n.SetVideoState(t.Width, t.Height, poster, avail)
 		if r.videoOf == nil {
 			r.videoOf = map[uint32]*mediaFile{}
