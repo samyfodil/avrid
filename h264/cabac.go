@@ -23,14 +23,9 @@ var (
 	// cabacTab[s<<2|q] holds codIRangeLPS, then the states after the MPS
 	// and after the LPS, a byte each.
 	cabacTab [1024]uint32
-	// cabacNorm[r] is the renormalization shift of codIRange r.
-	cabacNorm [512]uint8
 )
 
 func init() {
-	for r := 1; r < 512; r++ {
-		cabacNorm[r] = uint8(9 - bits.Len32(uint32(r)))
-	}
 	for s := range 128 {
 		p, m := s>>1, s&1
 		cabacNext[s] = uint8(2*int(transIdxMPS[p]) + m)
@@ -103,7 +98,7 @@ func decideIn(val uint64, rng uint32, k uint, st *uint8) (uint64, uint32, uint, 
 		*st = uint8(e >> 16)
 		b ^= 1
 	}
-	n := uint(cabacNorm[rng])
+	n := uint(9 - bits.Len32(rng))
 	return val, rng << n, k - n, b
 }
 
