@@ -584,8 +584,15 @@ func (p *webmParser) block(b []byte, key bool, dur, discard int64, inGroup bool,
 			fr.PTS += Time(i) * each
 			fr.DTS = fr.PTS
 		}
-		if i == len(frames)-1 {
-			fr.Discard = Time(discard / 1000)
+		if discard != 0 {
+			// matroska_parse_frame gives each frame of the lace the
+			// block's padding, in samples.
+			fr.Trim = true
+			if n := rescaleRnd(discard, int64(t.Rate), 1e9); n > 0 {
+				fr.Pad = uint32(n)
+			} else {
+				fr.Skip = uint32(-n)
+			}
 		}
 		p.last[ti] = len(p.frames)
 		p.frames = append(p.frames, fr)

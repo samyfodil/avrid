@@ -120,7 +120,7 @@ func sniffMP3(b []byte) bool {
 	if !ok || !ok2 {
 		return false
 	}
-	if _, _, _, tag := mp3Tag(b[p:], m); tag && m.layer == 3 {
+	if mp3Tag(b, p, m).tag && m.layer == 3 {
 		return true
 	}
 	h2, ok := be32(b, p+m.size)
@@ -132,10 +132,12 @@ func sniffMP3(b []byte) bool {
 // duration when nothing else does.
 const probeFrames = 50
 
-// openMP3 demuxes an MPEG audio file as FFmpeg's mp3 demuxer does: its
-// duration from a Xing, Info or VBRI tag's frame count, less LAME's
-// encoder delay and padding, or else from the file's size at the average
-// bit rate of the frames probed.
+// openMP3 demuxes an MPEG audio file as FFmpeg's mp3 demuxer and
+// mpegaudio parser do: its duration from a Xing, Info or VBRI tag's frame
+// count, less LAME's encoder delay and padding, or else from the file's
+// size at the average bit rate of the frames probed; its packets, a frame
+// each with the bytes before it, and the samples LAME's delay and padding
+// trim from them.
 func openMP3(b []byte) (*File, error) {
 	start := id3v2End(b)
 	h, _ := be32(b, start)
@@ -144,24 +146,31 @@ func openMP3(b []byte) (*File, error) {
 		return nil, ErrFormat
 	}
 	spf := first.samples()
-	frames, startPad, endPad, isTag := -1, 0, 0, false
+	var tags mp3Tags
 	if first.layer == 3 {
-		frames, startPad, endPad, isTag = mp3Tag(b[start:], first)
+		tags = mp3Tag(b, start, first)
 	}
+	frames := tags.frames
 	data := start
-	if isTag {
+	if tags.frames > 0 || tags.size > 0 {
 		data += first.size
 	}
-	// Junk before the first two frames in a row, as mp3_read_header skips.
-	for i := 0; i < 64*1024 && data+i+4 <= len(b); i++ {
-		h, _ := be32(b, data+i)
+	// Junk before the first two frames in a row, as mp3_read_header skips
+	// it; running out of file looking for them fails.
+	for i := 0; i < 64*1024; i++ {
+		h, ok := be32(b, data+i)
+		if !ok {
+			return nil, ErrFormat
+		}
 		m, ok := parseMPA(h)
 		if !ok {
 			continue
 		}
 		if h2, ok := be32(b, data+i+m.size); ok && h2&mpaSameMask == h&mpaSameMask {
-			data += i
-			break
+			if _, ok := parseMPA(h2); ok {
+				data += i
+				break
+			}
 		}
 	}
 	f := &File{Container: "mp3", Tracks: []Track{{Number: 1, Kind: Audio, Codec: MP3, Default: true, Rate: first.rate, Channels: first.channels}}}
@@ -169,7 +178,6 @@ func openMP3(b []byte) (*File, error) {
 		f.Tracks[0].Codec = invalidCodec
 	}
 	at := func(n int64) Time { return Time((n*1e6 + int64(first.rate)/2) / int64(first.rate)) }
-	var n int64
 	var heads []mpaHeader
 	var offs []int
 	for p := data; p+4 <= len(b); {
@@ -179,15 +187,12 @@ func openMP3(b []byte) (*File, error) {
 			break
 		}
 		heads, offs = append(heads, m), append(offs, p)
-		pts := at(n)
-		k := int64(m.samples())
-		f.Frames = append(f.Frames, Frame{PTS: pts, DTS: pts, Dur: at(n+k) - pts, Key: true, Data: b[p : p+m.size]})
-		n += k
 		p += m.size
 	}
+	f.Frames = mp3Packets(b, data, first.rate, tags)
 	var dur Time
 	if frames > 0 {
-		dur = at(int64(frames)*int64(spf) - int64(startPad) - int64(endPad))
+		dur = at(int64(frames)*int64(spf) - int64(tags.startPad) - int64(tags.endPad))
 	} else {
 		// mpegaudio_parser averages the bit rates of the headers in the
 		// 1024-byte packets mp3_read_packet reads, until the probe has
@@ -212,10 +217,69 @@ func openMP3(b []byte) (*File, error) {
 	return f, nil
 }
 
-// mp3Tag reads the Xing, Info or VBRI tag in the first frame of b, whose
-// header is m: the stream's frame count (-1 if it gives none), LAME's
-// encoder delay and padding, and whether the frame is a tag.
-func mp3Tag(b []byte, m mpaHeader) (frames, startPad, endPad int, tag bool) {
+// mp3Packets splits the frames from data on into packets as the
+// mpegaudio parser does: each runs from the end of the one before to the
+// end of the next frame, the last frame cut short included, and trailing
+// bytes with no frame are dropped. The first packet skips LAME's encoder
+// delay and the decoder's, and those past the stream's last sample are
+// padded off, as read_frame_internal has the decoder do.
+func mp3Packets(b []byte, data, rate int, tags mp3Tags) []Frame {
+	var frames []Frame
+	var n int64
+	at := func(n int64) Time { return Time((n*1e6 + int64(rate)/2) / int64(rate)) }
+	for from := data; from < len(b); {
+		h := -1
+		var m mpaHeader
+		for i := from; i+4 <= len(b); i++ {
+			v, _ := be32(b, i)
+			if mm, ok := parseMPA(v); ok && mm.size >= 4 {
+				h, m = i, mm
+				break
+			}
+		}
+		if h < 0 {
+			break
+		}
+		end := min(h+m.size, len(b))
+		k := int64(m.samples())
+		pts := at(n)
+		fr := Frame{PTS: pts, DTS: pts, Dur: at(n+k) - pts, Key: true, Data: b[from:end]}
+		if n == 0 && tags.startSkip > 0 {
+			fr.Trim, fr.Skip = true, uint32(tags.startSkip)
+		}
+		if tags.firstDiscard != 0 && n+k >= tags.firstDiscard && n < tags.lastDiscard {
+			fr.Trim, fr.Pad = true, uint32(min(n+k-tags.firstDiscard, k))
+		}
+		frames = append(frames, fr)
+		n += k
+		from = end
+	}
+	return frames
+}
+
+// mp3Tags is what the tag in an MPEG audio file's first frame says, as
+// mp3_parse_vbr_tags reads it.
+type mp3Tags struct {
+	// tag is whether the frame holds a Xing, Info or VBRI tag; frames
+	// and size are the stream's frame count and size it gives, 0 if
+	// none.
+	tag          bool
+	frames       int
+	size         int
+	startPad     int
+	endPad       int
+	startSkip    int
+	firstDiscard int64
+	lastDiscard  int64
+}
+
+// mp3Tag reads the Xing, Info or VBRI tag in the frame at b[base:],
+// whose header is m, as mp3_parse_info_tag and mp3_parse_vbri_tag do:
+// the stream's frame count and size, unless a size smaller than the file
+// shows another file follows; and LAME's encoder delay and padding,
+// which the decoder's 529 samples of delay add to.
+func mp3Tag(b []byte, base int, m mpaHeader) mp3Tags {
+	var t mp3Tags
 	off := 4 + 32
 	switch {
 	case m.lsf && m.channels == 1:
@@ -223,17 +287,22 @@ func mp3Tag(b []byte, m mpaHeader) (frames, startPad, endPad int, tag bool) {
 	case m.lsf || m.channels == 1:
 		off = 4 + 17
 	}
-	r := &rd{b: b}
+	r := &rd{b: b[base:]}
 	r.skip(off)
-	v := string(r.take(4))
-	if v == "Xing" || v == "Info" {
-		frames = -1
+	if v := string(r.take(4)); v == "Xing" || v == "Info" {
+		t.tag = true
 		flags := r.u32()
 		if flags&1 != 0 {
-			frames = int(r.u32())
+			t.frames = int(r.u32())
 		}
 		if flags&2 != 0 {
-			r.skip(4)
+			t.size = int(r.u32())
+		}
+		if fsize := len(b) - base - 4; fsize > 0 && t.size > 0 {
+			lo, hi := min(fsize, t.size), max(fsize, t.size)
+			if fsize > t.size && hi-lo > lo>>4 {
+				t.frames = 0
+			}
 		}
 		if flags&4 != 0 {
 			r.skip(100)
@@ -241,24 +310,30 @@ func mp3Tag(b []byte, m mpaHeader) (frames, startPad, endPad int, tag bool) {
 		if flags&8 != 0 {
 			r.skip(4)
 		}
-		version := string(r.take(9))
+		version := r.take(9)
 		r.skip(1 + 1 + 4 + 2 + 2 + 1 + 1)
 		pads := r.take(3)
-		if !r.short && len(version) >= 4 && (version[:4] == "LAME" || version[:4] == "Lavf" || version[:4] == "Lavc") {
+		if !r.short && (string(version[:4]) == "LAME" || string(version[:4]) == "Lavf" || string(version[:4]) == "Lavc") {
 			v := int(pads[0])<<16 | int(pads[1])<<8 | int(pads[2])
-			startPad, endPad = v>>12, v&4095
+			t.startPad, t.endPad = v>>12, v&4095
+			t.startSkip = t.startPad + 528 + 1
+			if t.frames > 0 {
+				spf := int64(m.samples())
+				t.firstDiscard = int64(-t.endPad+528+1) + int64(t.frames)*spf
+				t.lastDiscard = int64(t.frames) * spf
+			}
 		}
-		return frames, startPad, endPad, true
 	}
-	r = &rd{b: b}
+	r = &rd{b: b[base:]}
 	r.skip(4 + 32)
 	if string(r.take(4)) == "VBRI" && r.u16() == 1 {
-		r.skip(4 + 4)
-		if n := r.u32(); !r.short {
-			return int(n), 0, 0, true
+		r.skip(4)
+		size, frames := r.u32(), r.u32()
+		if !r.short {
+			t.tag, t.size, t.frames = true, int(size), int(frames)
 		}
 	}
-	return -1, 0, 0, false
+	return t
 }
 
 // averageRate is the running average of bit rates FFmpeg's audio parsers

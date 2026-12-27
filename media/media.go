@@ -73,9 +73,13 @@ type Frame struct {
 	Dur      Time
 	Key      bool
 	Data     []byte
-	// Discard is how much of the decoded frame's end to drop, WebM's
-	// DiscardPadding.
-	Discard Time
+	// Trim is whether the demuxer has the decoder drop samples of this
+	// audio frame, as FFmpeg's demuxers add AV_PKT_DATA_SKIP_SAMPLES to a
+	// packet: Skip from its start and Pad from its end, at the track's
+	// rate. A LAME tag's encoder delay and padding, Ogg Opus's pre-skip
+	// and WebM's DiscardPadding make them.
+	Trim      bool
+	Skip, Pad uint32
 	// Alpha is the frame's alpha channel, coded as the Y plane of a
 	// frame of its own: WebM's BlockAdditional of BlockAddID 1.
 	Alpha []byte
@@ -161,4 +165,25 @@ func (c Codec) Plays() bool {
 		return false
 	}
 	return true
+}
+
+// rescaleRnd is a*b/c rounded to nearest, halves away from zero, as
+// av_rescale_rnd gives it with AV_ROUND_NEAR_INF for b and c that fit in
+// 31 bits: math.MinInt64 where it overflows.
+func rescaleRnd(a, b, c int64) int64 {
+	if c <= 0 || b < 0 {
+		return math.MinInt64
+	}
+	if a < 0 {
+		return -rescaleRnd(-max(a, -math.MaxInt64), b, c)
+	}
+	r := c / 2
+	if a <= math.MaxInt32 {
+		return (a*b + r) / c
+	}
+	ad, a2 := a/c, (a%c*b+r)/c
+	if ad >= math.MaxInt32 && b != 0 && ad > (math.MaxInt64-a2)/b {
+		return math.MinInt64
+	}
+	return ad*b + a2
 }

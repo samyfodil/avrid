@@ -4,15 +4,19 @@ import (
 	"bytes"
 	"encoding/binary"
 	"math"
+	"slices"
+
+	"github.com/samyfodil/avrid/media"
 )
 
 // Decode decodes the audio file data, as decodeAudioData does in a
 // context of the given sample rate: its channels, resampled to rate as
 // Blink's AudioBus::CreateBySampleRateConverting does if the file's rate
 // is another. It reports false for a file it cannot decode. It decodes
-// WAV (PCM of 8, 16, 24 and 32 bits, 32-bit float, A-law and μ-law) and
-// FLAC, each sample becoming the float Chrome's FFmpeg decoders and
-// media::AudioBus give it.
+// WAV (PCM of 8, 16, 24 and 32 bits, 32-bit float, A-law and μ-law),
+// FLAC, and the first audio track of the other files media.Open demuxes
+// in a codec NewPacketDecoder decodes, each sample becoming the float
+// Chrome's FFmpeg decoders and media::AudioBus give it.
 func Decode(data []byte, rate float32) (*Buffer, bool) {
 	var (
 		chans [][]float32
@@ -22,8 +26,10 @@ func Decode(data []byte, rate float32) (*Buffer, bool) {
 	switch {
 	case bytes.HasPrefix(data, []byte("RIFF")):
 		chans, src, ok = decodeWAV(data)
-	default:
+	case bytes.HasPrefix(skipID3(data), []byte("fLaC")):
 		chans, src, ok = decodeFLAC(data)
+	default:
+		chans, src, ok = decodeCompressed(data)
 	}
 	if !ok || len(chans) == 0 || len(chans[0]) == 0 || !layoutSupported(len(chans)) || src < 3000 || src > 768000 {
 		return nil, false
@@ -46,6 +52,97 @@ func Decode(data []byte, rate float32) (*Buffer, bool) {
 		newSincResampler(ratio).process(c, out.Data[i])
 	}
 	return out, true
+}
+
+// decodeCompressed decodes the first audio track of a file media.Open
+// demuxes, as LegacyAudioFileReader::Read does: every packet of the track
+// in turn, until one fails to decode or its samples change channels or
+// rate, each frame's samples trimmed as FFmpeg's discard_samples trims
+// them. It gives the samples and their rate.
+func decodeCompressed(data []byte) ([][]float32, int, bool) {
+	f, err := media.Open(data)
+	if err != nil {
+		return nil, 0, false
+	}
+	ti := slices.IndexFunc(f.Tracks, func(t media.Track) bool { return t.Kind == media.Audio })
+	if ti < 0 {
+		return nil, 0, false
+	}
+	dec, cfg, err := NewPacketDecoder(&f.Tracks[ti])
+	if err != nil || cfg.Channels < 1 || cfg.Channels > maxChannels {
+		return nil, 0, false
+	}
+	return decodeTrack(f, ti, dec, cfg)
+}
+
+// decodeTrack decodes track ti of f with dec, as decodeCompressed does.
+func decodeTrack(f *media.File, ti int, dec PacketDecoder, cfg DecoderConfig) ([][]float32, int, bool) {
+	out := make([][]float32, cfg.Channels)
+	skip, total := cfg.Skip, 0
+	for i := range f.Frames {
+		fr := &f.Frames[i]
+		if fr.Track != ti || f.Container == "mp3" && !mpegFrame(fr.Data) {
+			continue
+		}
+		planes, err := dec.Decode(fr.Data)
+		if err != nil {
+			break
+		}
+		if len(planes) == 0 || len(planes[0]) == 0 {
+			continue
+		}
+		if len(planes) != cfg.Channels || decodedRate(dec, cfg.Rate) != cfg.Rate {
+			break
+		}
+		lo, hi := 0, len(planes[0])
+		var pad uint32
+		if fr.Trim {
+			skip, pad = max(int(int32(fr.Skip)), 0), fr.Pad
+		}
+		if skip > 0 {
+			if hi <= skip {
+				skip -= hi
+				continue
+			}
+			lo, skip = skip, 0
+		}
+		if pad > 0 && pad <= uint32(hi-lo) {
+			if pad == uint32(hi-lo) {
+				continue
+			}
+			hi -= int(pad)
+		}
+		if total += hi - lo; total*cfg.Channels > maxBufferSamples {
+			return nil, 0, false
+		}
+		for c, p := range planes {
+			out[c] = append(out[c], p[lo:hi]...)
+		}
+	}
+	return out, cfg.Rate, total > 0
+}
+
+// mpegFrame is whether MP3 packet p, past the zeros it starts with, starts
+// with an MPEG audio frame header MPEG1AudioStreamParser::ParseHeader
+// takes: AudioFileReader drops the packets of an MP3 file that do not.
+func mpegFrame(p []byte) bool {
+	p = bytes.TrimLeft(p, "\x00")
+	if len(p) < 4 {
+		return false
+	}
+	h := binary.BigEndian.Uint32(p)
+	return h>>21 == 0x7ff && h>>19&3 != 1 && h>>17&3 != 0 && h>>12&15 != 0 && h>>12&15 != 15 && h>>10&3 != 3
+}
+
+// rater is a decoder whose samples' rate may change with a packet: rate
+// is that of the samples it gave last.
+type rater interface{ rate() int }
+
+func decodedRate(d PacketDecoder, r int) int {
+	if d, ok := d.(rater); ok {
+		return d.rate()
+	}
+	return r
 }
 
 // maxBufferSamples is the most samples a decoded buffer may hold, as an
