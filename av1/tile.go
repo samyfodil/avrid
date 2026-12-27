@@ -165,14 +165,17 @@ func (t *tileDec[T]) clearBlockDecoded(r, c, sb4 int) {
 		sbH4 := (t.miRowEnd - r) >> subY
 		bd := &t.blockDecoded[p]
 		for y := -1; y <= sb4>>subY; y++ {
-			for x := -1; x <= sb4>>subX; x++ {
-				v := false
-				if y < 0 && x < sbW4 {
-					v = true
-				} else if x < 0 && y < sbH4 {
-					v = true
-				}
-				bd[y+1][x+1] = v
+			row := bd[y+1][:sb4>>subX+2]
+			clear(row)
+			n := 0
+			switch {
+			case y < 0:
+				n = min(max(sbW4+1, 0), len(row))
+			case y < sbH4:
+				n = 1
+			}
+			for x := range row[:n] {
+				row[x] = true
 			}
 		}
 		bd[sb4>>subY+1][0] = false
