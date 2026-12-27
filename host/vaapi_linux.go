@@ -307,10 +307,23 @@ func vaH264Profile(idc int) int32 {
 }
 
 func (vaapi) Decodes(c media.Codec, profile int) bool {
-	return c == media.H264 && vaH264Profile(profile) >= 0
+	switch c {
+	case media.H264:
+		return vaH264Profile(profile) >= 0
+	case media.HEVC:
+		return vaHEVCProfile(profile) >= 0
+	}
+	return false
 }
 
 func (vaapi) Decoder(t *media.Track) (video.HWDecoder, error) {
+	if t.Codec == media.HEVC {
+		d, err := newVAHEVC(t)
+		if err != nil {
+			return nil, err
+		}
+		return vaDecoder{d}, nil
+	}
 	if t.Codec != media.H264 {
 		return nil, errHWVideo
 	}
@@ -320,7 +333,11 @@ func (vaapi) Decoder(t *media.Track) (video.HWDecoder, error) {
 	if t.Width > int(va.maxW) || t.Height > int(va.maxH) {
 		return nil, errHWVideo
 	}
-	return newH264HW(&vaAccel{ctx: vaInvalidID, config: vaInvalidID}, t.Private)
+	d, err := newH264HW(&vaAccel{ctx: vaInvalidID, config: vaInvalidID}, t.Private)
+	if err != nil {
+		return nil, err
+	}
+	return vaDecoder{d}, nil
 }
 
 // vaAccel decodes an h264.Decoder's pictures on the VA-API display, as
@@ -329,7 +346,8 @@ func (vaapi) Decoder(t *media.Track) (video.HWDecoder, error) {
 type vaAccel struct {
 	config, ctx uint32
 	profile     int32
-	w, h        int // the context's coded size
+	rt          uint32 // the surfaces' VA_RT_FORMAT
+	w, h        int    // the context's coded size
 	surf        [h264.MaxSlots]vaSurface
 	cur         uint32
 	bufs        []uint32
@@ -343,6 +361,7 @@ type vaAccel struct {
 type vaSurface struct {
 	id   uint32
 	w, h int
+	rt   uint32
 }
 
 func vaErr(what string, st int32) error {
@@ -376,15 +395,20 @@ func (a *vaAccel) setup(p *h264.PictureParams) error {
 	if prof < 0 {
 		return errHWVideo
 	}
-	w, h := p.WidthInMbs*16, p.HeightInMbs*16
-	if a.ctx != vaInvalidID && prof == a.profile && w == a.w && h == a.h {
+	return a.open(prof, vaRTFormatYUV420, p.WidthInMbs*16, p.HeightInMbs*16)
+}
+
+// open makes the config and context for pictures of VA profile prof,
+// surface format rt and size w×h, unless they are the open ones.
+func (a *vaAccel) open(prof int32, rt uint32, w, h int) error {
+	if a.ctx != vaInvalidID && prof == a.profile && rt == a.rt && w == a.w && h == a.h {
 		return nil
 	}
 	if w > int(va.maxW) || h > int(va.maxH) {
 		return errHWVideo
 	}
 	a.closeContext()
-	attr := vaConfigAttrib{typ: vaConfigAttribRTFormat, value: vaRTFormatYUV420}
+	attr := vaConfigAttrib{typ: vaConfigAttribRTFormat, value: rt}
 	if st := va.createConfig(va.dpy, prof, vaEntrypointVLD, &attr, 1, &a.config); st != 0 {
 		a.config = vaInvalidID
 		return vaErr("vaCreateConfig", st)
@@ -393,7 +417,7 @@ func (a *vaAccel) setup(p *h264.PictureParams) error {
 		a.ctx = vaInvalidID
 		return vaErr("vaCreateContext", st)
 	}
-	a.profile, a.w, a.h = prof, w, h
+	a.profile, a.rt, a.w, a.h = prof, rt, w, h
 	return nil
 }
 
@@ -411,7 +435,7 @@ func (a *vaAccel) closeContext() {
 // surface is the surface of slot, made for the context's size.
 func (a *vaAccel) surface(slot int) (uint32, error) {
 	s := &a.surf[slot]
-	if s.w == a.w && s.h == a.h && s.w > 0 {
+	if s.w == a.w && s.h == a.h && s.rt == a.rt && s.w > 0 {
 		return s.id, nil
 	}
 	if s.w > 0 {
@@ -419,10 +443,10 @@ func (a *vaAccel) surface(slot int) (uint32, error) {
 		*s = vaSurface{}
 	}
 	var id uint32
-	if st := va.createSurfaces(va.dpy, vaRTFormatYUV420, uint32(a.w), uint32(a.h), &id, 1, nil, 0); st != 0 {
+	if st := va.createSurfaces(va.dpy, a.rt, uint32(a.w), uint32(a.h), &id, 1, nil, 0); st != 0 {
 		return 0, vaErr("vaCreateSurfaces", st)
 	}
-	*s = vaSurface{id: id, w: a.w, h: a.h}
+	*s = vaSurface{id: id, w: a.w, h: a.h, rt: a.rt}
 	return id, nil
 }
 
@@ -553,7 +577,7 @@ func (a *vaAccel) EndFrame() error {
 	va.mu.Lock()
 	defer va.mu.Unlock()
 	defer a.dropBuffers()
-	if len(a.bufs) < 4 {
+	if len(a.bufs) < 3 {
 		return errHWVideo
 	}
 	if st := va.beginPicture(va.dpy, a.ctx, a.cur); st != 0 {
@@ -569,13 +593,18 @@ func (a *vaAccel) EndFrame() error {
 	return nil
 }
 
-// read maps the surface of slot, as FFmpeg's vaapi_map_frame does with
-// vaDeriveImage.
 func (a *vaAccel) read(slot, w, h int) (video.HWPicture, error) {
+	return a.readAt(slot, 0, 0, w, h)
+}
+
+// readAt maps the surface of slot, as FFmpeg's vaapi_map_frame does with
+// vaDeriveImage, giving its w×h picture from (x, y), x and y even: NV12,
+// or P010 for 10-bit surfaces.
+func (a *vaAccel) readAt(slot, x, y, w, h int) (video.HWPicture, error) {
 	va.mu.Lock()
 	defer va.mu.Unlock()
 	s := &a.surf[slot]
-	if s.w == 0 || w > s.w || h > s.h {
+	if s.w == 0 || x+w > s.w || y+h > s.h {
 		return video.HWPicture{}, errHWVideo
 	}
 	if st := va.syncSurface(va.dpy, s.id); st != 0 {
@@ -586,7 +615,11 @@ func (a *vaAccel) read(slot, w, h int) (video.HWPicture, error) {
 		return video.HWPicture{}, vaErr("vaDeriveImage", st)
 	}
 	var p unsafe.Pointer
-	if img.format.fourcc != vaFourccNV12 || img.numPlanes < 2 {
+	bps := 1
+	if img.format.fourcc == vaFourccP010 {
+		bps = 2
+	}
+	if img.format.fourcc != vaFourccNV12 && bps == 1 || img.numPlanes < 2 {
 		va.destroyImage(va.dpy, img.id)
 		return video.HWPicture{}, errHWVideo
 	}
@@ -597,11 +630,11 @@ func (a *vaAccel) read(slot, w, h int) (video.HWPicture, error) {
 	a.images = append(a.images, img)
 	data := unsafe.Slice((*byte)(p), img.dataSize)
 	ys, cs := int(img.pitches[0]), int(img.pitches[1])
-	yo, co := int(img.offsets[0]), int(img.offsets[1])
-	if yo+ys*(h-1)+w > len(data) || co+cs*((h+1)/2-1)+(w+1)/2*2 > len(data) {
+	yo, co := int(img.offsets[0])+y*ys+x*bps, int(img.offsets[1])+y/2*cs+x*bps
+	if yo+ys*(h-1)+w*bps > len(data) || co+cs*((h+1)/2-1)+(w+1)/2*2*bps > len(data) {
 		return video.HWPicture{}, errHWVideo
 	}
-	return video.HWPicture{Y: data[yo:], U: data[co:], YStride: ys, CStride: cs}, nil
+	return video.HWPicture{Y: data[yo:], U: data[co:], YStride: ys, CStride: cs, Depth: 8 * bps, MSB: bps == 2}, nil
 }
 
 func (a *vaAccel) release() {

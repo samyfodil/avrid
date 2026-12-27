@@ -184,6 +184,17 @@ func hwFrames(acc video.Accelerator, aus [][]byte) ([]h264Pic, error) {
 	return out, nil
 }
 
+// fileClips are the clips of testdata, with ffmpeg framemd5 files of
+// their decode, and those of the directory AVRID_HW_CLIPS names.
+func fileClips() []string {
+	clips, _ := filepath.Glob("testdata/*.*[4m]")
+	if dir := os.Getenv("AVRID_HW_CLIPS"); dir != "" {
+		more, _ := filepath.Glob(filepath.Join(dir, "*.*[4m]"))
+		clips = append(clips, more...)
+	}
+	return clips
+}
+
 // TestHardwareClips decodes the clips of testdata on the machine's
 // hardware where it takes them, and checks each picture's samples against
 // FFmpeg's decode, in ffmpeg's framemd5 files.
@@ -192,7 +203,7 @@ func TestHardwareClips(t *testing.T) {
 	if acc == nil {
 		t.Skip("no hardware video decoder")
 	}
-	clips, _ := filepath.Glob("testdata/*.*[4m]")
+	clips := fileClips()
 	for _, clip := range clips {
 		name := strings.TrimSuffix(clip, filepath.Ext(clip))
 		b, err := os.ReadFile(clip)
@@ -304,7 +315,7 @@ func TestHardwarePlayer(t *testing.T) {
 	}
 	video.SetAccelerator(acc)
 	defer video.SetAccelerator(nil)
-	clips, _ := filepath.Glob("testdata/*.*[4m]")
+	clips := fileClips()
 	for _, clip := range clips {
 		name := strings.TrimSuffix(clip, filepath.Ext(clip))
 		b, err := os.ReadFile(clip)
@@ -333,6 +344,17 @@ func TestHardwarePlayer(t *testing.T) {
 			got := hwMD5(video.HWPicture{Y: pic.Y, U: pic.U, V: pic.V, YStride: pic.YStride, CStride: pic.CStride, W: pic.W, H: pic.H, Depth: pic.Depth})
 			if got != want[i] {
 				t.Fatalf("%s: frame %d: md5 %s, FFmpeg %s", name, i, got, want[i])
+			}
+		}
+		// Seeks back, each decoding from the key frame before.
+		for i := len(want) - 1; i >= 0; i -= 5 {
+			pic, ok := p.Picture(i)
+			if !ok {
+				t.Fatalf("%s: seek to frame %d: %v", name, i, p.Err())
+			}
+			got := hwMD5(video.HWPicture{Y: pic.Y, U: pic.U, V: pic.V, YStride: pic.YStride, CStride: pic.CStride, W: pic.W, H: pic.H, Depth: pic.Depth})
+			if got != want[i] {
+				t.Fatalf("%s: seek to frame %d: md5 %s, FFmpeg %s", name, i, got, want[i])
 			}
 		}
 		p.Close()

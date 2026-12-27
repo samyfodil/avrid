@@ -286,9 +286,13 @@ func (p *Player) Covering(a, b media.Time) int {
 	return best
 }
 
-// keyOf is the key frame frame i is decoded from.
+// keyOf is the key frame frame i is decoded from: the last at or before
+// it whose time is not after its, as the demuxer seeks to the key frame
+// before a time. An open GOP's leading pictures, which follow their key
+// frame but show before it, decode from the key frame before.
 func (p *Player) keyOf(i int) int {
-	for i > 0 && !p.frames[i].Key {
+	t := p.frames[i].PTS
+	for i > 0 && (!p.frames[i].Key || p.frames[i].PTS > t) {
 		i--
 	}
 	return i
