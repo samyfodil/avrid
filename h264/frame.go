@@ -63,9 +63,13 @@ func (d *Decoder) initPS(p *pps) error {
 	if w*h > limit || s.mbW*s.mbH*256 > 2*limit {
 		return ErrTooLarge
 	}
+	if d.MaxBitDepth > 0 && s.bitDepth > d.MaxBitDepth {
+		return ErrUnsupported
+	}
 	if !d.hasSPS || *s != d.sps {
 		if d.hasSPS && (s.mbW != d.sps.mbW || s.mbH != d.sps.mbH || s.chromaFormat != d.sps.chromaFormat || s.bitDepth != d.sps.bitDepth) {
 			d.flushChange()
+			d.newArena()
 		}
 		d.sps = *s
 		d.hasSPS = true

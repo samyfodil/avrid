@@ -43,13 +43,18 @@ type Colour struct {
 // the cropped picture. A frame is valid until the next call to Decode or
 // Flush.
 type Frame struct {
-	Y, U, V          []byte
-	YStride, CStride int // in bytes
-	W, H             int
-	ChromaFormat     int
-	BitDepth         int
-	Colour           Colour
-	SarNum, SarDen   int
+	Y, U, V []byte
+	// CodedY, CodedU and CodedV are the planes of the same size from the
+	// coded picture's top-left sample, which Chrome shows: it wraps the
+	// buffer it gave FFmpeg, without the offsets of the crop
+	// (FFmpegVideoDecoder::OnNewFrame).
+	CodedY, CodedU, CodedV []byte
+	YStride, CStride       int // in bytes
+	W, H                   int
+	ChromaFormat           int
+	BitDepth               int
+	Colour                 Colour
+	SarNum, SarDen         int
 	// Tag is the tag of the Decode call the picture started in.
 	Tag int64
 	// Key is whether the picture is an IDR picture.
@@ -63,9 +68,19 @@ const maxPics = 36
 // value takes Annex B byte streams; Configure sets it up for the
 // length-prefixed samples of MP4.
 type Decoder struct {
-	// Arena, if set, is where the decoder keeps its pictures and tables,
-	// which hold no Go pointers.
-	Arena *pagemem.Arena
+	// Memory, if set, is where the decoder keeps its pictures and tables,
+	// which hold no Go pointers. A new picture format takes the other of
+	// two arenas, so the pictures of the old one that the change outputs
+	// stay whole while the new one fills.
+	Memory *pagemem.Memory
+	arenas [2]pagemem.Arena
+	arena  int
+	swaps  int // arena changes in this Decode
+
+	// MaxBitDepth, if set, refuses pictures of deeper samples, as Chrome's
+	// FFmpegVideoDecoder::GetVideoBuffer refuses FFmpeg's formats past
+	// 12 bits.
+	MaxBitDepth int
 
 	maxPixels int
 	nalLen    int // the length prefix of NAL units in bytes, 0 for Annex B
@@ -162,6 +177,7 @@ const intMin = -1 << 31
 func (d *Decoder) init() {
 	if !d.started {
 		d.started = true
+		d.x264Build = -1
 		d.reset()
 	}
 }
@@ -178,7 +194,6 @@ func (d *Decoder) reset() {
 	d.recoveryFrame = -1
 	d.frameRecov = 0
 	d.seiRecovery = -1
-	d.x264Build = -1
 }
 
 // Configure takes an AVCDecoderConfigurationRecord (avcC): the length of
@@ -271,6 +286,7 @@ func (d *Decoder) decodePPS(b []byte) {
 func (d *Decoder) Decode(au []byte, tag int64) (err error) {
 	d.init()
 	d.nOut = 0
+	d.swaps = 0
 	defer func() {
 		if r := recover(); r != nil {
 			if _, ok := r.(runtime.Error); !ok && r != pagemem.ErrOutOfMemory {
@@ -466,7 +482,7 @@ func (d *Decoder) finalize(p *picture) {
 const intMax = 1<<31 - 1
 
 func allocSlice[T any](d *Decoder, n int) []T {
-	if d.Arena == nil {
+	if d.Memory == nil {
 		return make([]T, n)
 	}
 	var z T
@@ -474,6 +490,56 @@ func allocSlice[T any](d *Decoder, n int) []T {
 	if size >= 1<<31 {
 		panic(pagemem.ErrOutOfMemory)
 	}
-	ref := d.Arena.Alloc(uint32(size), uint32(max(unsafe.Alignof(z), 1)))
-	return unsafe.Slice((*T)(d.Arena.Memory().Ptr(ref)), n)
+	a := &d.arenas[d.arena]
+	if a.Memory() == nil {
+		a.Init(d.Memory)
+	}
+	ref := a.Alloc(uint32(size), uint32(max(unsafe.Alignof(z), 1)))
+	return unsafe.Slice((*T)(d.Memory.Ptr(ref)), n)
+}
+
+// newArena moves the decoder's pictures and tables to its other arena,
+// emptied, after a change of picture format. A second change in one Decode
+// takes back the arena of the pictures the first output, so they go.
+func (d *Decoder) newArena() {
+	if d.Memory == nil {
+		return
+	}
+	if d.swaps++; d.swaps > 1 {
+		d.nOut = 0
+	}
+	d.arena ^= 1
+	d.arenas[d.arena].Reset()
+	for i := range d.pics {
+		d.pics[i].present = false
+	}
+	d.sliceTable = nil
+	d.dq = nil
+}
+
+// Reset drops the pictures and all the decoder knows of the stream but its
+// parameter sets, as FFmpeg's h264_decode_flush does when Chrome seeks.
+func (d *Decoder) Reset() {
+	d.init()
+	d.nOut = 0
+	d.delayed = [len(d.delayed)]*picture{}
+	for i := range d.pics {
+		d.pics[i].reference = 0
+	}
+	d.removeAllRefs()
+	d.reset()
+	d.cur, d.nextOut = nil, nil
+	d.firstField = false
+	d.curSlice = 0
+}
+
+// Release frees the decoder's memory and forgets everything.
+func (d *Decoder) Release() {
+	m, depth, max := d.Memory, d.MaxBitDepth, d.maxPixels
+	for i := range d.arenas {
+		if d.arenas[i].Memory() != nil {
+			d.arenas[i].Reset()
+		}
+	}
+	*d = Decoder{Memory: m, MaxBitDepth: depth, maxPixels: max}
 }
