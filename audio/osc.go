@@ -39,7 +39,7 @@ func (c *Context) NewOscillator(typ int) (*Node, *Param, *Param) {
 	o := &oscillator{
 		schedule:   schedule{end: unknownTime},
 		freq:       c.newParam("Oscillator.frequency", 440, -nyq, nyq, true, false),
-		detune:     c.newParam("Oscillator.detune", 0, -1200*log2f(math.MaxFloat32), 1200*log2f(math.MaxFloat32), true, false),
+		detune:     c.newParam("Oscillator.detune", 0, -1200*kern.Log2f(math.MaxFloat32), 1200*kern.Log2f(math.MaxFloat32), true, false),
 		increments: make([]float32, quantum),
 		detunes:    make([]float32, quantum),
 	}

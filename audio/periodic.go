@@ -1,6 +1,10 @@
 package audio
 
-import "math"
+import (
+	"math"
+
+	"github.com/samyfodil/avrid/kern"
+)
 
 // A PeriodicWave is PeriodicWaveImpl: band-limited wave tables, one per
 // range of fundamental frequencies, each with the partials that stay
@@ -26,7 +30,7 @@ func newPeriodicWave(rate float32) *PeriodicWave {
 	nyquist := float32(0.5 * float64(rate))
 	w.lowest = nyquist / float32(w.size()/2)
 	w.rateScale = float32(w.size()) / rate
-	w.ranges = int(uint32(0.5 + float64(3*log2f(float32(w.size())))))
+	w.ranges = int(uint32(0.5 + float64(3*kern.Log2f(float32(w.size())))))
 	return w
 }
 
@@ -139,7 +143,7 @@ func (w *PeriodicWave) waveData(freq float32) (lower, higher []float32, factor f
 	if freq > 0 {
 		ratio = freq / w.lowest
 	}
-	cents := float32(log2f(ratio) * 1200)
+	cents := float32(kern.Log2f(ratio) * 1200)
 	pitch := 1 + cents/w.centsRange
 	pitch = max(pitch, 0)
 	pitch = min(pitch, float32(w.ranges-1))
@@ -162,7 +166,7 @@ func (w *PeriodicWave) waveData4(freq [4]float32) (lower, higher [4][]float32, f
 		if f > 0 {
 			ratio = f / w.lowest
 		}
-		cents := float32(log2f(ratio) * 1200)
+		cents := float32(kern.Log2f(ratio) * 1200)
 		pitch := 1 + cents/w.centsRange
 		if !(pitch > 0) {
 			pitch = 0

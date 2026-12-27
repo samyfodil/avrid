@@ -314,7 +314,7 @@ func (c *Context) NewBiquad() (*Node, [4]*Param) {
 		freq:      c.newParam("BiquadFilter.frequency", 350, 0, nyq, true, false),
 		q:         c.newParam("BiquadFilter.Q", 1, -maxFloat, maxFloat, true, false),
 		gain:      c.newParam("BiquadFilter.gain", 0, -maxFloat, float32(40*math.Log10(maxFloat)), true, false),
-		detune:    c.newParam("BiquadFilter.detune", 0, -1200*log2f(maxFloat), 1200*log2f(maxFloat), true, false),
+		detune:    c.newParam("BiquadFilter.detune", 0, -1200*kern.Log2f(maxFloat), 1200*kern.Log2f(maxFloat), true, false),
 		kernels:   []*biquadCoef{{}},
 		justReset: true,
 		tail:      math.Inf(1),
