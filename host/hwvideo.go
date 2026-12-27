@@ -27,6 +27,12 @@ type surfaceAccel interface {
 	close()
 }
 
+// sampler is a surfaceAccel that decodes whole access units: it is given
+// each before the decoder parses it.
+type sampler interface {
+	sample(au []byte) error
+}
+
 // h264HW is a video.HWDecoder of an h264.Decoder whose pictures acc
 // decodes, as FFmpeg's h264 decoder drives a hwaccel: the pictures come
 // out in the order and at the times they do in software.
@@ -49,6 +55,11 @@ func newH264HW(acc surfaceAccel, avcC []byte) (*h264HW, error) {
 func (d *h264HW) Decode(data []byte, tag int, pts media.Time) error {
 	d.acc.release()
 	d.pics = d.pics[:0]
+	if s, ok := d.acc.(sampler); ok {
+		if err := s.sample(data); err != nil {
+			return err
+		}
+	}
 	if err := d.dec.Decode(data, int64(tag)); err != nil {
 		return err
 	}
