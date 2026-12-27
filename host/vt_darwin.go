@@ -212,7 +212,12 @@ func (vtAccelerator) Decoder(t *media.Track) (video.HWDecoder, error) {
 		if len(t.Private) < 23 || !(vtAccelerator{}).Decodes(media.HEVC, int(t.Private[1]&31)) {
 			return nil, errHWVideo
 		}
-		return newVTStream(cmCodecHEVC, "hvcC", t, hevcReorder(t.Private))
+		d, err := newVTStream(cmCodecHEVC, "hvcC", t, hevcReorder(t.Private))
+		if err != nil {
+			return nil, err
+		}
+		d.hevc = newVTHEVC(t.Private)
+		return d, nil
 	case media.VP9:
 		if len(t.Private) > 4 && !(vtAccelerator{}).Decodes(media.VP9, int(t.Private[4])) || !vt.supported[cmCodecVP9] {
 			return nil, errHWVideo
@@ -644,6 +649,7 @@ type vtStream struct {
 	held    []vtHeld // decoded, waiting to be given in time order
 	pics    []video.HWPicture
 	locked  []uintptr
+	hevc    *vtHEVC
 }
 
 type vtHeld struct {
@@ -711,6 +717,9 @@ func (d *vtStream) Decode(data []byte, tag int, pts media.Time) error {
 	if d.s == nil {
 		return errHWVideo
 	}
+	if d.hevc != nil && !d.hevc.decodes(data, tag) {
+		return d.collect(d.reorder)
+	}
 	d.times[uintptr(tag)] = pts
 	if err := d.s.decode(data, uintptr(tag), pts, 0); err != nil {
 		return err
@@ -764,6 +773,9 @@ func (d *vtStream) collect(keep int) error {
 			continue
 		}
 		p.Tag = h.tag
+		if d.hevc != nil {
+			d.hevc.crop(&p, h.tag)
+		}
 		p.Colour = h264.Colour{Primaries: 2, Transfer: 2, Matrix: 2}
 		switch vt.pixelFormat(pb) {
 		case cvNV12Full, cvP010Full:
@@ -792,6 +804,9 @@ func (d *vtStream) Picture(i int) video.HWPicture { return d.pics[i] }
 func (d *vtStream) Reset() {
 	d.release()
 	d.drop()
+	if d.hevc != nil {
+		d.hevc.reset()
+	}
 	if d.s != nil {
 		d.s.close()
 		d.s = nil
