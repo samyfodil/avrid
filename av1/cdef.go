@@ -105,6 +105,9 @@ func cdefFrame[T pixel](dst [3][]T, dstStride [3]int, src [3][]T, srcStride [3]i
 // cdefDirection is the CDEF direction process (7.15.2) for the 8x8 luma
 // block at (x0, y0): the block's direction and variance.
 func cdefDirection[T pixel](src []T, stride, x0, y0, bitDepth int) (yDir, variance int) {
+	if bytePixels[T]() {
+		return kern.AV1CdefDir(asBytes(src), y0*stride+x0, stride)
+	}
 	var cost [8]int
 	var partial [8][15]int
 	shift := bitDepth - 8

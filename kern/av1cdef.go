@@ -121,3 +121,73 @@ func av1Constrain(diff, threshold, shift int) int {
 	}
 	return v
 }
+
+// AV1CdefDir is the CDEF direction process of the AV1 specification
+// (7.15.2) for the 8×8 block of an 8-bit plane at src[so:], rows ss
+// apart, as dav1d's cdef_find_dir_c computes it: the direction whose
+// lines best fit the block and how much better it fits than the
+// direction across it.
+func AV1CdefDir(src []byte, so, ss int) (dir, variance int) {
+	if !av1Inside(len(src), so, ss, 8, 8, 0, 0, 0, 0) {
+		panic("kern: AV1CdefDir arguments")
+	}
+	var cost [8]int32
+	if av1Asm() {
+		av1CdefCost(&src[so], ss, &cost)
+	} else {
+		av1CdefCostRef(src[so:], ss, &cost)
+	}
+	best := int32(0)
+	for d, c := range cost {
+		if c > best {
+			best, dir = c, d
+		}
+	}
+	return dir, int(best-cost[(dir+4)&7]) >> 10
+}
+
+// av1CdefDiv is Div_Table of the specification.
+var av1CdefDiv = [9]int32{0, 840, 420, 280, 210, 168, 140, 120, 105}
+
+// av1CdefCostRef gives the cost of each of the eight directions of
+// 7.15.2 for the block at src, rows ss apart.
+func av1CdefCostRef(src []byte, ss int, cost *[8]int32) {
+	var partial [8][15]int32
+	for i := range 8 {
+		row := src[i*ss : i*ss+8]
+		for j, v := range row {
+			x := int32(v) - 128
+			partial[0][i+j] += x
+			partial[1][i+j/2] += x
+			partial[2][i] += x
+			partial[3][3+i-j/2] += x
+			partial[4][7+i-j] += x
+			partial[5][3-i/2+j] += x
+			partial[6][j] += x
+			partial[7][i/2+j] += x
+		}
+	}
+	*cost = [8]int32{}
+	for i := range 8 {
+		cost[2] += partial[2][i] * partial[2][i]
+		cost[6] += partial[6][i] * partial[6][i]
+	}
+	cost[2] *= av1CdefDiv[8]
+	cost[6] *= av1CdefDiv[8]
+	for i := range 7 {
+		d := av1CdefDiv[i+1]
+		cost[0] += (partial[0][i]*partial[0][i] + partial[0][14-i]*partial[0][14-i]) * d
+		cost[4] += (partial[4][i]*partial[4][i] + partial[4][14-i]*partial[4][14-i]) * d
+	}
+	cost[0] += partial[0][7] * partial[0][7] * av1CdefDiv[8]
+	cost[4] += partial[4][7] * partial[4][7] * av1CdefDiv[8]
+	for i := 1; i < 8; i += 2 {
+		for j := range 5 {
+			cost[i] += partial[i][3+j] * partial[i][3+j]
+		}
+		cost[i] *= av1CdefDiv[8]
+		for j := range 3 {
+			cost[i] += (partial[i][j]*partial[i][j] + partial[i][10-j]*partial[i][10-j]) * av1CdefDiv[2*j+2]
+		}
+	}
+}

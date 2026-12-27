@@ -25,3 +25,5 @@ func av1MCWAvg(dst *byte, ds int, t0, t1 *int16, w, h, fwd int) { panic("unreach
 func av1WienerH(mid *int16, src *int16, ss, w, n, rows int, hf *[7]int16) { panic("unreachable") }
 
 func av1WienerV(dst *byte, ds int, mid *int16, w, n, h int, vf *[7]int16) { panic("unreachable") }
+
+func av1CdefCost(src *byte, ss int, cost *[8]int32) { panic("unreachable") }

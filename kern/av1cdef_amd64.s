@@ -169,3 +169,152 @@ four:
 	JNZ          four
 	VZEROUPPER
 	RET
+
+// The CDEF direction search's costs in AVX2. Each row goes into a YMM
+// register as eight halfwords less 128 and, in the upper half, the same
+// reversed, so the partial sums along the lines of each direction and of
+// the direction across it accumulate together, as in dav1d's
+// cdef_dir_8bpc_avx2: a row placed i halfwords along makes the diagonals
+// of directions 0 and 4, its sums in pairs those of 1 and 3 and the sums
+// of rows in pairs those of 7 and 5, the last kept mirrored, which their
+// costs do not see. The sums are squared into doublewords and weighted by
+// Div_Table.
+
+DATA av1DirRow<>+0(SB)/8, $0x8003800280018000
+DATA av1DirRow<>+8(SB)/8, $0x8007800680058004
+DATA av1DirRow<>+16(SB)/8, $0x8004800580068007
+DATA av1DirRow<>+24(SB)/8, $0x8000800180028003
+GLOBL av1DirRow<>(SB), RODATA|NOPTR, $32
+
+DATA av1Dir128<>+0(SB)/8, $0x0080008000800080
+DATA av1Dir128<>+8(SB)/8, $0x0080008000800080
+DATA av1Dir128<>+16(SB)/8, $0x0080008000800080
+DATA av1Dir128<>+24(SB)/8, $0x0080008000800080
+GLOBL av1Dir128<>(SB), RODATA|NOPTR, $32
+
+// The weights of the halfwords of the even diagonals, 0 to 15, and of the
+// odd directions' lines, 0 to 11, each four in both halves.
+#define DIRW(o, a, b, c, d) \
+	DATA av1DirW<>+(o)(SB)/4, $a; \
+	DATA av1DirW<>+(o+4)(SB)/4, $b; \
+	DATA av1DirW<>+(o+8)(SB)/4, $c; \
+	DATA av1DirW<>+(o+12)(SB)/4, $d; \
+	DATA av1DirW<>+(o+16)(SB)/4, $a; \
+	DATA av1DirW<>+(o+20)(SB)/4, $b; \
+	DATA av1DirW<>+(o+24)(SB)/4, $c; \
+	DATA av1DirW<>+(o+28)(SB)/4, $d
+
+DIRW(0, 840, 420, 280, 210)
+DIRW(32, 168, 140, 120, 105)
+DIRW(64, 120, 140, 168, 210)
+DIRW(96, 280, 420, 840, 0)
+DIRW(128, 420, 210, 140, 105)
+DIRW(160, 105, 105, 105, 105)
+DIRW(192, 140, 210, 420, 0)
+GLOBL av1DirW<>(SB), RODATA|NOPTR, $224
+
+// DIRPLACE adds y, placed i halfwords along a line of sixteen, to lo and
+// hi.
+#define DIRPLACE(i, y, lo, hi) \
+	VPSLLDQ $(2*i), y, Y5; \
+	VPADDW  Y5, lo, lo; \
+	VPSRLDQ $(16-2*i), y, Y5; \
+	VPADDW  Y5, hi, hi
+
+// DIRROW loads row i into y and adds it to the even diagonals and its sums
+// in pairs to the lines of directions 1 and 3.
+#define DIRROW(i, y) \
+	VPBROADCASTQ (SI), y; \
+	VPSHUFB      av1DirRow<>(SB), y, y; \
+	VPSUBW       av1Dir128<>(SB), y, y; \
+	ADDQ         DX, SI; \
+	DIRPLACE(i, y, Y9, Y10); \
+	VPHADDW      Y15, y, Y4; \
+	DIRPLACE(i, Y4, Y11, Y12)
+
+// DIRPAIR adds the rows of pair m, in Y0 and Y1, to the lines of
+// directions 6, 7 and 5.
+#define DIRPAIR(m) \
+	VPADDW Y1, Y0, Y4; \
+	VPADDW Y4, Y8, Y8; \
+	DIRPLACE(m, Y4, Y13, Y14)
+
+// DIRSQ adds the squares of the halfwords of y, the first four of each
+// half weighted by the doublewords at wa and the last four by wb, to acc.
+#define DIRSQ(y, wa, wb, acc) \
+	VPUNPCKLWD Y15, y, Y4; \
+	VPMADDWD   Y4, Y4, Y4; \
+	VPMULLD    av1DirW<>+(wa)(SB), Y4, Y4; \
+	VPADDD     Y4, acc, acc; \
+	VPUNPCKHWD Y15, y, Y4; \
+	VPMADDWD   Y4, Y4, Y4; \
+	VPMULLD    av1DirW<>+(wb)(SB), Y4, Y4; \
+	VPADDD     Y4, acc, acc
+
+// func av1CdefCost(src *byte, ss int, cost *[8]int32)
+TEXT ·av1CdefCost(SB), NOSPLIT, $0-24
+	MOVQ src+0(FP), SI
+	MOVQ ss+8(FP), DX
+	MOVQ cost+16(FP), DI
+
+	VPXOR Y15, Y15, Y15
+	VPXOR Y8, Y8, Y8
+	VPXOR Y9, Y9, Y9
+	VPXOR Y10, Y10, Y10
+	VPXOR Y11, Y11, Y11
+	VPXOR Y12, Y12, Y12
+	VPXOR Y13, Y13, Y13
+	VPXOR Y14, Y14, Y14
+
+	DIRROW(0, Y0)
+	DIRROW(1, Y1)
+	DIRPAIR(0)
+	VPHADDW Y1, Y0, Y6
+	DIRROW(2, Y0)
+	DIRROW(3, Y1)
+	DIRPAIR(1)
+	VPHADDW Y1, Y0, Y7
+	VPHADDW Y7, Y6, Y6
+	DIRROW(4, Y0)
+	DIRROW(5, Y1)
+	DIRPAIR(2)
+	VPHADDW Y1, Y0, Y7
+	DIRROW(6, Y0)
+	DIRROW(7, Y1)
+	DIRPAIR(3)
+	VPHADDW Y1, Y0, Y0
+	VPHADDW Y0, Y7, Y7
+	VPHADDW Y7, Y6, Y6
+
+	// Y6 holds the sums of the rows (direction 2), Y8 of the columns (6).
+	VPBLENDD $0xf0, Y8, Y6, Y0
+	VPMADDWD Y0, Y0, Y0
+	VPMULLD  av1DirW<>+160(SB), Y0, Y0
+
+	VPXOR Y1, Y1, Y1
+	DIRSQ(Y9, 0, 32, Y1)
+	DIRSQ(Y10, 64, 96, Y1)
+
+	VPXOR      Y2, Y2, Y2
+	DIRSQ(Y11, 128, 160, Y2)
+	VPUNPCKLWD Y15, Y12, Y4
+	VPMADDWD   Y4, Y4, Y4
+	VPMULLD    av1DirW<>+192(SB), Y4, Y4
+	VPADDD     Y4, Y2, Y2
+
+	VPXOR      Y3, Y3, Y3
+	DIRSQ(Y13, 128, 160, Y3)
+	VPUNPCKLWD Y15, Y14, Y4
+	VPMADDWD   Y4, Y4, Y4
+	VPMULLD    av1DirW<>+192(SB), Y4, Y4
+	VPADDD     Y4, Y3, Y3
+
+	// Y0 holds 2 and 6, Y1 0 and 4, Y2 1 and 3, Y3 7 and 5.
+	VPERM2I128 $0x30, Y3, Y2, Y4
+	VPERM2I128 $0x21, Y3, Y2, Y5
+	VPHADDD    Y4, Y1, Y1
+	VPHADDD    Y5, Y0, Y0
+	VPHADDD    Y0, Y1, Y1
+	VMOVDQU    Y1, (DI)
+	VZEROUPPER
+	RET

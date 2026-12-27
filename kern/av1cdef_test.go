@@ -82,3 +82,63 @@ func BenchmarkAV1Cdef(b *testing.B) {
 		}
 	})
 }
+
+func av1CdefDirCase(t testing.TB, r *rand.Rand) {
+	ss := 8 + r.IntN(8)
+	src := make([]byte, 7*ss+8)
+	base, spread := r.IntN(256), 1+r.IntN(256)
+	for i := range src {
+		src[i] = byte(min(max(base+r.IntN(spread)-spread/2, 0), 255))
+	}
+	if r.IntN(4) == 0 {
+		for i := range src {
+			src[i] = byte(r.IntN(2) * 255)
+		}
+	}
+	var got, want [8]int32
+	if av1Asm() {
+		av1CdefCost(&src[0], ss, &got)
+	} else {
+		av1CdefCostRef(src, ss, &got)
+	}
+	av1CdefCostRef(src, ss, &want)
+	if got != want {
+		t.Fatalf("%v: cost %v, want %v", src, got, want)
+	}
+}
+
+func TestAV1CdefDir(t *testing.T) {
+	r := rand.New(rand.NewPCG(3, 3))
+	for range 20000 {
+		av1CdefDirCase(t, r)
+	}
+}
+
+func FuzzAV1CdefDir(f *testing.F) {
+	f.Add(uint64(1))
+	f.Fuzz(func(t *testing.T, seed uint64) {
+		av1CdefDirCase(t, rand.New(rand.NewPCG(seed, 3)))
+	})
+}
+
+func BenchmarkAV1CdefDir(b *testing.B) {
+	r := rand.New(rand.NewPCG(1, 1))
+	src := make([]byte, 64)
+	for i := range src {
+		src[i] = byte(r.IntN(256))
+	}
+	var cost [8]int32
+	b.Run("asm", func(b *testing.B) {
+		if !av1Asm() {
+			b.Skip()
+		}
+		for range b.N {
+			av1CdefCost(&src[0], 8, &cost)
+		}
+	})
+	b.Run("ref", func(b *testing.B) {
+		for range b.N {
+			av1CdefCostRef(src, 8, &cost)
+		}
+	})
+}
