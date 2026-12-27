@@ -1,6 +1,9 @@
 package audio
 
 import (
+	"encoding/binary"
+	"hash/fnv"
+	"math"
 	"os"
 	"testing"
 
@@ -108,6 +111,43 @@ func TestTrimsChrome(t *testing.T) {
 		out, _, ok := decodeTrack(f, 0, d, DecoderConfig{Rate: tr.Rate, Channels: tr.Channels, Skip: c.skip})
 		if !ok || len(out[0]) != c.length {
 			t.Errorf("%s: %d samples, want %d", c.name, len(out[0]), c.length)
+		}
+	}
+}
+
+// TestOpusChrome checks decodeAudioData's samples of Opus files against
+// Chrome 143's: planar float32, hashed.
+func TestOpusChrome(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		n    int
+		hash uint32
+	}{
+		{"st.opus", 57600, 0xd3f3c96b},
+		{"short.opus", 17760, 0xa0596db6},
+		{"stopus.webm", 57600, 0xd3f3c96b},
+	} {
+		b, err := os.ReadFile("testdata/" + c.name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		buf, ok := Decode(b, 48000)
+		if !ok {
+			t.Errorf("%s: not decoded", c.name)
+			continue
+		}
+		h := fnv.New32a()
+		var w [4]byte
+		n := 0
+		for _, ch := range buf.Data {
+			for _, v := range ch {
+				binary.LittleEndian.PutUint32(w[:], math.Float32bits(v))
+				h.Write(w[:])
+				n++
+			}
+		}
+		if n != c.n || h.Sum32() != c.hash {
+			t.Errorf("%s: %d samples hashing to %08x, want %d and %08x", c.name, n, h.Sum32(), c.n, c.hash)
 		}
 	}
 }

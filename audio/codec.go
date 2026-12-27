@@ -4,6 +4,7 @@ import (
 	"errors"
 
 	"github.com/samyfodil/avrid/media"
+	"github.com/samyfodil/avrid/opus"
 )
 
 // PacketDecoder decodes the packets of an audio track in order, as the
@@ -37,7 +38,53 @@ var ErrCodec = errors.New("audio: codec not decoded")
 // FFmpeg finds for the stream.
 func NewPacketDecoder(t *media.Track) (PacketDecoder, DecoderConfig, error) {
 	switch t.Codec {
+	case media.Opus:
+		return newOpus(t)
 	default:
 		return nil, DecoderConfig{}, ErrCodec
 	}
 }
+
+// opusDecoder is FFmpeg's libopus wrapper as Chrome's AudioFileReader
+// opens it, asking for 16-bit samples, which it then converts as
+// SignedInt16SampleTypeTraits does.
+type opusDecoder struct {
+	d   *opus.Decoder
+	out [][]float32
+}
+
+// newOpus opens libopus_decode_init's decoder, from the OpusHead an Ogg
+// or WebM track carries or the one mov_read_dops makes of MP4's dOps.
+func newOpus(t *media.Track) (PacketDecoder, DecoderConfig, error) {
+	head := t.Private
+	if len(head) > 0 && head[0] == 0 {
+		h, err := opus.OpusHead(head)
+		if err != nil {
+			return nil, DecoderConfig{}, err
+		}
+		head = h
+	}
+	d, err := opus.NewDecoder(head, t.Channels)
+	if err != nil {
+		return nil, DecoderConfig{}, err
+	}
+	o := &opusDecoder{d: d, out: make([][]float32, d.Channels())}
+	return o, DecoderConfig{Rate: 48000, Channels: d.Channels(), Skip: d.PreSkip()}, nil
+}
+
+func (o *opusDecoder) Decode(pkt []byte) ([][]float32, error) {
+	planes, err := o.d.Decode16(pkt)
+	if err != nil {
+		return nil, err
+	}
+	for c, p := range planes {
+		out := o.out[c][:0]
+		for _, v := range p {
+			out = append(out, s16Float(v))
+		}
+		o.out[c] = out
+	}
+	return o.out, nil
+}
+
+func (o *opusDecoder) Reset() { o.d.Reset() }

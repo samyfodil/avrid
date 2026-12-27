@@ -274,9 +274,11 @@ or by quantum; channel counts, modes and mixing; `suspend` and `resume` with Chr
 their order; and Chrome's exceptions. What it lacks:
 - An `AudioContext` never runs, as no device plays its output: it stays suspended and `resume()`
   never settles.
-- `decodeAudioData` decodes WAV (PCM of 8 to 32 bits, 32-bit float, A-law and μ-law) and FLAC,
-  to Chrome's samples, resampled as Chrome resamples them; MP3, AAC, Vorbis and Opus, and WAV of
-  64-bit floats, which crash Chrome's renderer, reject with an `EncodingError`.
+- `decodeAudioData` decodes WAV (PCM of 8 to 32 bits, 32-bit float, A-law and μ-law), FLAC, and
+  Opus in Ogg, WebM and MP4 (SILK, CELT and hybrid, any frame size and packing, channel mapping
+  families 0, 1 and 255, damaged packets included), to Chrome's samples, resampled as Chrome
+  resamples them; MP3, AAC and Vorbis, and WAV of 64-bit floats, which crash Chrome's renderer,
+  reject with an `EncodingError`.
 - HRTF panning renders as equal-power.
 - An `AudioWorklet` runs none of its modules, so no `AudioWorkletNode` can be made;
   `ScriptProcessorNode` and the media element and stream nodes are silent and fire no
