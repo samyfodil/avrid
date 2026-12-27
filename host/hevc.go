@@ -8,41 +8,52 @@ import "encoding/binary"
 // VTVideoDecodeAccelerator takes its reorder window from the SPS; -1 if
 // it has none.
 func hevcReorder(hvcC []byte) int {
-	if len(hvcC) < 23 {
-		return -1
-	}
-	p := hvcC[23:]
-	for n := int(hvcC[22]); n > 0 && len(p) >= 3; n-- {
-		typ, count := p[0]&63, int(binary.BigEndian.Uint16(p[1:]))
-		p = p[3:]
-		for ; count > 0 && len(p) >= 2; count-- {
-			l := int(binary.BigEndian.Uint16(p))
-			if l > len(p)-2 {
-				return -1
-			}
-			if typ == 33 {
-				return spsReorder(p[2 : 2+l])
-			}
-			p = p[2+l:]
+	for _, n := range hvcCUnits(hvcC) {
+		if len(n) > 0 && n[0]>>1&63 == 33 {
+			return spsReorder(n)
 		}
 	}
 	return -1
 }
 
+// hvcCUnits are the NAL units of an hvcC's arrays.
+func hvcCUnits(hvcC []byte) [][]byte {
+	if len(hvcC) < 23 {
+		return nil
+	}
+	var out [][]byte
+	p := hvcC[23:]
+	for n := int(hvcC[22]); n > 0 && len(p) >= 3; n-- {
+		count := int(binary.BigEndian.Uint16(p[1:]))
+		p = p[3:]
+		for ; count > 0 && len(p) >= 2; count-- {
+			l := int(binary.BigEndian.Uint16(p))
+			if l > len(p)-2 {
+				return out
+			}
+			out = append(out, p[2:2+l])
+			p = p[2+l:]
+		}
+	}
+	return out
+}
+
 // rbspReader reads the bits of a NAL unit's payload, its emulation
-// prevention bytes skipped.
+// prevention bytes skipped, or with raw set those of a stream that has
+// none.
 type rbspReader struct {
 	b    []byte
 	i    int // the next byte
 	bit  int // bits read of b[i]
 	zero int // zero bytes before b[i]
 	bad  bool
+	raw  bool
 }
 
 func (r *rbspReader) u(n int) uint32 {
 	var v uint32
 	for range n {
-		if r.bit == 0 && r.zero >= 2 && r.i < len(r.b) && r.b[r.i] == 3 {
+		if r.bit == 0 && r.zero >= 2 && !r.raw && r.i < len(r.b) && r.b[r.i] == 3 {
 			r.i++
 			r.zero = 0
 		}
@@ -75,9 +86,11 @@ func (r *rbspReader) ue() int {
 	return int(1<<z - 1 + r.u(z))
 }
 
-func spsReorder(nal []byte) int {
+// spsHead reads an SPS NAL unit to its sps_seq_parameter_set_id, giving
+// sps_max_sub_layers_minus1; nil if it is too short.
+func spsHead(nal []byte) (*rbspReader, int) {
 	if len(nal) < 3 {
-		return -1
+		return nil, 0
 	}
 	r := &rbspReader{b: nal[2:]}
 	r.u(4)
@@ -98,6 +111,14 @@ func spsReorder(nal []byte) int {
 		if level[i] {
 			r.u(8)
 		}
+	}
+	return r, subLayers
+}
+
+func spsReorder(nal []byte) int {
+	r, subLayers := spsHead(nal)
+	if r == nil {
+		return -1
 	}
 	r.ue()
 	if r.ue() == 3 {

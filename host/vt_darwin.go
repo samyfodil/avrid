@@ -61,11 +61,13 @@ var vt struct {
 
 	formatCreate   func(alloc uintptr, codec uint32, w, h int32, ext uintptr, out *uintptr) int32
 	formatFromH264 func(alloc uintptr, n uint64, sets *uintptr, sizes *uint64, nalLen int32, out *uintptr) int32
+	formatFromHEVC func(alloc uintptr, n uint64, sets *uintptr, sizes *uint64, nalLen int32, ext uintptr, out *uintptr) int32
 	blockCreate    func(alloc, block uintptr, blockLen uint64, blockAlloc, source uintptr, offset, n uint64, flags uint32, out *uintptr) int32
 	blockReplace   func(src unsafe.Pointer, bb uintptr, offset, n uint64) int32
 	sampleCreate   func(alloc, data, format uintptr, samples, timings int64, timing *cmSampleTiming, sizes int64, size *uint64, out *uintptr) int32
 	extensionAtoms uintptr
 	sessionCreate  func(alloc, format, spec, attrs uintptr, cb *vtCallbackRecord, out *uintptr) int32
+	canAccept      func(session, format uintptr) uint8
 	decodeFrame    func(session, sample uintptr, flags uint32, ref uintptr, info *uint32) int32
 	finishDelayed  func(session uintptr) int32
 	waitAsync      func(session uintptr) int32
@@ -122,11 +124,13 @@ func loadVT() bool {
 			vt.boolTrue = deref(cf, "kCFBooleanTrue")
 			vt.formatCreate = cfunc.Fn6[int32, uintptr, uint32, int32, int32, uintptr, *uintptr](cm, "CMVideoFormatDescriptionCreate")
 			vt.formatFromH264 = cfunc.Fn6[int32, uintptr, uint64, *uintptr, *uint64, int32, *uintptr](cm, "CMVideoFormatDescriptionCreateFromH264ParameterSets")
+			vt.formatFromHEVC = cfunc.Fn7[int32, uintptr, uint64, *uintptr, *uint64, int32, uintptr, *uintptr](cm, "CMVideoFormatDescriptionCreateFromHEVCParameterSets")
 			vt.blockCreate = cfunc.Fn9[int32, uintptr, uintptr, uint64, uintptr, uintptr, uint64, uint64, uint32, *uintptr](cm, "CMBlockBufferCreateWithMemoryBlock")
 			vt.blockReplace = cfunc.Fn4[int32, unsafe.Pointer, uintptr, uint64, uint64](cm, "CMBlockBufferReplaceDataBytes")
 			vt.sampleCreate = cfunc.Fn9[int32, uintptr, uintptr, uintptr, int64, int64, *cmSampleTiming, int64, *uint64, *uintptr](cm, "CMSampleBufferCreateReady")
 			vt.extensionAtoms = deref(cm, "kCMFormatDescriptionExtension_SampleDescriptionExtensionAtoms")
 			vt.sessionCreate = cfunc.Fn6[int32, uintptr, uintptr, uintptr, uintptr, *vtCallbackRecord, *uintptr](vtb, "VTDecompressionSessionCreate")
+			vt.canAccept = cfunc.Fn2[uint8, uintptr, uintptr](vtb, "VTDecompressionSessionCanAcceptFormatDescription")
 			vt.decodeFrame = cfunc.Fn5[int32, uintptr, uintptr, uint32, uintptr, *uint32](vtb, "VTDecompressionSessionDecodeFrame")
 			vt.finishDelayed = cfunc.Fn1[int32, uintptr](vtb, "VTDecompressionSessionFinishDelayedFrames")
 			vt.waitAsync = cfunc.Fn1[int32, uintptr](vtb, "VTDecompressionSessionWaitForAsynchronousFrames")
@@ -636,8 +640,9 @@ func (a *vtH264) close() {
 
 // vtStream decodes a track's samples on VideoToolbox, which puts the
 // pictures in the order of their times (kVTDecodeFrame_EnableTemporalProcessing),
-// for the codecs avrid parses none of: its format description holds the
-// track's decoder configuration record as an atom.
+// for the codecs avrid parses none of: its format description holds a
+// decoder configuration record as an atom, the track's or, for VP9, one
+// made from the key frames.
 type vtStream struct {
 	s       *vtSession
 	codec   uint32
@@ -645,6 +650,7 @@ type vtStream struct {
 	track   *media.Track
 	reorder int
 	config  []byte // the decoder configuration record
+	w, h    int    // the coded size the format description gives
 	times   map[uintptr]media.Time
 	held    []vtHeld // decoded, waiting to be given in time order
 	pics    []video.HWPicture
@@ -660,12 +666,16 @@ type vtHeld struct {
 
 // newVTStream decodes on VideoToolbox, which gives the pictures in
 // decode order: they are put in time order, holding back reorder of
-// them, as VTVideoDecodeAccelerator's reorder queue does.
+// them, as VTVideoDecodeAccelerator's reorder queue does. A VP9 stream's
+// format description is made at its first key frame.
 func newVTStream(codec uint32, atom string, t *media.Track, reorder int) (*vtStream, error) {
 	if reorder < 0 {
 		reorder = 16
 	}
-	d := &vtStream{codec: codec, atom: atom, track: t, reorder: reorder, times: map[uintptr]media.Time{}, config: t.Private}
+	d := &vtStream{codec: codec, atom: atom, track: t, reorder: reorder, times: map[uintptr]media.Time{}, w: t.Width, h: t.Height}
+	if codec != cmCodecVP9 {
+		d.config = t.Private
+	}
 	if len(d.config) > 0 {
 		if err := d.open(); err != nil {
 			return nil, err
@@ -688,8 +698,31 @@ func (d *vtStream) open() error {
 	vt.release(atoms)
 	defer vt.release(ext)
 	var format uintptr
-	if st := vt.formatCreate(0, d.codec, int32(d.track.Width), int32(d.track.Height), ext, &format); st != 0 {
+	if st := vt.formatCreate(0, d.codec, int32(d.w), int32(d.h), ext, &format); st != 0 {
 		return fmt.Errorf("host: CMVideoFormatDescriptionCreate: %d", st)
+	}
+	return d.reformat(format)
+}
+
+// reformat has the stream decode with format: in its session where that
+// takes it, else in a new session once the old one has given its
+// pictures, as VideoToolboxDecompressionSessionManager::Process does.
+func (d *vtStream) reformat(format uintptr) error {
+	if d.s != nil {
+		if vt.canAccept(d.s.session, format) != 0 {
+			vt.release(d.s.format)
+			d.s.format = format
+			return nil
+		}
+		vt.finishDelayed(d.s.session)
+		vt.waitAsync(d.s.session)
+		err := d.collect(d.reorder)
+		d.s.close()
+		d.s = nil
+		if err != nil {
+			vt.release(format)
+			return err
+		}
 	}
 	s, err := newVTSession(format)
 	if err != nil {
@@ -706,19 +739,27 @@ func cfString(s string) uintptr {
 
 func (d *vtStream) Decode(data []byte, tag int, pts media.Time) error {
 	d.release()
-	if d.s == nil && len(d.config) == 0 && d.codec == cmCodecVP9 {
-		// A WebM track has no vpcC: VTVideoDecodeAccelerator makes one
-		// from the stream's configuration.
-		d.config = vp9Config(data, d.track)
-		if len(d.config) == 0 || !(vtAccelerator{}).Decodes(media.VP9, int(d.config[4])) || d.open() != nil {
-			d.config = nil
+	if d.codec == cmCodecVP9 {
+		if err := d.vp9Key(data); err != nil {
+			return err
 		}
 	}
 	if d.s == nil {
 		return errHWVideo
 	}
-	if d.hevc != nil && !d.hevc.decodes(data, tag) {
-		return d.collect(d.reorder)
+	if d.hevc != nil {
+		if !d.hevc.decodes(data, tag) {
+			return d.collect(d.reorder)
+		}
+		format, err := d.hevc.format()
+		if err != nil {
+			return err
+		}
+		if format != 0 {
+			if err := d.reformat(format); err != nil {
+				return err
+			}
+		}
 	}
 	d.times[uintptr(tag)] = pts
 	if err := d.s.decode(data, uintptr(tag), pts, 0); err != nil {
@@ -833,14 +874,31 @@ func (d *vtStream) drop() {
 	clear(d.times)
 }
 
-// vp9Config is the vpcC (VP Codec ISO Media File Format Binding 2.2) of a
-// VP9 stream that starts with key frame data, from its color_config
-// (VP9 6.2.2): its profile, bit depth, subsampling and range; nil if
-// data is no key frame.
-func vp9Config(data []byte, t *media.Track) []byte {
-	r := &rbspReader{b: data}
-	if r.u(2) != 2 {
+// vp9Key opens the stream's session at a VP9 sample that starts with a
+// key frame, and goes on in a new format where a key frame changes the
+// coded size, profile, bit depth or color, as
+// VideoToolboxVP9Accelerator::ProcessFormat makes a new format
+// description from the frame header where they change.
+func (d *vtStream) vp9Key(data []byte) error {
+	c, w, h := vp9Format(data, d.track)
+	if c == nil || d.s != nil && string(c) == string(d.config) && w == d.w && h == d.h {
 		return nil
+	}
+	if !(vtAccelerator{}).Decodes(media.VP9, int(c[4])) {
+		return errHWVideo
+	}
+	d.config, d.w, d.h = c, w, h
+	return d.open()
+}
+
+// vp9Format is the vpcC (VP Codec ISO Media File Format Binding 2.2) and
+// the coded size of a VP9 sample that starts with a key frame, from its
+// uncompressed header (VP9 6.2): its color_config's profile, bit depth,
+// subsampling and range, and its frame_size; nil if data is no key frame.
+func vp9Format(data []byte, t *media.Track) (config []byte, w, h int) {
+	r := &rbspReader{b: data, raw: true}
+	if r.u(2) != 2 {
+		return nil, 0, 0
 	}
 	lo := r.u(1)
 	profile := int(r.u(1)<<1 | lo)
@@ -848,11 +906,11 @@ func vp9Config(data []byte, t *media.Track) []byte {
 		r.u(1)
 	}
 	if r.u(1) == 1 || r.u(1) != 0 {
-		return nil // show_existing_frame, or not a key frame
+		return nil, 0, 0 // show_existing_frame, or not a key frame
 	}
 	r.u(2)
 	if r.u(24) != 0x498342 {
-		return nil
+		return nil, 0, 0
 	}
 	depth := 8
 	if profile >= 2 {
@@ -869,19 +927,22 @@ func vp9Config(data []byte, t *media.Track) []byte {
 			case x == 0 && y == 0:
 				sub = 3
 			default:
-				return nil
+				return nil, 0, 0
 			}
+			r.u(1)
 		}
 	} else if profile == 1 || profile == 3 {
 		sub = 3
+		r.u(1)
 	}
+	w, h = int(r.u(16))+1, int(r.u(16))+1
 	if r.bad {
-		return nil
+		return nil, 0, 0
 	}
 	c := t.Color
 	prim, trc, mat := c.Primaries, c.Transfer, c.Matrix
 	if prim == 0 {
 		prim, trc, mat = 2, 2, 2
 	}
-	return []byte{1, 0, 0, 0, byte(profile), 0, byte(depth<<4|sub<<1) | byte(full), prim, trc, mat, 0, 0}
+	return []byte{1, 0, 0, 0, byte(profile), 0, byte(depth<<4|sub<<1) | byte(full), prim, trc, mat, 0, 0}, w, h
 }

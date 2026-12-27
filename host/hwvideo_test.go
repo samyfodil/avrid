@@ -204,58 +204,64 @@ func TestHardwareClips(t *testing.T) {
 	if acc == nil {
 		t.Skip("no hardware video decoder")
 	}
-	clips := fileClips()
-	for _, clip := range clips {
-		name := strings.TrimSuffix(clip, filepath.Ext(clip))
-		b, err := os.ReadFile(clip)
-		if err != nil {
-			t.Fatal(err)
+	for _, clip := range fileClips() {
+		decodeClip(t, acc, clip)
+	}
+}
+
+// decodeClip decodes clip on acc where it takes it, and checks each
+// picture's samples against FFmpeg's decode, in the ffmpeg framemd5 file
+// beside it, and a VP9 clip's against package vp9's.
+func decodeClip(t *testing.T, acc video.Accelerator, clip string) {
+	name := strings.TrimSuffix(clip, filepath.Ext(clip))
+	b, err := os.ReadFile(clip)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f, err := media.Open(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tr := &f.Tracks[0]
+	dec, err := acc.Decoder(tr)
+	if err != nil {
+		t.Logf("%s: no hardware decoder: %v", name, err)
+		return
+	}
+	var got []string
+	take := func() {
+		for i := range dec.Pictures() {
+			got = append(got, hwMD5(dec.Picture(i)))
 		}
-		f, err := media.Open(b)
-		if err != nil {
-			t.Fatal(err)
-		}
-		tr := &f.Tracks[0]
-		dec, err := acc.Decoder(tr)
-		if err != nil {
-			t.Logf("%s: no hardware decoder: %v", name, err)
-			continue
-		}
-		var got []string
-		take := func() {
-			for i := range dec.Pictures() {
-				got = append(got, hwMD5(dec.Picture(i)))
-			}
-		}
-		for i, fr := range f.Frames {
-			if err := dec.Decode(fr.Data, i, fr.PTS); err != nil {
-				t.Fatalf("%s: frame %d: %v", name, i, err)
-			}
-			take()
-		}
-		if err := dec.Flush(); err != nil {
-			t.Fatalf("%s: flush: %v", name, err)
+	}
+	for i, fr := range f.Frames {
+		if err := dec.Decode(fr.Data, i, fr.PTS); err != nil {
+			t.Fatalf("%s: frame %d: %v", name, i, err)
 		}
 		take()
-		dec.Close()
-		want := md5s(t, name+".md5")
-		if len(got) != len(want) {
-			t.Errorf("%s: %d pictures, FFmpeg %d", name, len(got), len(want))
-			continue
+	}
+	if err := dec.Flush(); err != nil {
+		t.Fatalf("%s: flush: %v", name, err)
+	}
+	take()
+	dec.Close()
+	want := md5s(t, name+".md5")
+	if len(got) != len(want) {
+		t.Errorf("%s: %d pictures, FFmpeg %d", name, len(got), len(want))
+		return
+	}
+	for i := range got {
+		if got[i] != want[i] {
+			t.Errorf("%s: picture %d: md5 %s, FFmpeg %s", name, i, got[i], want[i])
+			break
 		}
-		for i := range got {
-			if got[i] != want[i] {
-				t.Errorf("%s: picture %d: md5 %s, FFmpeg %s", name, i, got[i], want[i])
+	}
+	if tr.Codec == media.VP9 {
+		soft := vp9MD5s(t, f)
+		for i := range min(len(got), len(soft)) {
+			if got[i] != soft[i] {
+				t.Errorf("%s: picture %d: md5 %s, package vp9 %s", name, i, got[i], soft[i])
 				break
-			}
-		}
-		if tr.Codec == media.VP9 {
-			soft := vp9MD5s(t, f)
-			for i := range min(len(got), len(soft)) {
-				if got[i] != soft[i] {
-					t.Errorf("%s: picture %d: md5 %s, package vp9 %s", name, i, got[i], soft[i])
-					break
-				}
 			}
 		}
 	}
@@ -342,49 +348,54 @@ func TestHardwarePlayer(t *testing.T) {
 	}
 	video.SetAccelerator(acc)
 	defer video.SetAccelerator(nil)
-	clips := fileClips()
-	for _, clip := range clips {
-		name := strings.TrimSuffix(clip, filepath.Ext(clip))
-		b, err := os.ReadFile(clip)
-		if err != nil {
-			t.Fatal(err)
-		}
-		f, err := media.Open(b)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if !video.PlaysOn(&f.Tracks[0], video.HWOn) {
-			t.Logf("%s: not played here", name)
-			continue
-		}
-		mem, err := pagemem.New(1 << 26)
-		if err != nil {
-			t.Fatal(err)
-		}
-		p := video.NewPlayerOn(f, 0, mem, video.HWOn)
-		want := md5s(t, name+".md5")
-		for i := range want {
-			pic, ok := p.Picture(i)
-			if !ok {
-				t.Fatalf("%s: frame %d: %v", name, i, p.Err())
-			}
-			got := hwMD5(video.HWPicture{Y: pic.Y, U: pic.U, V: pic.V, YStride: pic.YStride, CStride: pic.CStride, W: pic.W, H: pic.H, Depth: pic.Depth})
-			if got != want[i] {
-				t.Fatalf("%s: frame %d: md5 %s, FFmpeg %s", name, i, got, want[i])
-			}
-		}
-		// Seeks back, each decoding from the key frame before.
-		for i := len(want) - 1; i >= 0; i -= 5 {
-			pic, ok := p.Picture(i)
-			if !ok {
-				t.Fatalf("%s: seek to frame %d: %v", name, i, p.Err())
-			}
-			got := hwMD5(video.HWPicture{Y: pic.Y, U: pic.U, V: pic.V, YStride: pic.YStride, CStride: pic.CStride, W: pic.W, H: pic.H, Depth: pic.Depth})
-			if got != want[i] {
-				t.Fatalf("%s: seek to frame %d: md5 %s, FFmpeg %s", name, i, got, want[i])
-			}
-		}
-		p.Close()
-		mem.Close()
+	for _, clip := range fileClips() {
+		playClip(t, clip)
 	}
+}
+
+// playClip plays clip through a player on the hardware of the accelerator
+// set, and checks its pictures against FFmpeg's decode, then seeking back.
+func playClip(t *testing.T, clip string) {
+	name := strings.TrimSuffix(clip, filepath.Ext(clip))
+	b, err := os.ReadFile(clip)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f, err := media.Open(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !video.PlaysOn(&f.Tracks[0], video.HWOn) {
+		t.Logf("%s: not played here", name)
+		return
+	}
+	mem, err := pagemem.New(1 << 26)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := video.NewPlayerOn(f, 0, mem, video.HWOn)
+	want := md5s(t, name+".md5")
+	for i := range want {
+		pic, ok := p.Picture(i)
+		if !ok {
+			t.Fatalf("%s: frame %d: %v", name, i, p.Err())
+		}
+		got := hwMD5(video.HWPicture{Y: pic.Y, U: pic.U, V: pic.V, YStride: pic.YStride, CStride: pic.CStride, W: pic.W, H: pic.H, Depth: pic.Depth})
+		if got != want[i] {
+			t.Fatalf("%s: frame %d: md5 %s, FFmpeg %s", name, i, got, want[i])
+		}
+	}
+	// Seeks back, each decoding from the key frame before.
+	for i := len(want) - 1; i >= 0; i -= 5 {
+		pic, ok := p.Picture(i)
+		if !ok {
+			t.Fatalf("%s: seek to frame %d: %v", name, i, p.Err())
+		}
+		got := hwMD5(video.HWPicture{Y: pic.Y, U: pic.U, V: pic.V, YStride: pic.YStride, CStride: pic.CStride, W: pic.W, H: pic.H, Depth: pic.Depth})
+		if got != want[i] {
+			t.Fatalf("%s: seek to frame %d: md5 %s, FFmpeg %s", name, i, got, want[i])
+		}
+	}
+	p.Close()
+	mem.Close()
 }
