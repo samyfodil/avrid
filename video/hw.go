@@ -132,19 +132,29 @@ func TrackProfile(t *media.Track) int {
 	return -1
 }
 
-// errHW is a hardware decoder's failure, which the player meets by
-// decoding in software.
+// errHW is a hardware decoder that would not open again.
 var errHW = errors.New("video: hardware decoder failed")
 
-// newDecoder is a codec for track t, on hardware as mode has it, else in
-// software: DecoderSelector tries the decoders in their priority, and the
-// first that takes the track decodes it.
-func newDecoder(f *media.File, t *media.Track, mem *pagemem.Memory, mode HWMode) codec {
+// A LoggedError is a decoder's failure that Chrome's decoder logs as an
+// error before it fails the decode, as VaapiVideoDecoder::SetErrorState
+// does: Log is the message.
+type LoggedError struct {
+	Log string
+	Err error
+}
+
+func (e *LoggedError) Error() string { return e.Log + ": " + e.Err.Error() }
+func (e *LoggedError) Unwrap() error { return e.Err }
+
+// decoders is what decodes track t, in the order DecoderSelector tries
+// its decoders: on hardware as mode has it, and in software. Each is nil
+// where it does not take the track.
+func decoders(f *media.File, t *media.Track, mem *pagemem.Memory, mode HWMode) []func() codec {
 	soft := func() codec { return newCodec(f, t, mem) }
 	if t.Alpha {
 		// Chrome's platform decoders take no alpha channel; VpxVideoDecoder
 		// decodes a track with alpha.
-		return soft()
+		return []func() codec{soft}
 	}
 	hw := func() codec {
 		a := current()
@@ -155,16 +165,27 @@ func newDecoder(f *media.File, t *media.Track, mem *pagemem.Memory, mode HWMode)
 		if err != nil {
 			return nil
 		}
-		return &hwCodec{hw: d, accel: a, track: t, guess: f.Container != "", soft: soft}
+		return &hwCodec{hw: d, accel: a, track: t, guess: f.Container != ""}
 	}
-	first, second := hw, soft
 	if mode == HWAuto && t.Height < softwareCutoff {
-		first, second = soft, hw
+		return []func() codec{soft, hw}
 	}
-	if c := first(); c != nil {
-		return c
+	return []func() codec{hw, soft}
+}
+
+// selectDecoder has the player decode with the first of the decoders
+// left that takes the track, as DecoderSelector::SelectDecoder goes on
+// from those it tried; false if none does.
+func (p *Player) selectDecoder() bool {
+	for len(p.rest) > 0 {
+		c := p.rest[0]()
+		p.rest = p.rest[1:]
+		if c != nil {
+			p.dec = c
+			return true
+		}
 	}
-	return second()
+	return false
 }
 
 type hwCodec struct {
@@ -173,8 +194,6 @@ type hwCodec struct {
 	accel  Accelerator
 	track  *media.Track
 	guess  bool
-	soft   func() codec
-	failed bool
 	out    frame
 }
 
@@ -182,7 +201,6 @@ func (c *hwCodec) decode(data []byte, tag int) error {
 	if c.hw == nil {
 		hw, err := c.accel.Decoder(c.track)
 		if err != nil {
-			c.failed = true
 			return errHW
 		}
 		c.hw = hw
@@ -191,21 +209,18 @@ func (c *hwCodec) decode(data []byte, tag int) error {
 	if c.frames != nil && tag < len(*c.frames) {
 		pts = (*c.frames)[tag].PTS
 	}
-	if c.hw.Decode(data, tag, pts) != nil {
-		c.failed = true
-		return errHW
-	}
-	return nil
+	return c.hw.Decode(data, tag, pts)
 }
 
-func (c *hwCodec) flush() {
-	if c.hw != nil && c.hw.Flush() != nil {
-		c.failed = true
+func (c *hwCodec) flush() error {
+	if c.hw == nil {
+		return nil
 	}
+	return c.hw.Flush()
 }
 
 func (c *hwCodec) outputs() int {
-	if c.hw == nil || c.failed {
+	if c.hw == nil {
 		return 0
 	}
 	return c.hw.Pictures()
@@ -238,26 +253,40 @@ func (p *Player) attach() {
 	}
 }
 
-// fallBack moves a player whose hardware decoder failed to software,
-// decoding again from the key frame it started from, as Chrome's
-// DecoderStream falls back to the next decoder after a decode error
-// (kFallbackAfterDecodeError). Software then decodes what it can, and
-// fails where the stream is broken.
-func (p *Player) fallBack() bool {
-	h, ok := p.dec.(*hwCodec)
-	if !ok || !h.failed || p.key < 0 {
+// fallBack moves a player whose decoder failed with err to the next
+// decoder that takes the track, decoding again from the key frame it
+// started from, as DecoderStream::OnDecodeDone falls back to the next
+// decoder (kFallbackAfterDecodeError) and re-sends its pending_buffers_.
+// It does so only while the decoder has given no picture
+// (decoder_produced_a_frame_): after that, or with no decoder left, the
+// failure is the pipeline's decode error, and fallBack is false.
+func (p *Player) fallBack(err error) bool {
+	if le := (*LoggedError)(nil); errors.As(err, &le) && p.log == "" {
+		p.log = le.Log
+	}
+	if p.gave || p.key < 0 {
 		return false
 	}
-	soft := h.soft()
-	if soft == nil {
-		h.release()
+	old := p.dec
+	old.release()
+	if !p.selectDecoder() {
 		return false
 	}
-	h.release()
-	p.dec = soft
+	p.attach()
 	p.Decoded -= p.next - p.key
 	p.next, p.last, p.ended = p.key, -1, false
 	return true
+}
+
+// ErrMessage is the detail of the MediaError a decode error gives: the
+// first error the decoders logged, which BatchingMediaLog keeps
+// (cached_media_error_for_message_), else DecoderStream's own, which it
+// logs only for ErrDecode.
+func (p *Player) ErrMessage() string {
+	if p.log != "" || p.err == ErrFirstDecode {
+		return p.log
+	}
+	return "video decode error!"
 }
 
 // copyHW copies the picture of fr, whose chroma is interleaved or whose

@@ -19,7 +19,7 @@ type codec interface {
 	decode(data []byte, tag int) error
 	// flush completes the pictures held back to be reordered, at the end
 	// of the track.
-	flush()
+	flush() error
 	outputs() int
 	output(i int) *frame
 	// reset forgets the pictures and the stream, before a seek.
@@ -151,7 +151,7 @@ func (c *vp8Codec) decode(data []byte, tag int) error {
 	return nil
 }
 
-func (c *vp8Codec) flush()            { c.n = 0 }
+func (c *vp8Codec) flush() error      { c.n = 0; return nil }
 func (c *vp8Codec) outputs() int      { return c.n }
 func (c *vp8Codec) output(int) *frame { return &c.out }
 func (c *vp8Codec) reset()            { c.n = 0 }
@@ -216,7 +216,7 @@ func (c *vp9Codec) decode(data []byte, tag int) error {
 	return nil
 }
 
-func (c *vp9Codec) flush()            { c.n = 0 }
+func (c *vp9Codec) flush() error      { c.n = 0; return nil }
 func (c *vp9Codec) outputs() int      { return c.n }
 func (c *vp9Codec) output(int) *frame { return &c.out }
 
@@ -279,7 +279,7 @@ func (c *h264Codec) decode(data []byte, tag int) error {
 	return c.dec.Decode(data, int64(tag))
 }
 
-func (c *h264Codec) flush()       { c.dec.Flush() }
+func (c *h264Codec) flush() error { c.dec.Flush(); return nil }
 func (c *h264Codec) outputs() int { return c.dec.Frames() }
 func (c *h264Codec) reset()       { c.dec.Reset() }
 

@@ -448,13 +448,14 @@ function setReadyState(el, s) {
 // fallbackError fails a video whose first frame did not decode once its
 // pipeline has started, after the events reaching HAVE_ENOUGH_DATA
 // queued: DecoderStream looks for a decoder to fall back to and fails
-// when it finds none, with no error logged to name.
+// when it finds none, logging no error of its own; the message names the
+// first a decoder logged.
 function fallbackError(el, st) {
 	st.fallback = false;
 	const gen = st.gen;
 	task(() => task(() => {
 		if (st.error || st.gen !== gen) return;
-		engineError(el, 3, 'PipelineStatus::PIPELINE_ERROR_DECODE');
+		engineError(el, 3, 'PipelineStatus::PIPELINE_ERROR_DECODE' + (st.fallbackLog ? ': ' + st.fallbackLog : ''));
 		pauseInternal(el, 'pause');
 	}));
 }
@@ -986,18 +987,19 @@ function showFrame(el, st) {
 	const playing = st.anchor !== null && !st.ended && st.rate > 0;
 	const a = playing ? t + vsync * st.rate : t, b = playing ? t + 2 * vsync * st.rate : t;
 	const r = h.videoAt(ref(el), st.file, t, a, b, st.readyMax >= CURRENT, st.poster, st.mse ? shared.mseId(st.mse) : 0);
-	if (r === 'decode') {
+	if (r && r[0] === 'decode') {
 		// WebMediaPlayerImpl::OnError stops the pipeline, and the player
 		// pauses.
 		if (!st.error) {
-			engineError(el, 3, 'PipelineStatus::PIPELINE_ERROR_DECODE: video decode error!');
+			engineError(el, 3, 'PipelineStatus::PIPELINE_ERROR_DECODE: ' + r[1]);
 			pauseInternal(el, 'pause');
 		}
 		return null;
 	}
-	if (r === 'fallback') {
+	if (r && r[0] === 'fallback') {
 		if (!st.error && !st.fallback && !st.failed) {
 			st.fallback = st.failed = true;
+			st.fallbackLog = r[1];
 			if (st.readyState === ENOUGH) fallbackError(el, st);
 		}
 		return null;

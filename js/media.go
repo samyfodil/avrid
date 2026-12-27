@@ -239,8 +239,10 @@ func (r *Runtime) mediaHost(set func(string, func(c wjs.FunctionCall) (wjs.Value
 	// videoAt(el, file, t, a, b, frame available, poster flag) has video
 	// element el show file's picture, or MediaSource mse's, as web.js's videoFrames reports, and
 	// is, if it shows one, the picture's size, the frames presented, the
-	// picture's time, and the frames decoded and dropped; "decode" once a
-	// frame fails to decode.
+	// picture's time, and the frames decoded and dropped; once a frame
+	// fails to decode, ["decode", detail], or ["fallback", detail] where
+	// it failed before the decoders gave a picture, the detail being the
+	// MediaError message's.
 	set("videoAt", func(c wjs.FunctionCall) (wjs.Value, error) {
 		f := func(i int) float64 {
 			v, err := c.Argument(i).ToNumber()
@@ -277,10 +279,11 @@ func (r *Runtime) mediaHost(set func(string, func(c wjs.FunctionCall) (wjs.Value
 		a, b := secs(f(3)), secs(f(4))
 		r.showVideo(n, mf, secs(f(2)), a, b, a != b)
 		if mf.player != nil && mf.player.Err() != nil {
+			kind := "decode"
 			if mf.player.Err() == video.ErrFirstDecode {
-				return r.val("fallback"), nil
+				kind = "fallback"
 			}
-			return r.val("decode"), nil
+			return r.val([]any{kind, mf.player.ErrMessage()}), nil
 		}
 		if mf.natW > 0 && (mf.natW != natW || mf.natH != natH) {
 			n.SetVideoState(mf.natW, mf.natH, poster, avail)

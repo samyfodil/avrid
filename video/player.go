@@ -62,6 +62,10 @@ type Player struct {
 	// gave is whether the decoder gave a picture since the player was
 	// made, DecoderStream's decoder_produced_a_frame_.
 	gave bool
+	// rest are the decoders DecoderSelector has yet to try.
+	rest []func() codec
+	// log is the first error a decoder logged.
+	log string
 	// held are the pictures of the shown frames last decoded and asked
 	// for, shown frame i's at i%len(held).
 	held [maxHeld]held
@@ -99,13 +103,12 @@ func NewPlayerOn(f *media.File, ti int, mem *pagemem.Memory, mode HWMode) *Playe
 	if t.Kind != media.Video || !PlaysOn(t, mode) {
 		return nil
 	}
-	dec := newDecoder(f, t, mem, mode)
-	if dec == nil {
+	p := &Player{key: -1, last: -1, rest: decoders(f, t, mem, mode)}
+	if !p.selectDecoder() {
 		return nil
 	}
-	p := &Player{dec: dec, key: -1, last: -1}
 	p.attach()
-	if a, ok := dec.(alphaCodec); ok && t.Alpha {
+	if a, ok := p.dec.(alphaCodec); ok && t.Alpha {
 		p.alpha = a
 	}
 	p.drop()
@@ -347,30 +350,28 @@ func (p *Player) Ahead(j int) bool {
 // track ends, keeping the pictures of the shown frames from from on.
 func (p *Player) decode(i, from int) {
 	for p.last < i && !p.ended {
+		var err error
 		if p.next == len(p.frames) {
-			p.dec.flush()
+			err = p.dec.flush()
 			p.ended = true
-			if p.fallBack() {
-				continue
-			}
 		} else {
 			data := p.frames[p.next].Data
 			if p.alpha != nil {
 				p.alpha.setAlpha(p.frames[p.next].Alpha)
 			}
 			p.next++
-			err := p.dec.decode(data, p.next-1)
+			err = p.dec.decode(data, p.next-1)
 			p.Decoded++
-			if err != nil {
-				if p.fallBack() {
-					continue
-				}
-				p.err = ErrDecode
-				if !p.gave {
-					p.err = ErrFirstDecode
-				}
-				return
+		}
+		if err != nil {
+			if p.fallBack(err) {
+				continue
 			}
+			p.err = ErrDecode
+			if !p.gave {
+				p.err = ErrFirstDecode
+			}
+			return
 		}
 		for o := range p.dec.outputs() {
 			fr := p.dec.output(o)
