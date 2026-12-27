@@ -127,6 +127,15 @@ func (d *Decoder) lumaCavlc(r *bitReader, p, qp int) bool {
 		}
 		return true
 	}
+	// The 8×8 coded blocks FFmpeg's deblocking takes from cbp_table for a
+	// CAVLC macroblock with the 8×8 transform, as decode_luma_residual
+	// gives them, quirks included.
+	newCBP := 0
+	defer func() {
+		if p == 0 {
+			s.cbpHi |= newCBP << 12
+		}
+	}()
 	for i8 := range 4 {
 		if s.cbp&(1<<i8) == 0 {
 			for i := range 4 {
@@ -150,6 +159,13 @@ func (d *Decoder) lumaCavlc(r *bitReader, p, qp int) bool {
 				}
 				s.nzCache[p][idx] = uint8(n)
 			}
+			// The first block's count becomes the 8×8 block's.
+			nz := &s.nzCache[p]
+			b := int(scan8[4*i8])
+			nz[b] += nz[b+1] + nz[b+8] + nz[b+9]
+			if nz[b] != 0 {
+				newCBP |= 1 << i8
+			}
 			continue
 		}
 		for i := range 4 {
@@ -166,6 +182,7 @@ func (d *Decoder) lumaCavlc(r *bitReader, p, qp int) bool {
 				blk[x] = (lv[j]*dq4[x] + 32) >> 6
 			}
 			s.nzCache[p][idx] = uint8(n)
+			newCBP |= n << i8
 		}
 	}
 	return true

@@ -47,8 +47,18 @@ type picture struct {
 	invalidGap bool
 	tag        int64
 	bType      bool // FFmpeg's pict_type == B
-	recovered  bool
+	iType      bool // and == I
+	recovered  uint8
 }
+
+// How a picture comes to be recovered: decoded after an IDR picture, at
+// or after a recovery point SEI, or by FFmpeg's guess that an I picture
+// is a random access point.
+const (
+	recoveredIDR = 1 << iota
+	recoveredSEI
+	recoveredHeuristic
+)
 
 func (f *format) same(g *format) bool {
 	return f.mbW == g.mbW && f.mbH == g.mbH && f.chroma == g.chroma && f.bitDepth == g.bitDepth

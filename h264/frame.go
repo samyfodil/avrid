@@ -188,12 +188,28 @@ func (d *Decoder) fieldStart(sh *sliceHeader, p *pps, nalType, refIdc int) error
 	d.nMMCO = sh.nMMCO
 	d.explicitMk = sh.explicitMarking
 	d.picIDR = nalType == 5
+	if n := d.seiRecovery; n >= 0 {
+		if d.poc.frameNum != n || sh.nos != sliceI {
+			d.validRecovery = true
+		}
+		mask := 1<<d.sps.log2MaxFrameNum - 1
+		if d.recoveryFrame < 0 || (d.recoveryFrame-d.poc.frameNum)&mask > n {
+			d.recoveryFrame = (d.poc.frameNum + n) & mask
+			if !d.validRecovery {
+				d.recoveryFrame = d.poc.frameNum
+			}
+		}
+	}
 	if nalType == 5 {
 		d.cur.key = true
-		d.cur.recovered = true
-		d.frameRecov = true
+		d.cur.recovered |= recoveredIDR
+		d.frameRecov |= recoveredIDR
 	}
-	d.cur.recovered = d.cur.recovered || d.frameRecov
+	if d.recoveryFrame == d.poc.frameNum && refIdc != 0 {
+		d.recoveryFrame = -1
+		d.cur.recovered |= recoveredSEI
+	}
+	d.cur.recovered |= d.frameRecov
 	if !field || !d.firstField || d.missingFields > 1 {
 		d.selectOutput()
 	}
@@ -220,9 +236,10 @@ func (d *Decoder) frameStart(sh *sliceHeader) error {
 	pic.frameNum = d.poc.frameNum
 	pic.key = false
 	pic.mmcoReset = false
-	pic.recovered = false
+	pic.recovered = 0
 	pic.invalidGap = false
 	pic.bType = sh.typ == sliceB
+	pic.iType = sh.typ == sliceI
 	pic.fieldPoc = [2]int{intMax, intMax}
 	pic.mbaff = d.sps.mbaff && d.structure == picFrame
 	pic.tag = d.tag
@@ -463,16 +480,17 @@ func (d *Decoder) selectOutput() {
 		} else {
 			d.nextOutPoc = out.poc
 		}
-		d.frameRecov = d.frameRecov || out.recovered
-		if !out.recovered && !outputCorrupt {
+		d.frameRecov |= out.recovered
+		out.recovered |= d.frameRecov & recoveredSEI
+		if out.recovered == 0 && !outputCorrupt {
 			d.nextOut = nil
 		}
 	}
 }
 
-// outputCorrupt is whether pictures decoded before the stream recovers
-// (from an IDR picture) are output, FFmpeg's AV_CODEC_FLAG_OUTPUT_CORRUPT.
-const outputCorrupt = true
+// outputCorrupt is FFmpeg's AV_CODEC_FLAG_OUTPUT_CORRUPT, which Chrome
+// leaves unset: pictures decoded before the stream recovers are dropped.
+const outputCorrupt = false
 
 // fieldEnd is ff_h264_field_end.
 func (d *Decoder) fieldEnd() {

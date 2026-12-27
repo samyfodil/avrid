@@ -96,12 +96,15 @@ func decodeAll(t testing.TB, d *Decoder, aus [][]byte) []string {
 	return got
 }
 
-// TestStreams decodes the clips in testdata, encoded by libx264 through
-// ffmpeg with the settings gen.sh gives their names, and checks each
-// frame output against the MD5 of the planes FFmpeg's decoder gives
-// (ffmpeg -f framemd5).
+// TestStreams decodes the clips in testdata (or in $H264_CLIPS), made
+// by testdata/clips.sh, and checks each frame output against the MD5 of
+// the planes FFmpeg's decoder gives (ffmpeg -f framemd5).
 func TestStreams(t *testing.T) {
-	files, _ := filepath.Glob("testdata/*.264")
+	dir := "testdata"
+	if v := os.Getenv("H264_CLIPS"); v != "" {
+		dir = v
+	}
+	files, _ := filepath.Glob(filepath.Join(dir, "*.264"))
 	if len(files) == 0 {
 		t.Fatal("no clips")
 	}

@@ -86,6 +86,7 @@ func (d *Decoder) picNumExtract(n int) (int, int) {
 // markRefs is ff_h264_execute_ref_pic_marking (8.2.5).
 func (d *Decoder) markRefs() {
 	cur := d.cur
+	failed := false
 	mm := d.mmco[:d.nMMCO]
 	if !d.explicitMk {
 		mm = d.mmco[:0]
@@ -109,6 +110,9 @@ func (d *Decoder) markRefs() {
 			fn, st := d.picNumExtract(m.picNum)
 			p, j := d.findShort(fn)
 			if p == nil {
+				if m.op != mmcoShort2Long || d.longRef[m.longArg] == nil || d.longRef[m.longArg].frameNum != fn {
+					failed = true
+				}
 				continue
 			}
 			if m.op == mmcoShort2Unused {
@@ -171,8 +175,11 @@ func (d *Decoder) markRefs() {
 		case d.nShort > 0 && d.shortRef[0] == cur:
 			cur.reference |= d.structure
 		case cur.long:
+			failed = true
 		default:
-			d.removeShort(cur.frameNum, 0)
+			if d.removeShort(cur.frameNum, 0) != nil {
+				failed = true
+			}
 			copy(d.shortRef[1:d.nShort+1], d.shortRef[:d.nShort])
 			d.shortRef[0] = cur
 			d.nShort++
@@ -180,6 +187,7 @@ func (d *Decoder) markRefs() {
 		}
 	}
 	if d.nLong+d.nShort > max(d.sps.maxRefs, 1) {
+		failed = true
 		if d.nLong > 0 && d.nShort == 0 {
 			for i := range 16 {
 				if d.longRef[i] != nil {
@@ -197,6 +205,31 @@ func (d *Decoder) markRefs() {
 			if (cur.frameNum-p.frameNum)&(1<<d.sps.log2MaxFrameNum-1) > d.sps.maxRefs {
 				d.removeShort(p.frameNum, 0)
 			}
+		}
+	}
+
+	// FFmpeg's detection of unmarked random access points.
+	var rc [2]int
+	for i := range d.ppss {
+		if d.ppss[i].valid {
+			rc[0] = max(rc[0], d.ppss[i].refIdxDefault[0])
+			rc[1] = max(rc[1], d.ppss[i].refIdxDefault[1])
+		}
+	}
+	field := 0
+	if d.structure != picFrame {
+		field = 1
+	}
+	noRecovery := 1
+	if d.hasRecovery {
+		noRecovery = 0
+	}
+	if !failed && d.nLong == 0 &&
+		(d.nShort <= 2 || rc[0] <= 2 && rc[1] <= 1 && d.hasBFrames > 0 || rc[0] <= 1+field && rc[1] <= 1) &&
+		rc[0] <= 2+field+2*noRecovery && cur.iType {
+		cur.recovered |= recoveredHeuristic
+		if d.hasBFrames == 0 {
+			d.frameRecov |= recoveredHeuristic
 		}
 	}
 }

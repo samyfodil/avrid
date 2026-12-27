@@ -131,12 +131,19 @@ type slice struct {
 	mbField  bool
 	mbaff    bool
 
-	cab cabac
-	ctx [1024]uint8
+	cab      cabac
+	ctx      [1024]uint8
+	prevSkip bool // FFmpeg's prev_mb_skipped and next_mb_skipped
+	nextSkip bool
 
 	// The macroblock being decoded.
 	typ                                                      uint32
 	cbp                                                      int
+	cbpHi                                                    int // what cbp_table holds beyond cbp
+	leftCBP, topCBP                                          int // CABAC: the cbp of the neighbours
+	leftBot                                                  int // the left neighbour of the lower half
+	leftBlock                                                [2]int
+	nbTransform                                              int // how many neighbours use the 8×8 transform
 	sub                                                      [4]uint32
 	subParts                                                 [4]int
 	i16                                                      int      // Intra16x16PredMode
@@ -161,11 +168,15 @@ type slice struct {
 	dc   [3][16]int32
 	dcNZ [3]int
 
-	directType  uint32           // the type a direct macroblock takes
-	implicit    [48][48][2]int16 // implicit bi-prediction weights
-	useImplicit bool
-	distScale   [2][32]int
-	mapCol      [2][2][48]int
+	directType     uint32           // the type a direct macroblock takes
+	implicit       [48][48][2]int16 // implicit bi-prediction weights
+	useImplicit    bool
+	distScale      [32]int
+	distScaleField [2][32]int
+	mapCol         [2][48]int
+	mapColField    [2][2][48]int
+	colParity      int
+	colFieldOff    int
 }
 
 // ensureTables sizes the per-macroblock tables of the current picture.

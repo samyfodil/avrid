@@ -42,9 +42,7 @@ func (d *Decoder) sliceInit(sh *sliceHeader) error {
 	if sh.nos == sliceB && !sh.directSpatial {
 		d.distScaleFactor()
 	}
-	if sh.nos == sliceB {
-		d.directRefInit()
-	}
+	d.directRefInit()
 	d.curSlice++
 	s.num = int32(d.curSlice)
 	d.setRef2frm()

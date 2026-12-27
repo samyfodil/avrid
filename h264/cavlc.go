@@ -146,7 +146,7 @@ const nzNA = 0x40
 func (d *Decoder) decodeMBCavlc(r *bitReader) bool {
 	s := &d.s
 	sh := &s.sh
-	s.typ, s.cbp = 0, 0
+	s.typ, s.cbp, s.cbpHi = 0, 0, 0
 	if sh.nos != sliceI {
 		if s.skipRun == -1 {
 			n := r.ue()
@@ -275,12 +275,17 @@ func (d *Decoder) mbBody(r *bitReader, typ uint32, partCount int, cabac bool) bo
 			}
 		}
 	} else if partCount == 4 {
+		s.chromaPred = 0
 		if !d.readSubMB(r, typ, cabac) {
 			return false
 		}
 	} else {
+		s.chromaPred = 0
 		if !d.readPartitions(r, typ, partCount, cabac) {
 			return false
+		}
+		if typ&mbDirect2 != 0 {
+			typ = s.directType
 		}
 	}
 	if typ&mbIntra16x16 == 0 {
@@ -293,6 +298,11 @@ func (d *Decoder) mbBody(r *bitReader, typ uint32, partCount int, cabac bool) bo
 			typ |= mb8x8DCT
 			s.transform8 = true
 		}
+	} else if d.chroma == 0 && s.cbp > 15 {
+		return false
+	}
+	if cabac && d.chroma == 3 && typ&mb8x8DCT != 0 {
+		d.cabac444NZ(typ)
 	}
 	s.typ = typ
 	if s.cbp != 0 || typ&mbIntra16x16 != 0 {
@@ -465,24 +475,30 @@ func (d *Decoder) readPartitions(r *bitReader, typ uint32, parts int, cabac bool
 	sh := &s.sh
 	if typ&mbDirect2 != 0 {
 		d.predDirect(typ)
+		for l := range 2 {
+			s.fillMVD(l, c8(0, 0), 4, 4, [2]uint8{})
+		}
 		return true
 	}
 	var refs [2][2]int
 	for l := range sh.listCount {
 		n := sh.refCount[l]
-		if s.mbField {
+		if s.mbaff && s.mbField {
 			n <<= 1
 		}
 		for i := range parts {
+			idx, w, h := partGeom(typ, i)
 			if !usesList(typ, i, l) {
 				refs[l][i] = refUnused
+				s.fillRef(l, idx, w, h, refUnused)
 				continue
 			}
-			v := d.readRefIdx(r, cabac, l, partRefIdx(typ, i), n)
+			v := d.readRefIdx(r, cabac, l, idx, n)
 			if v < 0 {
 				return false
 			}
 			refs[l][i] = v
+			s.fillRef(l, idx, w, h, v)
 		}
 	}
 	for l := range sh.listCount {
@@ -527,13 +543,6 @@ func partGeom(typ uint32, i int) (idx, w, h int) {
 	return c8(0, 0), 4, 4
 }
 
-// partRefIdx is the cache index of partition i, for the CABAC context of
-// its ref_idx.
-func partRefIdx(typ uint32, i int) int {
-	idx, _, _ := partGeom(typ, i)
-	return idx
-}
-
 // readSubMB reads the sub_mb_pred of a P_8x8 or B_8x8 macroblock and
 // predicts its motion vectors.
 func (d *Decoder) readSubMB(r *bitReader, typ uint32, cabac bool) bool {
@@ -564,12 +573,15 @@ func (d *Decoder) readSubMB(r *bitReader, typ uint32, cabac bool) bool {
 		s.dirCache[b], s.dirCache[b+1], s.dirCache[b+8], s.dirCache[b+9] = v, v, v, v
 	}
 	if direct {
-		d.predDirectSub()
+		d.predDirect(typ)
+		for l := range 2 {
+			s.refCache[l][scan8[4]], s.refCache[l][scan8[12]] = refNA, refNA
+		}
 	}
 	var refs [2][4]int
 	for l := range sh.listCount {
 		n := sh.refCount[l]
-		if s.mbField {
+		if s.mbaff && s.mbField {
 			n <<= 1
 		}
 		if typ&mbRef0 != 0 {
@@ -581,13 +593,17 @@ func (d *Decoder) readSubMB(r *bitReader, typ uint32, cabac bool) bool {
 			}
 			if !usesList(s.sub[i], 0, l) {
 				refs[l][i] = refUnused
+				b := int(scan8[4*i])
+				s.refCache[l][b+1], s.refCache[l][b+8], s.refCache[l][b+9] = refUnused, refUnused, refUnused
 				continue
 			}
-			v := d.readRefIdx(r, cabac, l, int(scan8[4*i]), n)
+			b := int(scan8[4*i])
+			v := d.readRefIdx(r, cabac, l, b, n)
 			if v < 0 {
 				return false
 			}
 			refs[l][i] = v
+			s.refCache[l][b+1], s.refCache[l][b+8], s.refCache[l][b+9] = int8(v), int8(v), int8(v)
 		}
 	}
 	for l := range sh.listCount {
@@ -595,6 +611,7 @@ func (d *Decoder) readSubMB(r *bitReader, typ uint32, cabac bool) bool {
 			b := int(scan8[4*i])
 			if s.sub[i]&mbDirect2 != 0 {
 				s.refCache[l][b] = s.refCache[l][b+1]
+				s.fillMVD(l, b, 2, 2, [2]uint8{})
 				continue
 			}
 			ref := refs[l][i]

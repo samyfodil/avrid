@@ -115,7 +115,13 @@ type Decoder struct {
 	hasBFrames    int
 	lastPocs      [16]int
 	nextOutPoc    int
-	frameRecov    bool
+	started       bool
+	frameRecov    uint8 // FFmpeg's frame_recovered
+	recoveryFrame int
+	validRecovery bool
+	hasRecovery   bool
+	seiRecovery   int // recovery_frame_cnt of the access unit's recovery point SEI, or -1
+	x264Build     int // the x264 build the stream says it comes from, or -1
 	picType       int
 
 	mbaffFrame bool
@@ -154,7 +160,8 @@ type pocState struct {
 const intMin = -1 << 31
 
 func (d *Decoder) init() {
-	if d.poc.prevFrameNum == 0 && d.poc.prevPocMsb == 0 && d.nextOutPoc == 0 {
+	if !d.started {
+		d.started = true
 		d.reset()
 	}
 }
@@ -168,6 +175,10 @@ func (d *Decoder) reset() {
 		d.lastPocs[i] = intMin
 	}
 	d.mmcoReset = true
+	d.recoveryFrame = -1
+	d.frameRecov = 0
+	d.seiRecovery = -1
+	d.x264Build = -1
 }
 
 // Configure takes an AVCDecoderConfigurationRecord (avcC): the length of
@@ -212,6 +223,8 @@ func (d *Decoder) Configure(avcC []byte) error {
 // paramSet decodes an SPS or PPS NAL unit outside a sample.
 func (d *Decoder) paramSet(nal []byte) {
 	switch nal[0] & 31 {
+	case 6:
+		d.decodeSEI(nal[1:])
 	case 7:
 		d.decodeSPS(nal[1:])
 	case 8:
@@ -292,6 +305,7 @@ func (d *Decoder) decodeAU(au []byte) error {
 	d.curSlice = 0
 	if !d.firstField {
 		d.cur = nil
+		d.seiRecovery = -1
 	}
 	var err error
 	for p := au; len(p) > 0; {
@@ -370,6 +384,7 @@ func (d *Decoder) decodeNAL(nal []byte) error {
 				d.idr()
 			}
 			d.idrCleared = true
+			d.hasRecovery = true
 		}
 		d.hasSlice = true
 		d.nalType = typ
@@ -422,8 +437,9 @@ func (d *Decoder) drain() {
 		copy(d.delayed[idx:], d.delayed[idx+1:])
 		d.delayed[len(d.delayed)-1] = nil
 		out.reference &^= delayedRef
-		d.frameRecov = d.frameRecov || out.recovered
-		if out.recovered || outputCorrupt {
+		d.frameRecov |= out.recovered
+		out.recovered |= d.frameRecov & recoveredSEI
+		if out.recovered != 0 || outputCorrupt {
 			d.finalize(out)
 		}
 	}

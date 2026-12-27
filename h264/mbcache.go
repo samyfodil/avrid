@@ -24,6 +24,7 @@ func (d *Decoder) fillNeighbours() {
 	if s.mbX > 0 {
 		s.left = avail(a - 1)
 	}
+	s.leftBot, s.leftBlock = s.left, [2]int{0, 2}
 	if a-step >= 0 {
 		s.top = avail(a - step)
 		if s.mbX > 0 {
@@ -165,7 +166,7 @@ func (d *Decoder) writeBack() {
 	cur.mbType[a] = s.typ
 	d.sliceTable[a] = s.num
 	d.qpTab[a] = uint8(s.qp)
-	d.cbpTab[a] = uint16(s.cbp)
+	d.cbpTab[a] = uint16(s.cbp | s.cbpHi)
 	d.chromaTab[a] = uint8(s.chromaPred)
 	for p := range 3 {
 		bw, bh := 4, 4
@@ -289,7 +290,7 @@ func (d *Decoder) prevSkipped() bool {
 func (d *Decoder) decodeSkip() {
 	s := &d.s
 	d.fillNeighbours()
-	s.cbp = 0
+	s.cbp, s.cbpHi = 0, 0
 	s.transform8 = false
 	s.chromaPred = 0
 	s.lastDQ = 0
