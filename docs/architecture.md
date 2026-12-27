@@ -55,6 +55,8 @@ own; none of them keeps per-page data on the Go heap.
 | `imgdec` | PNG, JPEG, GIF and WebP decoders writing premultiplied RGBA into page memory, and the frames of animated GIF, APNG and WebP images. |
 | `canvas` | The canvas 2D context. |
 | `media` | The audio and video files and Media Source byte streams pages play, demuxed as Chrome reads them. |
+| `vp8` | The VP8 decoder, as libvpx decodes: video streams' key and inter frames, and the key frames of lossy WebP. |
+| `video` | A video track's player: which frame shows for a time, as Chrome's renderer picks it, decoded from its key frame, and its picture converted as Chrome converts it. |
 | `audio` | Web Audio's graphs, nodes and `AudioParam` timelines, rendered sample for sample as Chrome renders them. |
 | `gpu` | WebGL and WebGPU for scripts, and the GPU compositor, on a WebGPU device. |
 | `decimal` | Decimal arithmetic for form controls, as Blink does it. |

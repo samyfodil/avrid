@@ -123,11 +123,32 @@ Cues are not drawn. A `MediaStream` set as `srcObject` plays as Chrome's WebMedi
 its first video track's frames, the first of which has the element's metadata, their sizes and
 times, and its audio at once. `captureStream()` gives Chrome's tracks of what an element loads, its
 video's frames 30 times a second once it has played, and of a stream it plays, which share its
-tracks' state. What they lack:
+tracks' state.
+VP8 video, from a file or a MediaSource, is decoded as libvpx decodes it, bit for bit, and drawn
+as Chrome draws it in a screenshot, pixel for pixel: a paused or seeked element shows the frame
+for its time, a playing one the frame Chrome's renderer picks for the coming display interval,
+and the poster shows until a frame is available, by Chrome's rules. Frames are converted to RGB
+with libyuv's matrix for the track's color space and scaled into the rectangle `object-fit` and
+`object-position` give them, as Chrome's compositor scales them; `videoWidth`, `videoHeight` and
+the intrinsic size come from the track. A video is an image source for `drawImage`,
+`createPattern`, `createImageBitmap`, WebGL's `texImage2D` and `texSubImage2D` and WebGPU's
+`copyExternalImageToTexture`. `requestVideoFrameCallback`, `getVideoPlaybackQuality` and the
+`webkitDecodedFrameCount` and `webkitDroppedFrameCount` counts answer as Chrome's do, and a frame
+that fails to decode gives `MEDIA_ERR_DECODE` with Chrome's message. What they lack:
 - WebM, MP4 (fragmented too), Ogg, WAV, MP3, FLAC and ADTS are demuxed, with Chrome's
   durations; an Ogg stream that does not start at 0 is taken to.
 - A file is fetched whole before it plays.
-- No frame of a video is drawn, and no sound is made.
+- No sound is made.
+- Only VP8 is decoded: an H.264, VP9 or AV1 video shows no frame.
+- Frames are decoded on the page's goroutine as they are needed, not on a thread of their own.
+- `drawImage` of a video at a size other than its own filters it otherwise than Chrome: pixels
+  differ by up to 15 levels in a whole frame enlarged, 57 at the edges of a part of one enlarged,
+  and 1 where it shrinks. A texture upload of one differs from Chrome's, which converts it on the
+  GPU, by a level in a few channels.
+- A video whose color space has the sRGB transfer, which Chrome draws as nothing, is drawn.
+- A frame that fails to decode is found up to a frame later than Chrome finds it, and the decoded
+  and dropped frame counts follow a model of how far Chrome's renderer reads ahead, which can
+  count a frame fewer than Chrome does as a MediaSource starts.
 - A `MediaSourceHandle` is no `srcObject`.
 - A captured audio track's settings never learn the format of the audio, as none is rendered.
 
@@ -231,7 +252,7 @@ nearest there. A canvas drawn rotated or skewed drops the color its drawing buff
 0, which Chrome adds to the page. WebGPU's occlusion queries resolve every query as having drawn, as wgpu has no occlusion
 queries, and on a device without timestamp queries, as wgpu's Metal backend is, a pass's
 timestamps are the times it was recorded rather than run. `copyExternalImageToTexture` copies
-images, canvases, image bitmaps and image data but not video. On macOS, WebGPU draws a point
+images, canvases, image bitmaps, image data and video. On macOS, WebGPU draws a point
 list's points at sizes Metal leaves undefined, and a shader that takes the `distance` of two
 scalars fails to compile: both are bugs in gogpu's translation to Metal.
 
