@@ -1,6 +1,7 @@
 package media
 
 import (
+	"bytes"
 	"os"
 	"testing"
 )
@@ -110,4 +111,33 @@ func FuzzWebM(f *testing.F) {
 	f.Fuzz(func(t *testing.T, b []byte) {
 		openWebM(b)
 	})
+}
+
+// TestADTSBetweenFrames checks that an ID3v2 tag or junk between ADTS
+// frames costs no frame, as Chrome decodes all 17 of each file.
+func TestADTSBetweenFrames(t *testing.T) {
+	read := func(name string) *File {
+		b, err := os.ReadFile("../aac/testdata/" + name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		f, err := Open(b)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		return f
+	}
+	want := read("lc_st_22.aac")
+	for _, name := range []string{"lc_id3.aac", "lc_junk.aac"} {
+		f := read(name)
+		if len(f.Frames) != len(want.Frames) || len(f.Frames) != 17 {
+			t.Errorf("%s: %d frames, want %d", name, len(f.Frames), len(want.Frames))
+			continue
+		}
+		for i := range f.Frames {
+			if !bytes.Equal(f.Frames[i].Data, want.Frames[i].Data) {
+				t.Errorf("%s: frame %d differs", name, i)
+			}
+		}
+	}
 }

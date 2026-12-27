@@ -384,6 +384,17 @@ func parseADTS(b []byte, p int) (adtsHeader, bool) {
 	return a, true
 }
 
+// adtsResync is where adts_aac_resync finds the next 12-bit sync word
+// from p on, -1 if none.
+func adtsResync(b []byte, p int) int {
+	for q := p; q+1 < len(b); q++ {
+		if b[q] == 0xFF && b[q+1]&0xF0 == 0xF0 {
+			return q
+		}
+	}
+	return -1
+}
+
 // sniffADTS is whether b, past its ID3v2 tags, starts with two ADTS
 // frames in a row.
 func sniffADTS(b []byte) bool {
@@ -411,6 +422,17 @@ func openADTS(b []byte) (*File, error) {
 	at := func(n int64) Time { return Time((n*1e6 + int64(first.rate)/2) / int64(first.rate)) }
 	for p := start; ; {
 		a, ok := parseADTS(b, p)
+		if !ok && p+10 <= len(b) && !(b[p] == 0xFF && b[p+1]&0xF0 == 0xF0) {
+			// adts_aac_read_packet skips ID3v2 tags between frames, and
+			// resyncs past other data from the 10 bytes it read.
+			if n := id3v2End(b[p:]); n > 0 {
+				p += n
+				continue
+			}
+			if p = adtsResync(b, p+10); p >= 0 {
+				continue
+			}
+		}
 		if !ok || p+a.size > len(b) {
 			break
 		}
