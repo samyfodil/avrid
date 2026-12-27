@@ -1,0 +1,3 @@
+existing=0 type=0 show=1 order=0 refresh=255 q=0 seed=-1 bits=35
+existing=0 type=1 show=1 order=1 refresh=2 q=0 seed=-1 bits=83
+existing=0 type=1 show=1 order=2 refresh=4 q=0 seed=-1 bits=83

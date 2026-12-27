@@ -1,0 +1,8 @@
+existing=0 type=0 show=1 order=0 refresh=255 q=19 seed=-1 bits=84
+existing=0 type=1 show=0 order=5 refresh=2 q=73 seed=-1 bits=133
+existing=0 type=1 show=0 order=2 refresh=4 q=98 seed=-1 bits=133
+existing=0 type=1 show=1 order=1 refresh=8 q=110 seed=-1 bits=130
+existing=1 idx=2 bits=4
+existing=0 type=1 show=1 order=3 refresh=16 q=110 seed=-1 bits=130
+existing=0 type=1 show=1 order=4 refresh=32 q=109 seed=-1 bits=130
+existing=0 type=1 show=1 order=5 refresh=0 q=122 seed=-1 bits=129

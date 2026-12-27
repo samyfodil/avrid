@@ -1,0 +1,14 @@
+existing=0 type=0 show=1 order=0 refresh=255 q=79 seed=-1 bits=224
+existing=0 type=1 show=0 order=4 refresh=2 q=103 seed=-1 bits=166
+existing=0 type=1 show=0 order=2 refresh=16 q=121 seed=-1 bits=167
+existing=0 type=1 show=1 order=1 refresh=32 q=138 seed=-1 bits=166
+existing=1 idx=4 bits=4
+existing=0 type=1 show=1 order=3 refresh=32 q=138 seed=-1 bits=166
+existing=1 idx=1 bits=4
+existing=0 type=1 show=0 order=8 refresh=4 q=103 seed=-1 bits=166
+existing=0 type=1 show=0 order=6 refresh=16 q=121 seed=-1 bits=160
+existing=0 type=1 show=1 order=5 refresh=32 q=138 seed=-1 bits=166
+existing=1 idx=4 bits=4
+existing=0 type=1 show=1 order=7 refresh=32 q=138 seed=-1 bits=166
+existing=1 idx=2 bits=4
+existing=0 type=1 show=1 order=9 refresh=32 q=138 seed=-1 bits=166
