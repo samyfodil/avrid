@@ -1031,11 +1031,11 @@ func TestItxUnrolled(t *testing.T) {
 		r := 16 + iter%3*2
 		lo, hi := int32(-1)<<(r-1), int32(1)<<(r-1)-1
 		amp := int32(1) << (rng.IntN(r))
-		var in, got, want [32]int32
+		var in, got, want [64]int32
 		for i := range in {
 			in[i] = rng.Int32N(2*amp) - amp
 		}
-		n := 2 + iter%4
+		n := 2 + iter%5
 		got, want = in, in
 		itxDCT(got[:], n, lo, hi)
 		itxDCTSpec(want[:], n, lo, hi)

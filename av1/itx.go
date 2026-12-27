@@ -273,23 +273,14 @@ var itxCos128 = func() (t [256]int32) {
 	return
 }()
 
-// itxBrev is brev( numBits, x ) of spec 7.13.2.1, for numBits up to 6.
+// itxBrev is brev( numBits, x ) of spec 7.13.2.1.
 func itxBrev(numBits, x int) int {
-	return int(itxBrevs[numBits&7][x&63])
-}
-
-var itxBrevs = func() (b [8][64]uint8) {
-	for n := range 7 {
-		for x := range 1 << n {
-			t := 0
-			for i := range n {
-				t |= (x >> i & 1) << (n - 1 - i)
-			}
-			b[n][x] = uint8(t)
-		}
+	t := 0
+	for i := 0; i < numBits; i++ {
+		t |= (x >> i & 1) << (numBits - 1 - i)
 	}
-	return
-}()
+	return t
+}
 
 // itxB is the butterfly rotation B( a, b, angle, flip ) of spec 7.13.2.1.
 func itxB(t []int32, a, b, angle int, flip bool) {
@@ -328,7 +319,7 @@ func itxDCT(t []int32, n int, lo, hi int32) {
 	case 5:
 		itxDCT32(t, int64(lo), int64(hi))
 	default:
-		itxDCTSpec(t, n, lo, hi)
+		itxDCT64(t, int64(lo), int64(hi))
 	}
 }
 

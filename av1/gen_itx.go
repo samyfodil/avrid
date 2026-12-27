@@ -346,7 +346,7 @@ func main() {
 
 package av1
 `)
-	for n := 2; n <= 5; n++ {
+	for n := 2; n <= 6; n++ {
 		emit(&w, fmt.Sprintf("itxDCT%d", 1<<n), fmt.Sprintf("itxDCT%d is itxDCT for %d points.", 1<<n, 1<<n), dct(n))
 	}
 	emit(&w, "itxADST8Fast", "itxADST8Fast is itxADST8.", adst(3))

@@ -1,5 +1,7 @@
 package av1
 
+import "encoding/binary"
+
 const (
 	intraEdgeOff = 16
 	intraEdgeLen = intraEdgeOff + 128
@@ -324,11 +326,7 @@ func predictDirectional[T pixel](s *intraScratch, dst []T, stride, w, h int, p *
 		}
 	default:
 		for i := range h {
-			row := dst[i*stride : i*stride+w]
-			v := T(l[o+i])
-			for j := range row {
-				row[j] = v
-			}
+			fill(dst[i*stride:i*stride+w], T(l[o+i]))
 		}
 	}
 }
@@ -484,10 +482,26 @@ func predictDC[T pixel](s *intraScratch, dst []T, stride int, p *intraParams) {
 		v = 1 << (p.bitDepth - 1)
 	}
 	for i := range h {
-		row := dst[i*stride : i*stride+w]
-		for j := range row {
-			row[j] = T(v)
+		fill(dst[i*stride:i*stride+w], T(v))
+	}
+}
+
+// fill sets row, at least 4 samples long and a multiple of 4, to v.
+func fill[T pixel](row []T, v T) {
+	if bytePixels[T]() {
+		b := asBytes(row)
+		p := uint64(v) * 0x0101010101010101
+		for len(b) >= 8 {
+			binary.LittleEndian.PutUint64(b, p)
+			b = b[8:]
 		}
+		if len(b) >= 4 {
+			binary.LittleEndian.PutUint32(b, uint32(p))
+		}
+		return
+	}
+	for j := range row {
+		row[j] = v
 	}
 }
 
