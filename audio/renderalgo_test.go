@@ -68,13 +68,17 @@ func writeFloatWAV(path string, planes [][]float32, rate int) error {
 }
 
 // TestRateClip writes the clip the Chrome captures were made from to
-// $AVRID_RATE_CLIP_DIR.
+// $AVRID_RATE_CLIP_DIR: clip.wav, and clip48.wav, its first channel
+// at 48000 Hz.
 func TestRateClip(t *testing.T) {
 	dir := os.Getenv("AVRID_RATE_CLIP_DIR")
 	if dir == "" {
 		t.Skip("AVRID_RATE_CLIP_DIR not set")
 	}
 	if err := writeFloatWAV(filepath.Join(dir, "clip.wav"), rateClip(rateClipFrames), 44100); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeFloatWAV(filepath.Join(dir, "clip48.wav"), rateClip(48000)[:1], 48000); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -87,12 +91,13 @@ type rateStep struct {
 	keepPitch bool
 }
 
-// playSchedule plays in through a RendererAlgorithm, 128 frames at a time
-// as Web Audio pulls a media element, to the end of the stream, changing
-// the rate and preservesPitch before the quanta steps give.
-func playSchedule(in [][]float32, steps []rateStep) [][]float32 {
+// playSchedule plays in, at sampleRate, through a RendererAlgorithm, 128
+// frames at a time as Web Audio pulls a media element, to the end of the
+// stream, changing the rate and preservesPitch before the quanta steps
+// give.
+func playSchedule(in [][]float32, sampleRate int, steps []rateStep) [][]float32 {
 	a := NewRendererAlgorithm(DefaultAlgorithmParams)
-	a.Initialize(len(in), 44100, 882, false)
+	a.Initialize(len(in), sampleRate, sampleRate/50, false)
 	for off := 0; off < len(in[0]); off += 4096 {
 		enqueue(a, in, off, 4096)
 	}
@@ -122,7 +127,7 @@ func enqueue(a *RendererAlgorithm, in [][]float32, off, n int) {
 	for c := range in {
 		p[c] = in[c][off : off+n]
 	}
-	a.EnqueueBuffer(p, n, framesToTime(int64(off), 44100))
+	a.EnqueueBuffer(p, n, framesToTime(int64(off), a.SampleRate()))
 }
 
 func hashPlanes(p [][]float32, n int) string {
@@ -137,17 +142,31 @@ func hashPlanes(p [][]float32, n int) string {
 	return hex.EncodeToString(h.Sum(nil))
 }
 
+func silent(p [][]float32, i int) bool {
+	for _, c := range p {
+		if c[i] != 0 {
+			return false
+		}
+	}
+	return true
+}
+
 func TestRendererAlgorithmChrome(t *testing.T) {
 	data, err := os.ReadFile("testdata/renderalgo.txt")
 	if err != nil {
 		t.Fatal(err)
 	}
-	in := rateClip(rateClipFrames)
 	for line := range strings.Lines(string(data)) {
 		if strings.HasPrefix(line, "#") {
 			continue
 		}
 		f := strings.Fields(line)
+		var sampleRate, channels int
+		if _, err := fmt.Sscanf(f[0], "%dx%d", &sampleRate, &channels); err != nil {
+			t.Fatal(err)
+		}
+		in := rateClip(sampleRate)[:channels]
+		f = f[1:]
 		var steps []rateStep
 		for _, s := range strings.Split(f[0], ",") {
 			var st rateStep
@@ -160,12 +179,15 @@ func TestRendererAlgorithmChrome(t *testing.T) {
 		}
 		frames, _ := strconv.Atoi(f[1])
 		total, _ := strconv.Atoi(f[2])
-		out := playSchedule(in, steps)
+		out := playSchedule(in, sampleRate, steps)
 		lead := 0
-		for lead < len(out[0]) && out[0][lead] == 0 && out[1][lead] == 0 {
+		for lead < len(out[0]) && silent(out, lead) {
 			lead++
 		}
-		got := [][]float32{out[0][lead:], out[1][lead:]}
+		got := make([][]float32, channels)
+		for c := range got {
+			got[c] = out[c][lead:]
+		}
 		if len(got[0]) < frames {
 			t.Errorf("%s: %d frames, Chrome has %d", f[0], len(got[0]), total)
 			continue
@@ -224,7 +246,7 @@ func TestRendererAlgorithmLengths(t *testing.T) {
 	in := rateClip(rateClipFrames)
 	for _, rate := range []float64{0.5, 0.8, 1.3, 2.5} {
 		for _, keep := range []bool{true, false} {
-			out := playSchedule(in, []rateStep{{0, rate, keep}})
+			out := playSchedule(in, 44100, []rateStep{{0, rate, keep}})
 			ratio := float64(len(out[0])) * rate / rateClipFrames
 			if ratio < 0.97 || ratio > 1.03 {
 				t.Errorf("rate %v keep pitch %v: %d frames for %d", rate, keep, len(out[0]), rateClipFrames)
@@ -309,7 +331,7 @@ func TestRendererAlgorithmChannelMask(t *testing.T) {
 	enqueue(a, in, 0, rateClipFrames)
 	out := newPlanes(2, 8000)
 	a.FillBuffer(out, 0, 8000, 1.5)
-	full := playSchedule([][]float32{in[0]}, []rateStep{{0, 1.5, true}})
+	full := playSchedule(in[:1], 44100, []rateStep{{0, 1.5, true}})
 	for i := range 8000 {
 		if out[0][i] != full[0][i] || out[1][i] != 0 {
 			t.Fatalf("frame %d: %g %g, want %g 0", i, out[0][i], out[1][i], full[0][i])
