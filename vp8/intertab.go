@@ -54,22 +54,6 @@ var (
 		{0, 2, 8, 10},
 		{0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15},
 	}
-
-	// sixtap are the six-tap subpixel filters by eighth of a pixel
-	// (vp8_sub_pel_filters), and bilinear the two-tap ones.
-	sixtap = [8][6]int32{
-		{0, 0, 128, 0, 0, 0},
-		{0, -6, 123, 12, -1, 0},
-		{2, -11, 108, 36, -8, 1},
-		{0, -9, 93, 50, -6, 0},
-		{3, -16, 77, 77, -16, 3},
-		{0, -6, 50, 93, -9, 0},
-		{1, -8, 36, 108, -11, 2},
-		{0, -1, 12, 123, -6, 0},
-	}
-	bilinear = [8][2]int32{
-		{128, 0}, {112, 16}, {96, 32}, {80, 48}, {64, 64}, {48, 80}, {32, 96}, {16, 112},
-	}
 )
 
 // The motion vector probabilities of a component (MV_CONTEXT).
