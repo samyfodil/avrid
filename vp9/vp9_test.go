@@ -123,6 +123,48 @@ func TestStreams(t *testing.T) {
 	}
 }
 
+// TestFrameSize checks that a key frame wider or taller than 16384 is
+// refused, as Chrome's libvpx refuses it, and that one that wide decodes
+// (testdata/wide.ivf, in TestStreams).
+func TestFrameSize(t *testing.T) {
+	b, err := os.ReadFile("testdata/wide.ivf")
+	if err != nil {
+		t.Fatal(err)
+	}
+	key := ivfFrames(t, b)[0]
+	// A profile 0 key frame not in sRGB has frame_width_minus_1 at bit 36
+	// and frame_height_minus_1 after it.
+	field := func(f []byte, at int) int {
+		v := 0
+		for i := at; i < at+16; i++ {
+			v = v<<1 | int(f[i>>3]>>(7-i&7)&1)
+		}
+		return v
+	}
+	set := func(f []byte, at, v int) {
+		for i := at; i < at+16; i++ {
+			bit := byte(1) << (7 - i&7)
+			f[i>>3] &^= bit
+			if v>>(at+15-i)&1 != 0 {
+				f[i>>3] |= bit
+			}
+		}
+	}
+	if w, h := field(key, 36)+1, field(key, 52)+1; w != 16384 || h != 16 {
+		t.Fatalf("wide.ivf is %dx%d", w, h)
+	}
+	for _, c := range [][2]int{{16385, 16}, {16, 16385}} {
+		f := bytes.Clone(key)
+		set(f, 36, c[0]-1)
+		set(f, 52, c[1]-1)
+		var d Decoder
+		if err := d.Decode(f, 0); err != ErrTooLarge {
+			t.Errorf("%dx%d: %v, want %v", c[0], c[1], err, ErrTooLarge)
+		}
+		d.Release()
+	}
+}
+
 // TestVectors decodes libvpx's VP9 test vectors, the vp9*-2-*.webm and
 // .ivf files of libvpx's test/test_vectors.cc with their .md5 files, from
 // the directory $AVRID_VP9_VECTORS, which they are too large to keep here.

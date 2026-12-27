@@ -22,12 +22,9 @@ var (
 	ErrTooLarge = errors.New("vp9: frame too large")
 )
 
-// MaxPixels bounds the frames the decoder takes: Chrome's software
-// decoders take none larger than 8192×4352 (kDefaultSwDecodeSizeMax).
-const MaxPixels = 8192 * 4352
-
 // maxDim is the largest width or height libvpx takes as Chrome builds it
-// (DECODE_WIDTH_LIMIT and DECODE_HEIGHT_LIMIT).
+// (DECODE_WIDTH_LIMIT and DECODE_HEIGHT_LIMIT). Memory bounds what the
+// frames of a stream take beyond that.
 const maxDim = 16384
 
 // Frame is a decoded frame. Samples are bytes where BitDepth is 8 and
@@ -116,7 +113,7 @@ type Decoder struct {
 	hw    hwState
 	ctxA  pagemem.Arena // tables of the frame size
 
-	maxPixels int
+	maxPixels int // the most samples a frame has, any number if 0
 
 	h              header
 	seg            segmentation
@@ -474,7 +471,7 @@ func (d *Decoder) decodeFrame(data []byte) (int, error) {
 
 // resize is resize_context_buffers.
 func (d *Decoder) resize(w, h int) error {
-	if w > maxDim || h > maxDim || w*h > d.maxPix() {
+	if w > maxDim || h > maxDim || d.maxPixels > 0 && w*h > d.maxPixels {
 		return ErrTooLarge
 	}
 	if w == d.h.w && h == d.h.h && d.mis != nil {
@@ -502,13 +499,6 @@ func (d *Decoder) resize(w, h int) error {
 	d.segMaps[0] = allocSlice[uint8](d, &d.ctxA, n)
 	d.segMaps[1] = allocSlice[uint8](d, &d.ctxA, n)
 	return nil
-}
-
-func (d *Decoder) maxPix() int {
-	if d.maxPixels > 0 {
-		return d.maxPixels
-	}
-	return MaxPixels
 }
 
 func allocSlice[T any](d *Decoder, a *pagemem.Arena, n int) []T {

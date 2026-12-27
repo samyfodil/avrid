@@ -38,3 +38,4 @@ clip p3_444_12 90x58 6 -b:v 200k -pix_fmt yuv444p12le -cpu-used 4
 clip p3_440_10 96x64 6 -b:v 200k -pix_fmt yuv440p10le -cpu-used 4
 clip lossless_444 48x32 3 -lossless 1 -pix_fmt yuv444p -cpu-used 4
 clip lossless_10 48x32 3 -lossless 1 -pix_fmt yuv420p10le -cpu-used 4
+clip wide 16384x16 2 -b:v 100k -deadline realtime -cpu-used 8
