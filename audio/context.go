@@ -21,13 +21,27 @@ type Context struct {
 	// mix is the destination's input mixed to the rendered channels, as
 	// AudioBus::CopyFrom does when their counts differ.
 	mix *bus
+	// counts is updateChannels' scratch.
+	counts []int
 }
 
 // NewOffline is an OfflineAudioContext's rendering side: channels of
 // length frames at rate.
 func NewOffline(channels, length int, rate float32) *Context {
-	c := &Context{rate: rate, length: length, suspends: map[int]bool{}}
+	c := newContext(channels, rate)
+	c.length = length
 	c.out = make([][]float32, channels)
+	return c
+}
+
+// NewRealtime is an AudioContext's rendering side: its destination of
+// channels at rate, which a Destination renders a quantum at a time.
+func NewRealtime(channels int, rate float32) *Context {
+	return newContext(channels, rate)
+}
+
+func newContext(channels int, rate float32) *Context {
+	c := &Context{rate: rate, suspends: map[int]bool{}}
 	c.mix = newBus(channels, quantum)
 	c.dest = c.newNode(&destination{}, []int{1}, nil)
 	c.dest.count = channels
@@ -93,25 +107,33 @@ func (c *Context) Render(quanta int) int {
 			delete(c.suspends, c.frame)
 			return RenderSuspended
 		}
-		in := c.dest.inputs[0].pull(quantum)
-		if in.channels() != len(c.out) {
-			c.mix.copyFrom(in, false)
-			in = c.mix
-		}
-		n := min(quantum, c.length-c.done)
-		for ch, dst := range c.out {
-			src := in.ch[ch]
-			if src.silent {
-				clear(dst[c.done : c.done+n])
-			} else {
-				copy(dst[c.done:c.done+n], src.data)
-			}
-		}
-		c.postRender()
-		c.done += n
-		c.frame += quantum
+		c.renderQuantum(c.out, c.done, min(quantum, c.length-c.done))
+		c.done += min(quantum, c.length-c.done)
 	}
 	return RenderEnded
+}
+
+// renderQuantum renders a quantum, its pre-render tasks done, into the
+// first n frames from at of each of out's channels.
+func (c *Context) renderQuantum(out [][]float32, at, n int) {
+	in := c.dest.inputs[0].pull(quantum)
+	if in.channels() != len(out) {
+		if c.mix.channels() != len(out) {
+			c.mix = newBus(len(out), quantum)
+		}
+		c.mix.copyFrom(in, false)
+		in = c.mix
+	}
+	for ch, dst := range out {
+		src := in.ch[ch]
+		if src.silent {
+			clear(dst[at : at+n])
+		} else {
+			copy(dst[at:at+n], src.data[:n])
+		}
+	}
+	c.postRender()
+	c.frame += quantum
 }
 
 // Suspended reports whether a suspend is scheduled at frame.
@@ -156,10 +178,11 @@ func (c *Context) updateChannels() {
 		for _, n := range c.nodes {
 			for i, in := range n.inputs {
 				was := in.sum.channels()
-				outs := make([]int, len(n.outputs))
-				for k, o := range n.outputs {
-					outs[k] = o.bus.channels()
+				outs := c.counts[:0]
+				for _, o := range n.outputs {
+					outs = append(outs, o.bus.channels())
 				}
+				c.counts = outs
 				in.update()
 				n.impl.checkInputChannels(n, i)
 				if in.sum.channels() != was {
