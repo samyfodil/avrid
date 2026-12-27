@@ -11,7 +11,7 @@ type lfThresh struct {
 type lfState struct {
 	thr     [maxLFLvl + 1]lfThresh
 	lvl     [8][4][2]uint8
-	scratch [256]byte // the loop filter kernel's
+	scratch [512]byte // the loop filter kernel's
 }
 
 func (d *Decoder) lfInit(s *lfState) {
@@ -297,138 +297,26 @@ func lfHoriz[T pixel](buf []T, o, stride int, m16, m8, m4, in4 uint32, s *lfStat
 	}
 }
 
-func clampS(v, lo, hi int) int { return min(max(v, lo), hi) }
-
-// filterMask, flat and hev are filter_mask, flat_mask4/5 and hev_mask
-// and their highbd forms.
-func filterMask[T pixel](s []T, o, a int, t *lfThresh, shift int) bool {
-	lim, blim := t.lim<<shift, t.mblim<<shift
-	p3, p2, p1, p0 := int(s[o-4*a]), int(s[o-3*a]), int(s[o-2*a]), int(s[o-a])
-	q0, q1, q2, q3 := int(s[o]), int(s[o+a]), int(s[o+2*a]), int(s[o+3*a])
-	return abs(p3-p2) <= lim && abs(p2-p1) <= lim && abs(p1-p0) <= lim &&
-		abs(q1-q0) <= lim && abs(q2-q1) <= lim && abs(q3-q2) <= lim &&
-		abs(p0-q0)*2+abs(p1-q1)/2 <= blim
+// lpf4, lpf8 and lpf16 are vpx_lpf_*_4, _8 and _16 (mb_lpf_*_edge_w)
+// and their highbd forms: across steps over the edge, along steps along
+// its n samples.
+func lpf4[T pixel](s []T, o, across, along, n int, t *lfThresh, bd int, sc *[512]byte) {
+	lpfKind(s, o, across, along, n, 4, t, bd, sc)
 }
 
-func flat[T pixel](s []T, o, a, from, to, shift int) bool {
-	th := 1 << shift
-	p0, q0 := int(s[o-a]), int(s[o])
-	for k := from; k <= to; k++ {
-		if abs(int(s[o-(k+1)*a])-p0) > th || abs(int(s[o+k*a])-q0) > th {
-			return false
-		}
-	}
-	return true
+func lpf8[T pixel](s []T, o, across, along, n int, t *lfThresh, bd int, sc *[512]byte) {
+	lpfKind(s, o, across, along, n, 8, t, bd, sc)
 }
 
-func filter4[T pixel](s []T, o, a int, t *lfThresh, shift int) {
-	off := 0x80 << shift
-	lo, hi := -off, off-1
-	ps1, ps0 := int(s[o-2*a])-off, int(s[o-a])-off
-	qs0, qs1 := int(s[o])-off, int(s[o+a])-off
-	th := t.hev << shift
-	hev := abs(ps1-ps0) > th || abs(qs1-qs0) > th
-	f := 0
-	if hev {
-		f = clampS(ps1-qs1, lo, hi)
-	}
-	f = clampS(f+3*(qs0-ps0), lo, hi)
-	f1 := clampS(f+4, lo, hi) >> 3
-	f2 := clampS(f+3, lo, hi) >> 3
-	s[o] = T(clampS(qs0-f1, lo, hi) + off)
-	s[o-a] = T(clampS(ps0+f2, lo, hi) + off)
-	if !hev {
-		f = (f1 + 1) >> 1
-		s[o+a] = T(clampS(qs1-f, lo, hi) + off)
-		s[o-2*a] = T(clampS(ps1+f, lo, hi) + off)
-	}
+func lpf16[T pixel](s []T, o, across, along, n int, t *lfThresh, bd int, sc *[512]byte) {
+	lpfKind(s, o, across, along, n, 16, t, bd, sc)
 }
 
-func filter8[T pixel](s []T, o, a int) {
-	p3, p2, p1, p0 := int(s[o-4*a]), int(s[o-3*a]), int(s[o-2*a]), int(s[o-a])
-	q0, q1, q2, q3 := int(s[o]), int(s[o+a]), int(s[o+2*a]), int(s[o+3*a])
-	s[o-3*a] = T((p3 + p3 + p3 + 2*p2 + p1 + p0 + q0 + 4) >> 3)
-	s[o-2*a] = T((p3 + p3 + p2 + 2*p1 + p0 + q0 + q1 + 4) >> 3)
-	s[o-a] = T((p3 + p2 + p1 + 2*p0 + q0 + q1 + q2 + 4) >> 3)
-	s[o] = T((p2 + p1 + p0 + 2*q0 + q1 + q2 + q3 + 4) >> 3)
-	s[o+a] = T((p1 + p0 + q0 + 2*q1 + q2 + q3 + q3 + 4) >> 3)
-	s[o+2*a] = T((p0 + q0 + q1 + 2*q2 + q3 + q3 + q3 + 4) >> 3)
-}
-
-func filter16[T pixel](s []T, o, a int) {
-	var v [16]int
-	for k := range 8 {
-		v[7-k] = int(s[o-(k+1)*a])
-		v[8+k] = int(s[o+k*a])
-	}
-	// Each output is the rounded mean of a 15-tap window, the edge
-	// samples repeated past the end, with the centre sample counted twice.
-	w := 7 * v[0]
-	for j := 1; j <= 8; j++ {
-		w += v[j]
-	}
-	for i := 1; i < 15; i++ {
-		out := T((w + v[i] + 8) >> 4)
-		if i < 8 {
-			s[o-(8-i)*a] = out
-		} else {
-			s[o+(i-8)*a] = out
-		}
-		w += v[min(i+8, 15)] - v[max(i-7, 0)]
-	}
-}
-
-// lpf4, lpf8 and lpf16 are vpx_lpf_*_4, _8 and _16 (mb_lpf_*_edge_w):
-// across steps over the edge, along steps along its n samples.
-func lpf4[T pixel](s []T, o, across, along, n int, t *lfThresh, bd int, sc *[256]byte) {
+func lpfKind[T pixel](s []T, o, across, along, n, kind int, t *lfThresh, bd int, sc *[512]byte) {
 	if b, ok := bytesOf(s); ok {
-		kern.VP9LoopFilter(b, o, across, along, n, 4, t.lim, t.mblim, t.hev, sc)
+		kern.VP9LoopFilter(b, o, across, along, n, kind, t.lim, t.mblim, t.hev, (*[256]byte)(sc[:256]))
 		return
 	}
-	shift := bd - 8
-	for range n {
-		if filterMask(s, o, across, t, shift) {
-			filter4(s, o, across, t, shift)
-		}
-		o += along
-	}
-}
-
-func lpf8[T pixel](s []T, o, across, along, n int, t *lfThresh, bd int, sc *[256]byte) {
-	if b, ok := bytesOf(s); ok {
-		kern.VP9LoopFilter(b, o, across, along, n, 8, t.lim, t.mblim, t.hev, sc)
-		return
-	}
-	shift := bd - 8
-	for range n {
-		if filterMask(s, o, across, t, shift) {
-			if flat(s, o, across, 1, 3, shift) {
-				filter8(s, o, across)
-			} else {
-				filter4(s, o, across, t, shift)
-			}
-		}
-		o += along
-	}
-}
-
-func lpf16[T pixel](s []T, o, across, along, n int, t *lfThresh, bd int, sc *[256]byte) {
-	if b, ok := bytesOf(s); ok {
-		kern.VP9LoopFilter(b, o, across, along, n, 16, t.lim, t.mblim, t.hev, sc)
-		return
-	}
-	shift := bd - 8
-	for range n {
-		if filterMask(s, o, across, t, shift) {
-			switch {
-			case !flat(s, o, across, 1, 3, shift):
-				filter4(s, o, across, t, shift)
-			case flat(s, o, across, 4, 7, shift):
-				filter16(s, o, across)
-			default:
-				filter8(s, o, across)
-			}
-		}
-		o += along
-	}
+	w, _ := wordsOf(s)
+	kern.VP9LoopFilter16(w, o, across, along, n, kind, t.lim, t.mblim, t.hev, bd, sc)
 }

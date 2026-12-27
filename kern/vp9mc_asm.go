@@ -21,6 +21,12 @@ func vp9ConvV(dst *byte, ds int, src *byte, ss, w, h int, taps uint64, avg int)
 //go:noescape
 func vp9LF(s *byte, across, along, kind int, thr uint64, scratch *byte)
 
+// vp9LF16 is vp9LF on samples of bd bits, thr scaled to them, through
+// 512 bytes of scratch.
+//
+//go:noescape
+func vp9LF16(s *uint16, across, along, kind int, thr uint64, scratch *byte, bd int)
+
 // vp9Idct4 and vp9Idct8 are VP9Idct on a 4×4 and an 8×8 block at dst.
 //
 //go:noescape
