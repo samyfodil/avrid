@@ -125,8 +125,8 @@ its first video track's frames, the first of which has the element's metadata, t
 times, and its audio at once. `captureStream()` gives Chrome's tracks of what an element loads, its
 video's frames 30 times a second once it has played, and of a stream it plays, which share its
 tracks' state.
-VP8 and H.264 video, from a file or a MediaSource, are decoded as libvpx and FFmpeg's h264 decoder
-decode them, bit for bit, and drawn as Chrome draws them in a screenshot, pixel for pixel: a paused or seeked element shows the frame
+VP8, VP9 and H.264 video, from a file or a MediaSource, are decoded as libvpx and FFmpeg's h264
+decoder decode them, bit for bit, and drawn as Chrome draws them in a screenshot, pixel for pixel: a paused or seeked element shows the frame
 for its time, a playing one the frame Chrome's renderer picks for the coming display interval,
 and the poster shows until a frame is available, by Chrome's rules. Frames are converted to RGB
 with libyuv's matrix for the track's color space and scaled into the rectangle `object-fit` and
@@ -165,12 +165,24 @@ decodes on hardware alone, plays where there is a decoder for its profile, `canP
 does on a machine without one. `browser.Options.HWVideo` and avrid's `-hwvideo` choose `auto`,
 `on` (hardware at any size) or `off` (software alone, as Chrome's
 `--disable-accelerated-video-decode` has it, which avrid takes too); a program that sets no
-decoder, as tests do, decodes in software, so they are the same on every machine. What they lack:
+decoder, as tests do, decodes in software, so they are the same on every machine. A video with an
+alpha channel decodes in software, Chrome's platform decoders taking none.
+
+VP9 is decoded in all four profiles, 8 to 12 bits, 4:2:0, 4:2:2, 4:4:4 and GBR, with hidden alt-ref frames, references
+of other sizes and streams that change size, which fire `resize` as Chrome's do; a 4:4:0 stream, or
+one whose first frame fails, gives Chrome's error after the element reaches HAVE_ENOUGH_DATA. Its
+colors follow the container's (WebM's Colour element, MP4's `vpcC` and `colr`) where they make a
+color space, else the bitstream's, and a MediaSource's default to BT.709 as Chrome's parsers default
+them; PQ and HLG frames are converted as Chrome converts them for a screenshot, without tone mapping.
+VP8 and VP9 in WebM with an alpha channel (`AlphaMode` and `BlockAdditions`) decode it with a second
+decoder, as VpxVideoDecoder does, and are blended over the page and on a canvas as Chrome blends
+them. VP9 plays from WebM and MP4 files and from WebM and fragmented MP4 through a MediaSource. What
+they lack:
 - WebM, MP4 (fragmented too), Ogg, WAV, MP3, FLAC and ADTS are demuxed, with Chrome's
   durations; an Ogg stream that does not start at 0 is taken to.
 - A file is fetched whole before it plays.
 - No sound is made.
-- Only VP8 and H.264 are decoded in software: a VP9 or AV1 video plays only where the hardware
+- Only VP8, VP9 and H.264 are decoded in software: an AV1 video plays only where the hardware
   decodes it, and shows its poster, or nothing, elsewhere, where Chrome shows its frames.
 - VA-API decodes only H.264, so HEVC, which Chrome plays there, does not play on Linux.
 - Media Foundation has decoded only on a machine with no GPU, in its decoders' own software, which
@@ -182,6 +194,13 @@ decoder, as tests do, decodes in software, so they are the same on every machine
 - The macroblocks a damaged H.264 slice loses are left undecoded, where FFmpeg conceals them from
   their neighbours, so frames differ from Chrome's until the next key frame.
 - H.264 is decoded on one goroutine, slower than FFmpeg decodes it on one thread.
+- VP9 is decoded on one goroutine, about 2.2 times slower than libvpx on one thread (on an M4,
+  1080p at 131 frames/s against 286). Its 8-bit motion compensation and loop filter run in AVX2 and
+  NEON; its inverse transforms, entropy decoding, high bit depths and scaled references run in Go.
+- A VP9 frame over 8192×4352 samples is refused, where Chrome's libvpx decodes up to 16384 on a
+  side.
+- The `resize` of a VP9 stream that changes size during a seek fires with `readyState`
+  HAVE_ENOUGH_DATA, where Chrome's fires with HAVE_METADATA.
 - Frames are decoded on the page's goroutine as they are needed, not on a thread of their own.
 - `drawImage` of a video at a size other than its own filters it otherwise than Chrome: pixels
   differ by up to 15 levels in a whole frame enlarged, 57 at the edges of a part of one enlarged,
