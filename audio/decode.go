@@ -69,6 +69,9 @@ func decodeCompressed(data []byte) ([][]float32, int, bool) {
 		return nil, 0, false
 	}
 	dec, cfg, err := NewPacketDecoder(&f.Tracks[ti])
+	if p, ok := dec.(prober); ok && err == nil {
+		cfg, err = p.probe(f, ti)
+	}
 	if err != nil || cfg.Channels < 1 || cfg.Channels > maxChannels {
 		return nil, 0, false
 	}

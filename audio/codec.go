@@ -40,6 +40,8 @@ func NewPacketDecoder(t *media.Track) (PacketDecoder, DecoderConfig, error) {
 	switch t.Codec {
 	case media.Opus:
 		return newOpus(t)
+	case media.MPEG4AAC, media.MPEG2AAC:
+		return newAAC(t)
 	default:
 		return nil, DecoderConfig{}, ErrCodec
 	}
@@ -88,3 +90,10 @@ func (o *opusDecoder) Decode(pkt []byte) ([][]float32, error) {
 }
 
 func (o *opusDecoder) Reset() { o.d.Reset() }
+
+// prober is a decoder whose configuration, as avformat_find_stream_info
+// leaves the stream's parameters, depends on the track's first packets:
+// probe reopens it with them.
+type prober interface {
+	probe(f *media.File, ti int) (DecoderConfig, error)
+}

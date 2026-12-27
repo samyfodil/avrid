@@ -1,0 +1,86 @@
+package audio
+
+import (
+	"crypto/sha256"
+	"encoding/binary"
+	"encoding/hex"
+	"math"
+	"os"
+	"testing"
+)
+
+// samplesHash is the first 16 bytes of the SHA-256 of b's channels, one
+// after the other, as little-endian float32.
+func samplesHash(b *Buffer) string {
+	h := sha256.New()
+	var w [4]byte
+	for _, ch := range b.Data {
+		for _, v := range ch {
+			binary.LittleEndian.PutUint32(w[:], math.Float32bits(v))
+			h.Write(w[:])
+		}
+	}
+	return hex.EncodeToString(h.Sum(nil)[:16])
+}
+
+// aacChrome is what Chrome 143's decodeAudioData gives an AAC file at the
+// file's rate: the length 0 for one it rejects.
+type aacChrome struct {
+	name     string
+	flips    []int // bits of the file flipped, at byte*8+bit
+	rate     float32
+	channels int
+	length   int
+	hash     string
+}
+
+// TestDecodeAACChrome decodes AAC files, and files with bits flipped in
+// their frames, and checks the samples against Chrome's, bit for bit.
+// Chrome stops at the first frame that fails to decode, and rejects
+// hev2_imp.m4a, whose implicit PS makes stereo of a stream that opened
+// mono.
+func TestDecodeAACChrome(t *testing.T) {
+	for _, c := range []aacChrome{
+		{"lc_st_22.aac", nil, 22050, 2, 17408, "f4d7d3f07eda73e4a0e6bec33ea07b8b"},
+		{"lc_30.aac", nil, 32000, 3, 14336, "cfed30dbfa0251e396cda6b4ab01bacd"},
+		{"ltp_mono.aac", nil, 48000, 1, 25600, "e166fa7c9b459cfb7ef4e53dba1248b7"},
+		{"lc_cut.aac", nil, 22050, 2, 8192, "4f980e3dbe83623ddc83f8caf76f5ed9"},
+		{"lc_junk.aac", nil, 22050, 2, 17408, "f4d7d3f07eda73e4a0e6bec33ea07b8b"},
+		{"lc_id3.aac", nil, 22050, 2, 17408, "f4d7d3f07eda73e4a0e6bec33ea07b8b"},
+		{"hev2_imp.m4a", nil, 44100, 0, 0, ""},
+		{"lc_st_22.aac", []int{48701}, 22050, 2, 17408, "f4d7d3f07eda73e4a0e6bec33ea07b8b"},
+		{"lc_st_22.aac", []int{9169, 22885, 32802}, 22050, 2, 17408, "f463f9a5fe58e5e09647dbe91cd4c5e8"},
+		{"lc_st_22.aac", []int{22118, 6487, 8946, 44198, 21387, 15619, 48734, 37312, 5572, 14376}, 22050, 2, 1024, "41cf206d5619d8de128fe354df0d2f72"},
+		{"ltp_mono.aac", []int{19029}, 48000, 1, 25600, "db970e0b83242fbe57bb542235484107"},
+		{"ltp_mono.aac", []int{25537, 20382, 14532}, 48000, 1, 12288, "20e8ee0d4e2e1fbbc3cc468e452a481d"},
+		{"ltp_mono.aac", []int{27843, 17160, 7088, 28338, 24811, 28059, 27464, 25898, 6559, 15395}, 48000, 1, 13312, "445eb016c9eeed930f4bc50c9efd5196"},
+		{"lc_30.aac", []int{26989}, 32000, 3, 14336, "767abd0c541338035b692963dc9b5ad8"},
+		{"lc_30.aac", []int{20039, 17003, 24502}, 32000, 3, 5120, "e720d02ac1ab4525b851ee269bc531c5"},
+		{"lc_30.aac", []int{40913, 5292, 23229, 11579, 17112, 14607, 3297, 38446, 4966, 21264}, 32000, 3, 7168, "e1c5ca085a7aec1da930c401bffbea8f"},
+	} {
+		b, err := os.ReadFile("../aac/testdata/" + c.name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, f := range c.flips {
+			b[f/8] ^= 1 << (f % 8)
+		}
+		name := c.name
+		if c.flips != nil {
+			name += " (flipped)"
+		}
+		buf, ok := Decode(b, c.rate)
+		switch {
+		case !ok:
+			if c.length != 0 {
+				t.Errorf("%s: rejected", name)
+			}
+		case c.length == 0:
+			t.Errorf("%s: decoded, Chrome rejects it", name)
+		case len(buf.Data) != c.channels || buf.length() != c.length:
+			t.Errorf("%s: %d channels of %d samples, want %d of %d", name, len(buf.Data), buf.length(), c.channels, c.length)
+		case samplesHash(buf) != c.hash:
+			t.Errorf("%s: samples differ from Chrome's", name)
+		}
+	}
+}
