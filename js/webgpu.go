@@ -142,6 +142,12 @@ func (r *Runtime) webgpuHost(set func(string, func(c wjs.FunctionCall) (wjs.Valu
 					return r.val(err.Error()), nil
 				}
 				pix, stride, sw, sh, premul = p, s, iw, ih, true
+			case "video":
+				p, iw, ih := r.videoTexture(r.anyNode(u(13)))
+				if p == nil {
+					return r.val("webgpu: the video has no frame"), nil
+				}
+				pix, stride, sw, sh, premul = p, 4*iw, iw, ih, true
 			case "canvas":
 				r.snapshot(u(13))
 				cx := r.anyNode(u(13)).Canvas2D()

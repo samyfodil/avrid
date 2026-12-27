@@ -12,24 +12,32 @@ import (
 	"github.com/samyfodil/avrid/page"
 )
 
-// TestVideoChrome draws the VP8 videos of testdata/video, each paused
-// where it seeked to or at its first frame, or showing its poster, and
-// checks their sizes and pixels against Chrome 143's: the frame each
-// shows, converted with libyuv's matrix for its color space, drawn into
-// the rectangle object-fit and object-position give it, scaled as Chrome's
-// compositor scales it. testdata/video.png is the top left of Chrome's
-// screenshot, testdata/video.chrome what the page logged.
+// TestVideoChrome runs the pages of testdata/video and checks what they
+// log and draw against Chrome 143's: name.chrome is what it logged,
+// name.png the top left of its screenshot. In fit.html VP8 videos are
+// paused where they seeked to or at their first frame, or show their
+// posters: each shows the frame converted with libyuv's matrix for its
+// color space, drawn into the rectangle object-fit and object-position
+// give it, scaled as Chrome's compositor scales it. In canvas.html a
+// video is drawn on 2D canvases, made an image bitmap and loaded into a
+// WebGL texture.
 func TestVideoChrome(t *testing.T) {
+	for _, name := range []string{"fit", "canvas"} {
+		t.Run(name, func(t *testing.T) { videoPage(t, name) })
+	}
+}
+
+func videoPage(t *testing.T, name string) {
 	const dir = "testdata/video"
-	src, err := os.ReadFile(dir + "/index.html")
+	src, err := os.ReadFile(dir + "/" + name + ".html")
 	if err != nil {
 		t.Fatal(err)
 	}
-	want, err := os.ReadFile("testdata/video.chrome")
+	want, err := os.ReadFile(dir + "/" + name + ".chrome")
 	if err != nil {
 		t.Fatal(err)
 	}
-	f, err := os.Open("testdata/video.png")
+	f, err := os.Open(dir + "/" + name + ".png")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -41,14 +49,23 @@ func TestVideoChrome(t *testing.T) {
 	l := &logger{t: t}
 	opt := l.opt()
 	opt.Fetch = swServe(dir)
-	r, err := Open(src, page.Options{Width: 800, Height: 600, BaseURL: "http://127.0.0.1:8792/index.html", Resources: func(u string, _ page.Kind) ([]byte, error) {
+	r, err := Open(src, page.Options{Width: 800, Height: 600, BaseURL: "http://127.0.0.1:8792/" + name + ".html", Resources: func(u string, _ page.Kind) ([]byte, error) {
 		return os.ReadFile(dir + "/" + path.Base(u))
 	}}, opt)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer r.Close()
-	for i := 0; i < 1000 && len(l.out) == 0; i++ {
+	logged := func() []string {
+		var out []string
+		for _, o := range l.out {
+			if strings.HasPrefix(o, "log: ") {
+				out = append(out, o)
+			}
+		}
+		return out
+	}
+	for i := 0; i < 1000 && len(logged()) == 0; i++ {
 		r.Advance(4 * time.Millisecond)
 		if i%4 == 3 {
 			if err := r.Frame(); err != nil {
@@ -56,8 +73,8 @@ func TestVideoChrome(t *testing.T) {
 			}
 		}
 	}
-	if got := strings.Join(l.out, "\n"); got != "log: "+strings.TrimSuffix(string(want), "\n") {
-		t.Fatalf("logged %q", l.out)
+	if got := strings.Join(logged(), "\n"); got != "log: "+strings.TrimSuffix(string(want), "\n") {
+		t.Errorf("logged %q", l.out)
 	}
 	img := r.Page().Image()
 	b := shot.Bounds()

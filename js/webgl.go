@@ -384,6 +384,12 @@ func (r *Runtime) webglHost(set func(string, func(c wjs.FunctionCall) (wjs.Value
 					return undef, nil
 				}
 				src, w, h, d = gpu.Source{Pix: p, Kind: gpu.PremultipliedBytes, Stride: st}, iw, ih, 1
+			case "video":
+				p, iw, ih := r.videoTexture(r.anyNode(uint32(num(a(12)))))
+				if p == nil {
+					return undef, nil
+				}
+				src, w, h, d = gpu.Source{Pix: p, Kind: gpu.PremultipliedBytes, Stride: 4 * iw}, iw, ih, 1
 			case "canvas":
 				r.snapshot(uint32(num(a(12))))
 				cx := r.anyNode(uint32(num(a(12)))).Canvas2D()

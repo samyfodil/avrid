@@ -311,7 +311,11 @@ function source(o, what, iface = C2D) {
 		if (!b) throw new DOMException(fail(what, iface, 'The image source is detached.'), 'InvalidStateError');
 		return ['data', b.data, b.width, b.height, !!b.tainted];
 	}
-	if ((g.HTMLVideoElement && o instanceof g.HTMLVideoElement) || (g.SVGImageElement && o instanceof g.SVGImageElement)) return null;
+	if (g.HTMLVideoElement && o instanceof g.HTMLVideoElement) {
+		const v = shared.videoImage?.(o);
+		return v ? ['video', api.ref(o), v[0], v[1], v[2]] : null;
+	}
+	if (g.SVGImageElement && o instanceof g.SVGImageElement) return null;
 	throw new TypeError(fail(what, iface, `The provided value is not of type '${imageTypes}'.`));
 }
 
@@ -1050,7 +1054,8 @@ async function createImageBitmap(img, ...a) {
 	const s = source(img, 'createImageBitmap');
 	// ThrowExceptionForStatus: an image with nothing to draw yet is not
 	// usable.
-	if (!s && img instanceof g.HTMLImageElement) throw new DOMException("Failed to execute 'createImageBitmap' on 'Window': The image source is not usable.", 'InvalidStateError');
+	if (!s && (img instanceof g.HTMLImageElement || g.HTMLVideoElement && img instanceof g.HTMLVideoElement))
+		throw new DOMException("Failed to execute 'createImageBitmap' on 'Window': The image source is not usable.", 'InvalidStateError');
 	if (!s) throw new DOMException("Failed to execute 'createImageBitmap' on 'Window': The source image could not be decoded.", 'InvalidStateError');
 	const c = contextFor(backing(s[2], s[3]));
 	c.drawImage(img, 0, 0);

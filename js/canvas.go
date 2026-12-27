@@ -473,6 +473,10 @@ func (r *Runtime) canvasHost(set func(string, func(c wjs.FunctionCall) (wjs.Valu
 			pix, w, h, stride, err := r.anyNode(uint32(f)).ImagePixels()
 			pending = errors.Is(err, page.ErrPending)
 			return pix, w, h, stride, err == nil
+		case "video":
+			f, _ := v.ToNumber()
+			pix, w, h, stride := r.anyNode(uint32(f)).VideoPixels()
+			return pix, w, h, stride, pix != nil
 		case "data":
 			b, _ := r.vm.Bytes(v)
 			return b, 0, 0, 0, true

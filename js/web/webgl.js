@@ -221,6 +221,10 @@ function texImage(c, op, target, level, x, y, internal, format, a) {
 		call(type, 0, 0, 'image', api.ref(src));
 	} else if (src instanceof g.HTMLCanvasElement) {
 		call(type, 0, 0, 'canvas', api.ref(src));
+	} else if (g.HTMLVideoElement && src instanceof g.HTMLVideoElement) {
+		const v = shared.videoImage?.(src);
+		if (v?.[2]) throw crossOrigin('The video element contains cross-origin data, and may not be loaded.');
+		if (v) call(type, 0, 0, 'video', api.ref(src));
 	} else if (g.ImageBitmap && src instanceof g.ImageBitmap) {
 		// A bitmap's own options, not the pixel store, say how it is
 		// oriented and whether it is premultiplied.
@@ -947,6 +951,10 @@ function texSource(c, src, fits, load) {
 		load(0, 0, 'image', api.ref(src));
 	} else if (src instanceof g.HTMLCanvasElement) {
 		load(0, 0, 'canvas', api.ref(src));
+	} else if (g.HTMLVideoElement && src instanceof g.HTMLVideoElement) {
+		const v = shared.videoImage?.(src);
+		if (v?.[2]) throw crossOrigin('The video element contains cross-origin data, and may not be loaded.');
+		if (v) load(0, 0, 'video', api.ref(src));
 	} else if (g.ImageBitmap && src instanceof g.ImageBitmap) {
 		const b = shared.bitmapOf?.(src), s = states.get(c);
 		if (!b) return;

@@ -42,6 +42,22 @@ func (r *Runtime) videoPlayer(mf *mediaFile) *video.Player {
 	return mf.player
 }
 
+// videoTexture is the picture video element n shows as Chrome uploads it
+// to a texture, opaque RGBA w×h; nil if it shows none.
+func (r *Runtime) videoTexture(n page.Node) (pix []byte, w, h int) {
+	mf := r.videoOf[n.Handle()]
+	if mf == nil || mf.player == nil || mf.shown < 0 {
+		return nil, 0, 0
+	}
+	pic, ok := mf.player.Picture(mf.shown)
+	if !ok {
+		return nil, 0, 0
+	}
+	pix = make([]byte, 4*pic.W*pic.H)
+	video.Smooth(pic, pix, 4*pic.W)
+	return pix, pic.W, pic.H
+}
+
 // secs is s seconds as a media time.
 func secs(s float64) media.Time {
 	if math.IsNaN(s) {
@@ -114,12 +130,18 @@ func (r *Runtime) mediaHost(set func(string, func(c wjs.FunctionCall) (wjs.Value
 		f, _ := c.Argument(0).ToNumber()
 		if mf := r.media[int(f)]; mf != nil && mf.player != nil {
 			mf.player.Close()
+			for h, m := range r.videoOf {
+				if m == mf {
+					delete(r.videoOf, h)
+				}
+			}
 		}
 		delete(r.media, int(f))
 		return wjs.Value{}, nil
 	})
 	// videoAt(el, file, t, a, b, frame available, poster flag) has video
-	// element el show file's picture, as web.js's videoFrames reports.
+	// element el show file's picture, as web.js's videoFrames reports, and
+	// is the picture's size, if it has one.
 	set("videoAt", func(c wjs.FunctionCall) (wjs.Value, error) {
 		f := func(i int) float64 {
 			v, err := c.Argument(i).ToNumber()
@@ -137,9 +159,17 @@ func (r *Runtime) mediaHost(set func(string, func(c wjs.FunctionCall) (wjs.Value
 		}
 		t := &mf.f.Tracks[mf.track]
 		n.SetVideoState(t.Width, t.Height, poster, avail)
-		if avail {
-			a, b := secs(f(3)), secs(f(4))
-			r.showVideo(n, mf, secs(f(2)), a, b, a != b)
+		if r.videoOf == nil {
+			r.videoOf = map[uint32]*mediaFile{}
+		}
+		r.videoOf[n.Handle()] = mf
+		if !avail {
+			return wjs.Value{}, nil
+		}
+		a, b := secs(f(3)), secs(f(4))
+		r.showVideo(n, mf, secs(f(2)), a, b, a != b)
+		if pix, w, h, _ := n.VideoPixels(); pix != nil {
+			return r.val([]any{w, h}), nil
 		}
 		return wjs.Value{}, nil
 	})

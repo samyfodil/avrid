@@ -439,6 +439,12 @@ class GPUQueue {
 		} else if (o instanceof g.HTMLImageElement) from = ['image', api.ref(o)];
 		else if (o instanceof g.HTMLCanvasElement) from = ['canvas', api.ref(o)];
 		else if (shared.offscreenOf?.(o)) from = ['canvas', api.ref(shared.offscreenOf(o))];
+		else if (g.HTMLVideoElement && o instanceof g.HTMLVideoElement) {
+			const v = shared.videoImage?.(o);
+			if (v?.[2]) throw new g.DOMException("Failed to execute 'copyExternalImageToTexture' on 'GPUQueue': The external image is tainted by cross-origin data.", 'SecurityError');
+			if (!v) return;
+			from = ['video', api.ref(o)];
+		}
 		else {
 			deviceError(s.dev, 'webgpu: copyExternalImageToTexture from this source is not supported yet');
 			return;

@@ -3,6 +3,7 @@ package video
 import (
 	"crypto/md5"
 	"encoding/hex"
+	"image/png"
 	"math/rand/v2"
 	"os"
 	"strings"
@@ -138,4 +139,45 @@ func TestMatrix(t *testing.T) {
 			t.Errorf("Matrix(%+v) = %v, want %v", c.c, *got, *c.want)
 		}
 	}
+}
+
+// TestSmooth converts a frame as Chrome uploads it to a WebGL texture,
+// against the texture Chrome 143 read back, testdata/gop-gl.png: its
+// GPU's precision leaves a few pixels a level apart.
+func TestSmooth(t *testing.T) {
+	p, _ := open(t, "gop")
+	f, err := os.Open("testdata/gop-gl.png")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, err := png.Decode(f)
+	f.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	pic, ok := p.Picture(p.At(350000))
+	if !ok {
+		t.Fatal(p.Err())
+	}
+	out := make([]byte, 4*pic.W*pic.H)
+	Smooth(pic, out, 4*pic.W)
+	off := 0
+	for y := range pic.H {
+		for x := range pic.W {
+			r, g, b, _ := want.At(x, y).RGBA()
+			for k, w := range []uint32{r >> 8, g >> 8, b >> 8} {
+				d := int(out[4*(y*pic.W+x)+k]) - int(w)
+				if d < -1 || d > 1 {
+					t.Fatalf("(%d, %d) channel %d: %d, want %d", x, y, k, out[4*(y*pic.W+x)+k], w)
+				}
+				if d != 0 {
+					off++
+				}
+			}
+		}
+	}
+	if off > pic.W*pic.H/100 {
+		t.Errorf("%d channels a level off", off)
+	}
+	t.Logf("%d of %d channels a level off", off, 3*pic.W*pic.H)
 }

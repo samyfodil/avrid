@@ -131,14 +131,15 @@ func (p *Page) videoImages(res *layout.Resources, a *pagemem.Arena) {
 	if res.Images.Cap() == 0 {
 		res.Images = pagemem.NewVec[layout.ImageEntry](a, len(p.videos))
 	}
-	added := false
+	// The entries before sorted is pushed onto are sorted.
+	sorted := res.Images.Len()
 	for id, v := range p.videos {
 		n := p.NodeOf(id)
 		if n.p == nil || n.ref() == 0 {
 			continue
 		}
 		ref := n.ref()
-		imgs := res.Images.Slice()
+		imgs := res.Images.Slice()[:sorted]
 		i, found := slices.BinarySearchFunc(imgs, ref, func(e layout.ImageEntry, r dom.Ref) int { return cmp.Compare(e.Node, r) })
 		if found && (v.poster || !v.frame) {
 			continue
@@ -158,9 +159,8 @@ func (p *Page) videoImages(res *layout.Resources, a *pagemem.Arena) {
 			continue
 		}
 		res.Images.Push(e)
-		added = true
 	}
-	if added {
+	if res.Images.Len() > sorted {
 		slices.SortFunc(res.Images.Slice(), func(a, b layout.ImageEntry) int { return cmp.Compare(a.Node, b.Node) })
 	}
 }

@@ -640,6 +640,8 @@ type Runtime struct {
 	// videoFrames shows before each frame.
 	hadVideo    bool
 	videoFrames wjs.Value
+	// videoOf is the file each video element shows, by its Handle.
+	videoOf map[uint32]*mediaFile
 	// mse are the demuxers of the page's MediaSources and their source
 	// buffers, by id.
 	mse   map[int]any

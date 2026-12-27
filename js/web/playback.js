@@ -958,12 +958,24 @@ shared.videoFrames = () => {
 			h.videoAt(ref(el), 0, 0, 0, 0, false, true);
 			continue;
 		}
-		if (!H.connected(ref(el))) continue;
-		const t = mediaTime(st);
-		const playing = st.anchor !== null && !st.ended && st.rate > 0;
-		const a = playing ? t + vsync * st.rate : t, b = playing ? t + 2 * vsync * st.rate : t;
-		h.videoAt(ref(el), st.file, t, a, b, st.readyMax >= CURRENT, st.poster);
+		if (H.connected(ref(el))) showFrame(el, st);
 	}
+};
+function showFrame(el, st) {
+	const t = mediaTime(st);
+	const playing = st.anchor !== null && !st.ended && st.rate > 0;
+	const a = playing ? t + vsync * st.rate : t, b = playing ? t + 2 * vsync * st.rate : t;
+	return h.videoAt(ref(el), st.file, t, a, b, st.readyMax >= CURRENT, st.poster);
+}
+// videoImage is video el as an image source: the size of the frame it
+// shows and whether it is from another origin without CORS, or null
+// before it has one, as HTMLVideoElement::GetSourceImageForCanvas has
+// nothing then.
+shared.videoImage = el => {
+	const st = state(el);
+	if (!st.file || !st.hasVideo || st.readyMax < CURRENT) return null;
+	const s = showFrame(el, st);
+	return s ? [s[0], s[1], st.opaque] : null;
 };
 
 // loadingFailed is HTMLMediaElement::MediaLoadingFailed: a failed source

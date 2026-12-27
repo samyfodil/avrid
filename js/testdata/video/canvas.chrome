@@ -1,0 +1,5 @@
+before drawn
+bitmap early InvalidStateError: Failed to execute 'createImageBitmap' on 'Window': The image source is not usable.
+bitmap 64 48
+gl 0 253,0,0,255,255,1,0,255
+2d 253,0,0,255,255,1,0,255 2873780296
