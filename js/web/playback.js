@@ -310,7 +310,7 @@ function mseUpdate(el) {
 	const st = state(el);
 	if (!st.mse || st.readyState < METADATA) return;
 	if (st.pipeSeeking) {
-		if (!st.seekTask && mseHas(st, st.pos)) completeSeek(el);
+		if (!st.seekTask && mseHas(st, st.pos)) prerollSeek(el);
 		return;
 	}
 	if (st.anchor !== null) rebase(st);
@@ -1130,7 +1130,22 @@ function seek(el, time) {
 		st.seekTask = 0;
 		if (st.gen !== gen || !st.pipeSeeking || st.readyState < METADATA) return;
 		// A MediaSource's seek waits for data at its time.
-		if (!st.mse || mseHas(st, st.pos)) completeSeek(el);
+		if (!st.mse || mseHas(st, st.pos)) prerollSeek(el);
+	});
+}
+// prerollSeek has the pipeline decode the frame at the seek's time. One
+// of another size has WebMediaPlayerImpl::OnVideoNaturalSizeChange queue
+// resize while the element still seeks, and the seek completes in a task
+// after it, as Chrome's renderer prerolls before the seek completes.
+function prerollSeek(el) {
+	const st = state(el);
+	const w = st.width, h = st.height;
+	if ((st.file || st.mse) && st.hasVideo) showFrame(el, st);
+	if (w === st.width && h === st.height) return completeSeek(el);
+	const gen = st.gen;
+	st.seekTask = task(() => {
+		st.seekTask = 0;
+		if (st.gen === gen && st.pipeSeeking) completeSeek(el);
 	});
 }
 function completeSeek(el) {

@@ -31,24 +31,24 @@ vhlg.webm 0 32 24 32 24
 v440.webm 0 32 24 32 24 error 3
 vbad1.webm 0 32 24 32 24 error 3
 vresize.webm 0.15 282 173 282 173
-v440.webm resize 32x24
+v440.webm resize 32x24 4
 v440.webm loadedmetadata 32x24 4
 v440.webm loadeddata 32x24 4
 v440.webm canplay 32x24 4
 v440.webm canplaythrough 32x24 4
 v440.webm error 32x24 4 PipelineStatus::PIPELINE_ERROR_DECODE
-vbad1.webm resize 32x24
+vbad1.webm resize 32x24 4
 vbad1.webm loadedmetadata 32x24 4
 vbad1.webm loadeddata 32x24 4
 vbad1.webm canplay 32x24 4
 vbad1.webm canplaythrough 32x24 4
 vbad1.webm error 32x24 4 PipelineStatus::PIPELINE_ERROR_DECODE
-vresize.webm resize 352x288
+vresize.webm resize 352x288 4
 vresize.webm loadedmetadata 352x288 4
 vresize.webm loadeddata 352x288 4
 vresize.webm canplay 352x288 1
 vresize.webm canplaythrough 352x288 1
-vresize.webm resize 282x173
+vresize.webm resize 282x173 1
 vresize.webm seeked 282x173 4
 vresize.webm canplay 282x173 4
 vresize.webm canplaythrough 282x173 4

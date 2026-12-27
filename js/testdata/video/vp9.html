@@ -22,7 +22,7 @@ for (const v of vs) {
 	v.muted = true;
 	if (/440|resize|bad/.test(v.getAttribute('src'))) {
 		ev.set(v, []);
-		for (const e of ['loadedmetadata', 'loadeddata', 'canplay', 'canplaythrough', 'resize', 'error', 'seeked']) v.addEventListener(e, () => ev.get(v).push(v.getAttribute('src') + ' ' + e + ' ' + v.videoWidth + 'x' + v.videoHeight + (e === 'resize' ? '' : ' ' + v.readyState) + (v.error ? ' ' + v.error.message : '')));
+		for (const e of ['loadedmetadata', 'loadeddata', 'canplay', 'canplaythrough', 'resize', 'error', 'seeked']) v.addEventListener(e, () => ev.get(v).push(v.getAttribute('src') + ' ' + e + ' ' + v.videoWidth + 'x' + v.videoHeight + ' ' + v.readyState + (v.error ? ' ' + v.error.message : '')));
 	}
 	v.addEventListener('error', done, { once: true });
 	if (/440|bad/.test(v.getAttribute('src'))) continue;
