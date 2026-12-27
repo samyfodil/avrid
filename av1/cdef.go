@@ -1,6 +1,10 @@
 package av1
 
-import "math/bits"
+import (
+	"math/bits"
+
+	"github.com/samyfodil/avrid/kern"
+)
 
 // cdefInput is the decoder state the CDEF process (7.15) reads besides the
 // sample planes.
@@ -42,6 +46,7 @@ func cdefFrame[T pixel](dst [3][]T, dstStride [3]int, src [3][]T, srcStride [3]i
 	coeffShift := in.bitDepth - 8
 	cw, ch := lumaW>>in.subX, lumaH>>in.subY
 	bw, bh := 8>>in.subX, 8>>in.subY
+	var tmp [144]int16
 	for r := 0; r < in.miRows; r += 2 {
 		sk0 := in.skips[r*in.miCols:]
 		sk1 := in.skips[(r+1)*in.miCols:]
@@ -73,8 +78,8 @@ func cdefFrame[T pixel](dst [3][]T, dstStride [3]int, src [3][]T, srcStride [3]i
 				priStr = (priStr*(4+varStr) + 8) >> 4
 			}
 			if priStr|secStr != 0 {
-				cdefFilter(dst[0], dstStride[0], src[0], srcStride[0], x0, y0, 8, 8, lumaW, lumaH,
-					priStr, secStr, c.Damping+coeffShift, dir, coeffShift)
+				cdefBlock(dst[0], dstStride[0], src[0], srcStride[0], x0, y0, 8, 8, lumaW, lumaH,
+					priStr, secStr, c.Damping+coeffShift, dir, coeffShift, &tmp)
 			}
 			if in.numPlanes == 1 {
 				continue
@@ -90,8 +95,8 @@ func cdefFrame[T pixel](dst [3][]T, dstStride [3]int, src [3][]T, srcStride [3]i
 			}
 			cx, cy := x0>>in.subX, y0>>in.subY
 			for p := 1; p < 3; p++ {
-				cdefFilter(dst[p], dstStride[p], src[p], srcStride[p], cx, cy, bw, bh, cw, ch,
-					priStr, secStr, c.Damping+coeffShift-1, dir, coeffShift)
+				cdefBlock(dst[p], dstStride[p], src[p], srcStride[p], cx, cy, bw, bh, cw, ch,
+					priStr, secStr, c.Damping+coeffShift-1, dir, coeffShift, &tmp)
 			}
 		}
 	}
@@ -147,6 +152,45 @@ func cdefDirection[T pixel](src []T, stride, x0, y0, bitDepth int) (yDir, varian
 		}
 	}
 	return yDir, (bestCost - cost[(yDir+4)&7]) >> 10
+}
+
+// cdefBlock filters a block as cdefFilter does, 8-bit samples through
+// kern.AV1Cdef.
+func cdefBlock[T pixel](dst []T, dstStride int, src []T, srcStride int, x0, y0, w, h, planeW, planeH, priStr, secStr, damping, dir, coeffShift int, tmp *[144]int16) {
+	if !bytePixels[T]() {
+		cdefFilter(dst, dstStride, src, srcStride, x0, y0, w, h, planeW, planeH, priStr, secStr, damping, dir, coeffShift)
+		return
+	}
+	const bs = kern.AV1CdefStride
+	if x0 >= 2 && y0 >= 2 && x0+w+2 <= planeW && y0+h+2 <= planeH {
+		for i := range h + 4 {
+			s := src[(y0+i-2)*srcStride+x0-2:][:w+4]
+			row := tmp[i*bs:][:w+4]
+			for j, v := range s {
+				row[j] = int16(v)
+			}
+		}
+	} else {
+		for i := range h + 4 {
+			y := y0 + i - 2
+			row := tmp[i*bs:][:w+4]
+			if y < 0 || y >= planeH {
+				for j := range row {
+					row[j] = kern.AV1CdefUnavailable
+				}
+				continue
+			}
+			s := src[y*srcStride:]
+			for j := range row {
+				if x := x0 + j - 2; x < 0 || x >= planeW {
+					row[j] = kern.AV1CdefUnavailable
+				} else {
+					row[j] = int16(s[x])
+				}
+			}
+		}
+	}
+	kern.AV1Cdef(asBytes(dst), y0*dstStride+x0, dstStride, tmp, w, h, priStr, secStr, damping, dir)
 }
 
 // cdefFilter is the CDEF filter process (7.15.3) for the w by h block at
