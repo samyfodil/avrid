@@ -376,3 +376,113 @@ chroma_irows:
 
 chroma_done:
 	RET
+
+// VP8SIMPLE is the simple filter: V20 is 0xff where 2|p0-q0| + |p1-q1|>>1
+// is at most lim, and there p0 and q0 move by a = 3(q0-p0) + (p1-q1).
+#define VP8SIMPLE(lim) \
+	VUQSUB V4.B16, V3.B16, V20.B16; \
+	VUQSUB V3.B16, V4.B16, V21.B16; \
+	VORR   V21.B16, V20.B16, V20.B16; \
+	VUQADD V20.B16, V20.B16, V20.B16; \
+	VUQSUB V5.B16, V2.B16, V21.B16; \
+	VUQSUB V2.B16, V5.B16, V22.B16; \
+	VORR   V22.B16, V21.B16, V21.B16; \
+	VUSHR  $1, V21.B16, V21.B16; \
+	VUQADD V21.B16, V20.B16, V20.B16; \
+	VCMHS  V20.B16, lim.B16, V20.B16; \
+	VEOR   V28.B16, V2.B16, V2.B16; \
+	VEOR   V28.B16, V3.B16, V3.B16; \
+	VEOR   V28.B16, V4.B16, V4.B16; \
+	VEOR   V28.B16, V5.B16, V5.B16; \
+	VSQSUB V5.B16, V2.B16, V16.B16; \
+	VSQSUB V3.B16, V4.B16, V17.B16; \
+	VSQADD V17.B16, V16.B16, V16.B16; \
+	VSQADD V17.B16, V16.B16, V16.B16; \
+	VSQADD V17.B16, V16.B16, V16.B16; \
+	VAND   V20.B16, V16.B16, V16.B16; \
+	VSQADD V29.B16, V16.B16, V17.B16; \
+	VSQADD V30.B16, V16.B16, V18.B16; \
+	VSSHR  $3, V17.B16, V17.B16; \
+	VSSHR  $3, V18.B16, V18.B16; \
+	VSQADD V17.B16, V3.B16, V3.B16; \
+	VSQSUB V18.B16, V4.B16, V4.B16; \
+	VEOR   V28.B16, V2.B16, V2.B16; \
+	VEOR   V28.B16, V3.B16, V3.B16; \
+	VEOR   V28.B16, V4.B16, V4.B16; \
+	VEOR   V28.B16, V5.B16, V5.B16
+
+// func vp8SimpleY(p *byte, stride, edges, limit int)
+TEXT ·vp8SimpleY(SB), NOSPLIT, $0-32
+	MOVD  p+0(FP), R0
+	MOVD  stride+8(FP), R2
+	MOVD  edges+16(FP), R3
+	MOVD  limit+24(FP), R4
+	VDUP  R4, V24.B16
+	ADD   $4, R4
+	VDUP  R4, V25.B16
+	VMOVI $128, V28.B16
+	VMOVI $3, V29.B16
+	VMOVI $4, V30.B16
+	LSL   $3, R2, R11
+
+	TBZ  $0, R3, simple_icols
+	SUB  $4, R0, R7
+	ADD  R11, R7, R8
+	MOVD R7, R9
+	MOVD R8, R10
+	VP8LOAD(R7, R8)
+	VP8TRANSPOSE
+	VP8SIMPLE(V25)
+	VP8STORECOLS(R9, R10)
+
+simple_icols:
+	TBZ  $2, R3, simple_top
+	MOVD R0, R12
+	MOVD $3, R13
+
+simple_icol:
+	MOVD R12, R7
+	ADD  R11, R12, R8
+	MOVD R7, R9
+	MOVD R8, R10
+	VP8LOAD(R7, R8)
+	VP8TRANSPOSE
+	VP8SIMPLE(V24)
+	VP8STORECOLS(R9, R10)
+	ADD  $4, R12
+	SUBS $1, R13
+	BNE  simple_icol
+
+simple_top:
+	TBZ $1, R3, simple_irows
+	SUB R2<<1, R0, R7
+	ADD R2, R7, R9
+	VLD1.P (R7)(R2), [V2.B16]
+	VLD1.P (R7)(R2), [V3.B16]
+	VLD1.P (R7)(R2), [V4.B16]
+	VLD1   (R7), [V5.B16]
+	VP8SIMPLE(V25)
+	VST1.P [V3.B16], (R9)(R2)
+	VST1   [V4.B16], (R9)
+
+simple_irows:
+	TBZ  $2, R3, simple_done
+	ADD  R2<<1, R0, R12
+	MOVD $3, R13
+
+simple_irow:
+	MOVD R12, R7
+	ADD  R2, R12, R9
+	VLD1.P (R7)(R2), [V2.B16]
+	VLD1.P (R7)(R2), [V3.B16]
+	VLD1.P (R7)(R2), [V4.B16]
+	VLD1   (R7), [V5.B16]
+	VP8SIMPLE(V24)
+	VST1.P [V3.B16], (R9)(R2)
+	VST1   [V4.B16], (R9)
+	ADD  R2<<2, R12
+	SUBS $1, R13
+	BNE  simple_irow
+
+simple_done:
+	RET

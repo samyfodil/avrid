@@ -153,6 +153,68 @@ func TestVP8FilterOutside(t *testing.T) {
 	}
 }
 
+// checkVP8Simple filters a random luma macroblock through VP8SimpleFilter
+// and checks it against the reference, guarded as checkVP8Filter is. It
+// reports whether the filter changed any pixel.
+func checkVP8Simple(t *testing.T, r *rand.Rand, guard int) bool {
+	t.Helper()
+	edges := r.IntN(8)
+	stride := 16 + r.IntN(71)
+	i := 0
+	if edges&VP8Top != 0 {
+		i = 4 * stride
+	}
+	if edges&VP8Left != 0 {
+		i = max(i, 4)
+	}
+	if guard != 2 {
+		i += r.IntN(3) * r.IntN(2*stride)
+	}
+	size := i + 15*stride + 16
+	if guard == 0 {
+		size += r.IntN(3) * r.IntN(100)
+	}
+	var y []byte
+	switch guard {
+	case 1:
+		y = guarded(t, size)
+	case 2:
+		y = guardedFront(t, size)
+	default:
+		y = make([]byte, size)
+	}
+	randFilterPlane(r, y, stride)
+	limit, _, _ := randFilterThresholds(r)
+	want, before := bytes.Clone(y), bytes.Clone(y)
+	VP8SimpleFilter(y, i, stride, edges, limit)
+	vp8SimpleRef(want, i, stride, edges, limit)
+	if !bytes.Equal(y, want) {
+		t.Fatalf("VP8SimpleFilter stride %d at %d, edges %d, limit %d: differs from the reference", stride, i, edges, limit)
+	}
+	return !bytes.Equal(y, before)
+}
+
+func TestVP8Simple(t *testing.T) {
+	r := rand.New(rand.NewPCG(3, 4))
+	changed := 0
+	const runs = 3000
+	for k := range runs {
+		if checkVP8Simple(t, r, k%3) {
+			changed++
+		}
+	}
+	if changed < runs/4 {
+		t.Errorf("the filter changed only %d of %d macroblocks", changed, runs)
+	}
+}
+
+func FuzzVP8Simple(f *testing.F) {
+	f.Add(uint64(1))
+	f.Fuzz(func(t *testing.T, seed uint64) {
+		checkVP8Simple(t, rand.New(rand.NewPCG(seed, 10)), 0)
+	})
+}
+
 func FuzzVP8Filter(f *testing.F) {
 	f.Add(uint64(1))
 	f.Fuzz(func(t *testing.T, seed uint64) {
@@ -208,5 +270,21 @@ func BenchmarkVP8Filter(b *testing.B) {
 func BenchmarkVP8FilterRef(b *testing.B) {
 	benchVP8Filter(b, func(y, u, v []byte, ys, cs int) {
 		vp8FilterStrip(y, u, v, ys, cs, vp8FilterLumaRef, vp8FilterChromaRef)
+	})
+}
+
+func BenchmarkVP8Simple(b *testing.B) {
+	benchVP8Filter(b, func(y, u, v []byte, ys, cs int) {
+		for mbx := range 40 {
+			VP8SimpleFilter(y, 4*ys+16*mbx, ys, VP8Top|VP8Inner|VP8Left*min(mbx, 1), 40)
+		}
+	})
+}
+
+func BenchmarkVP8SimpleRef(b *testing.B) {
+	benchVP8Filter(b, func(y, u, v []byte, ys, cs int) {
+		for mbx := range 40 {
+			vp8SimpleRef(y, 4*ys+16*mbx, ys, VP8Top|VP8Inner|VP8Left*min(mbx, 1), 40)
+		}
 	})
 }

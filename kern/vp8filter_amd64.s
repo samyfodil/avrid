@@ -504,3 +504,126 @@ chroma_irows:
 
 chroma_done:
 	RET
+
+// VP8SIMPLE is the simple filter: X8 is 0xff where 2|p0-q0| + |p1-q1|>>1
+// is at most the limit PSHUFD's lim picks from R8, and there p0 and q0
+// move by a = 3(q0-p0) + (p1-q1).
+#define VP8SIMPLE(lim) \
+	MOVO    X3, X8; \
+	PSUBUSB X4, X8; \
+	MOVO    X4, X11; \
+	PSUBUSB X3, X11; \
+	POR     X11, X8; \
+	PADDUSB X8, X8; \
+	MOVO    X2, X11; \
+	PSUBUSB X5, X11; \
+	MOVO    X5, X12; \
+	PSUBUSB X2, X12; \
+	POR     X12, X11; \
+	MOVOU   vp8Consts<>+96(SB), X13; \
+	PAND    X13, X11; \
+	PSRLW   $1, X11; \
+	PADDUSB X11, X8; \
+	MOVQ    R8, X12; \
+	PSHUFD  lim, X12, X12; \
+	PSUBUSB X12, X8; \
+	PXOR    X12, X12; \
+	PCMPEQB X12, X8; \
+	MOVOU   vp8Consts<>+0(SB), X15; \
+	PXOR    X15, X2; \
+	PXOR    X15, X3; \
+	PXOR    X15, X4; \
+	PXOR    X15, X5; \
+	MOVO    X2, X10; \
+	PSUBSB  X5, X10; \
+	MOVO    X4, X11; \
+	PSUBSB  X3, X11; \
+	PADDSB  X11, X10; \
+	PADDSB  X11, X10; \
+	PADDSB  X11, X10; \
+	PAND    X8, X10; \
+	MOVOU   vp8Consts<>+16(SB), X12; \
+	PADDSB  X10, X12; \
+	MOVOU   vp8Consts<>+32(SB), X13; \
+	PADDSB  X10, X13; \
+	VP8SHR3(X12, X10, X11); \
+	PADDSB  X10, X3; \
+	VP8SHR3(X13, X10, X11); \
+	PSUBSB  X10, X4; \
+	PXOR    X15, X2; \
+	PXOR    X15, X3; \
+	PXOR    X15, X4; \
+	PXOR    X15, X5
+
+// func vp8SimpleY(p *byte, stride, edges, limit int)
+TEXT ·vp8SimpleY(SB), NOSPLIT, $0-32
+	MOVQ p+0(FP), DI
+	MOVQ stride+8(FP), SI
+	MOVQ edges+16(FP), DX
+	MOVQ limit+24(FP), R8
+	XORQ R9, R9
+	XORQ AX, AX
+	VP8THRESHOLDS
+	LEAQ (SI)(SI*2), BX
+
+	TESTQ $1, DX
+	JZ    simple_icols
+	LEAQ  -4(DI), AX
+	LEAQ  (AX)(SI*4), R10
+	LEAQ  (R10)(SI*4), R11
+	LEAQ  (R11)(SI*4), R12
+	VP8LOADCOLS(AX, R10, R11, R12)
+	VP8SIMPLE($0x55)
+	VP8STORECOLS(AX, R10, R11, R12)
+
+simple_icols:
+	TESTQ $4, DX
+	JZ    simple_top
+	MOVQ  DI, AX
+	MOVQ  $3, CX
+
+simple_icol:
+	LEAQ (AX)(SI*4), R10
+	LEAQ (R10)(SI*4), R11
+	LEAQ (R11)(SI*4), R12
+	VP8LOADCOLS(AX, R10, R11, R12)
+	VP8SIMPLE($0x00)
+	VP8STORECOLS(AX, R10, R11, R12)
+	ADDQ $4, AX
+	DECQ CX
+	JNZ  simple_icol
+
+simple_top:
+	TESTQ $2, DX
+	JZ    simple_irows
+	MOVQ  DI, AX
+	SUBQ  SI, AX
+	SUBQ  SI, AX
+	MOVOU (AX), X2
+	MOVOU (AX)(SI*1), X3
+	MOVOU (DI), X4
+	MOVOU (DI)(SI*1), X5
+	VP8SIMPLE($0x55)
+	MOVOU X3, (AX)(SI*1)
+	MOVOU X4, (DI)
+
+simple_irows:
+	TESTQ $4, DX
+	JZ    simple_done
+	LEAQ  (DI)(SI*2), AX
+	MOVQ  $3, CX
+
+simple_irow:
+	MOVOU (AX), X2
+	MOVOU (AX)(SI*1), X3
+	MOVOU (AX)(SI*2), X4
+	MOVOU (AX)(BX*1), X5
+	VP8SIMPLE($0x00)
+	MOVOU X3, (AX)(SI*1)
+	MOVOU X4, (AX)(SI*2)
+	LEAQ  (AX)(SI*4), AX
+	DECQ  CX
+	JNZ   simple_irow
+
+simple_done:
+	RET

@@ -13,3 +13,8 @@ func vp8FilterY(p *byte, stride, edges, limit, ilevel, hev int)
 //
 //go:noescape
 func vp8FilterUV(u, v *byte, stride, edges, limit, ilevel, hev int)
+
+// vp8SimpleY is VP8SimpleFilter's kernel, for limits vp8FilterFits passes.
+//
+//go:noescape
+func vp8SimpleY(p *byte, stride, edges, limit int)

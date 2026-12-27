@@ -42,6 +42,58 @@ func VP8FilterChroma(u, v []byte, i, stride, edges, limit, ilevel, hev int) {
 	vp8FilterChromaRef(u, v, i, stride, edges, limit, ilevel, hev)
 }
 
+// VP8SimpleFilter runs VP8's simple loop filter (RFC 6386 section 15.2,
+// as libvpx's vp8_loop_filter_simple_mbv, bv, mbh and bh) on the 16×16
+// luma macroblock at y[i], edges as VP8FilterLuma takes them and in its
+// order: a pixel pair across an edge is filtered where
+// 4|p0-q0| + |p1-q1| <= 2*limit+1, limit+4 on macroblock edges, moving p0
+// and q0 alone. y holds what VP8FilterLuma needs.
+func VP8SimpleFilter(y []byte, i, stride, edges, limit int) {
+	if !vp8FilterInside(len(y), i, stride, 16, edges) {
+		panic("kern: VP8SimpleFilter outside its buffer")
+	}
+	if vp8FilterAsm && vp8FilterFits(limit, 0, 0) {
+		vp8SimpleY(&y[i], stride, edges, limit)
+		return
+	}
+	vp8SimpleRef(y, i, stride, edges, limit)
+}
+
+func vp8SimpleRef(y []byte, i, stride, edges, limit int) {
+	if edges&VP8Left != 0 {
+		vp8SimpleEdge(y, i, stride, 1, limit+4)
+	}
+	if edges&VP8Inner != 0 {
+		for k := 4; k < 16; k += 4 {
+			vp8SimpleEdge(y, i+k, stride, 1, limit)
+		}
+	}
+	if edges&VP8Top != 0 {
+		vp8SimpleEdge(y, i, 1, stride, limit+4)
+	}
+	if edges&VP8Inner != 0 {
+		for k := 4; k < 16; k += 4 {
+			vp8SimpleEdge(y, i+k*stride, 1, stride, limit)
+		}
+	}
+}
+
+// vp8SimpleEdge is the simple filter across the 16 edge pixels from index,
+// iStep apart, with jStep across the edge.
+func vp8SimpleEdge(pix []byte, index, iStep, jStep, limit int) {
+	for n := 16; n > 0; n, index = n-1, index+iStep {
+		p1, p0 := int(pix[index-2*jStep]), int(pix[index-jStep])
+		q0, q1 := int(pix[index]), int(pix[index+jStep])
+		if 4*lfAbs(p0-q0)+lfAbs(p1-q1) > 2*limit+1 {
+			continue
+		}
+		a := 3*(q0-p0) + lfClamp(p1-q1, -128, 127)
+		a1, a2 := lfClamp((a+4)>>3, -16, 15), lfClamp((a+3)>>3, -16, 15)
+		pix[index-jStep] = lfPixel(p0 + a2)
+		pix[index] = lfPixel(q0 - a1)
+	}
+}
+
 func vp8FilterInside(n, i, stride, size, edges int) bool {
 	if i < 0 || stride < size || stride > n || i+(size-1)*stride+size > n {
 		return false
