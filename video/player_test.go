@@ -3,6 +3,7 @@ package video
 import (
 	"crypto/md5"
 	"encoding/hex"
+	"errors"
 	"image/png"
 	"math/rand/v2"
 	"os"
@@ -188,6 +189,42 @@ func TestPictureVP9(t *testing.T) {
 		rng := rand.New(rand.NewPCG(3, 4))
 		for range 40 {
 			check(rng.IntN(len(want)))
+		}
+	}
+}
+
+// TestOutOfMemory plays VP9 clips in page memory too small for them, from
+// where nothing fits to where they play: running out fails the video as
+// a decode error, never the page.
+func TestOutOfMemory(t *testing.T) {
+	for _, name := range []string{"vp9gop", "vp9alpha"} {
+		b, err := os.ReadFile("testdata/" + name + ".webm")
+		if err != nil {
+			t.Fatal(err)
+		}
+		f, err := media.Open(b)
+		if err != nil {
+			t.Fatal(err)
+		}
+		played := false
+		for size := 64 << 10; !played; size += 32 << 10 {
+			mem, err := pagemem.New(size)
+			if err != nil {
+				t.Fatal(err)
+			}
+			p := NewPlayer(f, 0, mem)
+			played = true
+			for i := range p.Frames() {
+				if _, ok := p.Picture(i); !ok {
+					if !errors.Is(p.Err(), ErrDecode) && !errors.Is(p.Err(), ErrFirstDecode) {
+						t.Fatalf("%s in %d bytes, frame %d: %v", name, size, i, p.Err())
+					}
+					played = false
+					break
+				}
+			}
+			p.Close()
+			mem.Close()
 		}
 	}
 }

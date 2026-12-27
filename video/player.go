@@ -385,15 +385,26 @@ func (p *Player) decode(i, from int) {
 			}
 			k := int(p.rank[fr.tag])
 			p.last = k
-			if k >= from {
-				p.hold(k, fr)
+			if k >= from && !p.hold(k, fr) {
+				p.err = ErrDecode
+				return
 			}
 		}
 	}
 }
 
-// hold copies the picture of shown frame k out of the decoder's buffers.
-func (p *Player) hold(k int, fr *frame) {
+// hold copies the picture of shown frame k out of the decoder's buffers;
+// false if page memory has no room for it, which fails the video as a
+// decoder out of memory does, not the page.
+func (p *Player) hold(k int, fr *frame) (ok bool) {
+	defer func() {
+		if r := recover(); r != nil {
+			if e, isErr := r.(error); !isErr || !errors.Is(e, pagemem.ErrOutOfMemory) {
+				panic(r)
+			}
+			ok = false
+		}
+	}()
 	h := &p.held[k%maxHeld]
 	bps := 1
 	if fr.depth > 8 {
@@ -433,7 +444,7 @@ func (p *Player) hold(k int, fr *frame) {
 	h.chroma, h.depth, h.matrix = fr.chroma, fr.depth, fr.matrix
 	if fr.uv || fr.msb {
 		copyHW(h, fr, cw, ch)
-		return
+		return true
 	}
 	for y := range fr.h {
 		copy(h.y[y*ys:(y+1)*ys], fr.y[y*fr.yStride:])
@@ -442,6 +453,7 @@ func (p *Player) hold(k int, fr *frame) {
 		copy(h.u[y*cs:(y+1)*cs], fr.u[y*fr.cStride:])
 		copy(h.v[y*cs:(y+1)*cs], fr.v[y*fr.cStride:])
 	}
+	return true
 }
 
 func (p *Player) picture(h *held) Picture {
