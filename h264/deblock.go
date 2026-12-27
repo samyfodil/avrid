@@ -1,5 +1,7 @@
 package h264
 
+import "github.com/samyfodil/avrid/kern"
+
 // dbCache is what deblocking a macroblock reads: the coefficient counts,
 // reference pictures and motion of its 4×4 blocks and of the column left
 // of it and row above, laid out as the decoding caches are.
@@ -238,6 +240,17 @@ func lumaEdge[T pixel](p []T, o, xs, ys, n int, bS []int16, bsi int, qp int, int
 	if !ok {
 		return
 	}
+	if p8, ok := bytesOf(p); ok {
+		if bS[0] == 4 && intra {
+			kern.H264LumaEdgeIntra(p8, o, xs, ys, 4*n, int(alpha), int(beta))
+			return
+		}
+		if n == 4 {
+			tc := tcOf(bS, bsi, tc0)
+			kern.H264LumaEdge(p8, o, xs, ys, int(alpha), int(beta), &tc)
+			return
+		}
+	}
 	if bS[0] == 4 && intra {
 		for k := range 4 * n {
 			q := o + k*ys
@@ -309,6 +322,15 @@ func chromaEdge[T pixel](p []T, o, xs, ys, n int, bS []int16, bsi int, qp int, i
 	if !ok {
 		return
 	}
+	if p8, ok := bytesOf(p); ok {
+		if bS[0] == 4 && intra {
+			kern.H264ChromaEdgeIntra(p8, o, xs, ys, 4*n, int(alpha), int(beta))
+			return
+		}
+		tc := tcOf(bS, bsi, tc0)
+		kern.H264ChromaEdge(p8, o, xs, ys, n, int(alpha), int(beta), &tc)
+		return
+	}
 	if bS[0] == 4 && intra {
 		for k := range 4 * n {
 			q := o + k*ys
@@ -338,6 +360,21 @@ func chromaEdge[T pixel](p []T, o, xs, ys, n int, bS []int16, bsi int, qp int, i
 			}
 		}
 	}
+}
+
+// tcOf gives the tc0 of each group of an 8-bit edge, -1 where it is not
+// filtered, as FFmpeg's filter_mb_edgev passes them.
+func tcOf(bS []int16, bsi int, tc0 *[3]uint8) [4]int8 {
+	var tc [4]int8
+	for i := range tc {
+		b := bS[i*bsi]
+		if b == 0 || b > 3 {
+			tc[i] = -1
+		} else {
+			tc[i] = int8(tc0[b-1])
+		}
+	}
+	return tc
 }
 
 func abs32(v int32) int32 {

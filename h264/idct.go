@@ -1,5 +1,7 @@
 package h264
 
+import "github.com/samyfodil/avrid/kern"
+
 type pixel interface{ ~uint8 | ~uint16 }
 
 func clip(v, max int32) int32 {
@@ -16,6 +18,10 @@ func clip(v, max int32) int32 {
 // to the samples at dst[o:], rows stride apart: rows first, then columns,
 // as FFmpeg's ff_h264_idct_add does.
 func idct4Add[T pixel](dst []T, o, stride int, c []int32, max int32) {
+	if d8, ok := bytesOf(dst); ok {
+		kern.H264IDCT4Add(d8, o, stride, (*[16]int32)(c))
+		return
+	}
 	var t [16]int32
 	for i := range 4 {
 		d0, d1, d2, d3 := c[i*4], c[i*4+1], c[i*4+2], c[i*4+3]
@@ -48,6 +54,10 @@ func idct4DCAdd[T pixel](dst []T, o, stride int, dc, max int32) {
 
 // idct8Add adds the inverse 8×8 transform (8.5.13) of c to dst.
 func idct8Add[T pixel](dst []T, o, stride int, c []int32, max int32) {
+	if d8, ok := bytesOf(dst); ok {
+		kern.H264IDCT8Add(d8, o, stride, (*[64]int32)(c))
+		return
+	}
 	var t [64]int32
 	tr := func(d *[8]int32) {
 		e0 := d[0] + d[4]

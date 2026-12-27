@@ -1,12 +1,59 @@
 package h264
 
-import "unsafe"
+import (
+	"unsafe"
+
+	"github.com/samyfodil/avrid/kern"
+)
 
 // mcTmp holds the intermediate values of an interpolation.
 type mcTmp struct {
 	edge [21 * 21]uint16        // reference samples gathered past the picture's edges
 	mid  [21 * 16]int32         // horizontal half-sample sums, before rounding
 	pred [2][3 * 16 * 16]uint16 // the predictions of a partition from each list
+	half [16 * 16]byte          // a second interpolation of 8-bit samples, to average
+}
+
+// bytesOf gives s as bytes if T is 8-bit.
+func bytesOf[T pixel](s []T) ([]byte, bool) {
+	var z T
+	if unsafe.Sizeof(z) != 1 {
+		return nil, false
+	}
+	return unsafe.Slice((*byte)(unsafe.Pointer(unsafe.SliceData(s))), len(s)), true
+}
+
+// lumaMC8 is lumaMC for 8-bit samples, with FFmpeg's h264_qpel
+// functions: each quarter-sample position averages the half samples
+// next to it, or a half and a full sample.
+func lumaMC8(dst []byte, do, ds int, src []byte, so, ss, w, h, fx, fy int, t *mcTmp) {
+	hb := t.half[:]
+	switch fy<<2 | fx {
+	case 1, 3:
+		kern.H264LumaH(dst, do, ds, src, so, ss, w, h)
+		kern.H264Avg(dst, do, ds, dst, do, ds, src, so+fx>>1, ss, w, h)
+	case 2:
+		kern.H264LumaH(dst, do, ds, src, so, ss, w, h)
+	case 4, 12:
+		kern.H264LumaV(dst, do, ds, src, so, ss, w, h)
+		kern.H264Avg(dst, do, ds, dst, do, ds, src, so+fy>>1*ss, ss, w, h)
+	case 8:
+		kern.H264LumaV(dst, do, ds, src, so, ss, w, h)
+	case 5, 7, 13, 15:
+		kern.H264LumaH(hb, 0, w, src, so+fy>>1*ss, ss, w, h)
+		kern.H264LumaV(dst, do, ds, src, so+fx>>1, ss, w, h)
+		kern.H264Avg(dst, do, ds, dst, do, ds, hb, 0, w, w, h)
+	case 10:
+		kern.H264LumaHV(dst, do, ds, src, so, ss, w, h)
+	case 6, 14:
+		kern.H264LumaHV(dst, do, ds, src, so, ss, w, h)
+		kern.H264LumaH(hb, 0, w, src, so+fy>>1*ss, ss, w, h)
+		kern.H264Avg(dst, do, ds, dst, do, ds, hb, 0, w, w, h)
+	case 9, 11:
+		kern.H264LumaHV(dst, do, ds, src, so, ss, w, h)
+		kern.H264LumaV(hb, 0, w, src, so+fx>>1, ss, w, h)
+		kern.H264Avg(dst, do, ds, dst, do, ds, hb, 0, w, w, h)
+	}
 }
 
 func tap6(a, b, c, d, e, f int32) int32 { return a - 5*b + 20*c + 20*d - 5*e + f }
@@ -18,6 +65,11 @@ func lumaMC[T pixel](dst []T, do, ds int, src []T, so, ss, w, h, fx, fy int, max
 		for y := range h {
 			copy(dst[do+y*ds:do+y*ds+w], src[so+y*ss:so+y*ss+w])
 		}
+		return
+	}
+	if d8, ok := bytesOf(dst); ok {
+		s8, _ := bytesOf(src)
+		lumaMC8(d8, do, ds, s8, so, ss, w, h, fx, fy, t)
 		return
 	}
 	px := func(x, y int) int32 { return int32(src[so+y*ss+x]) }
@@ -86,6 +138,11 @@ func lumaMC[T pixel](dst []T, do, ds int, src []T, so, ss, w, h, fx, fy int, max
 func chromaMC[T pixel](dst []T, do, ds int, src []T, so, ss, w, h, fx, fy int) {
 	a := int32((8 - fx) * (8 - fy))
 	b := int32(fx * (8 - fy))
+	if d8, ok := bytesOf(dst); ok {
+		s8, _ := bytesOf(src)
+		kern.H264ChromaMC(d8, do, ds, s8, so, ss, w, h, fx, fy)
+		return
+	}
 	c := int32((8 - fx) * fy)
 	e := int32(fx * fy)
 	for y := range h {
@@ -312,6 +369,36 @@ func mcPart[T pixel](d *Decoder, planes [3][]T, off, stride [3]int, bx, by, bw, 
 				v = wt.luma[l][r]
 			}
 			return int32(v[0]), int32(v[1]) << (bd - 8)
+		}
+		if d8, ok := bytesOf(dst); ok {
+			a8, _ := bytesOf(p0)
+			b8, _ := bytesOf(p1)
+			switch {
+			case n == 2 && wt.use == 2:
+				w0 := int(s.implicit[refs[0]][refs[1]][s.mbY&1])
+				kern.H264Biweight(d8, do, ds, a8, po, pw, b8, po, pw, pw, ph, 5, w0, 64-w0, 0)
+			case n == 2 && wt.use == 1:
+				w0, o0 := weightOf(0, refs[0])
+				w1, o1 := weightOf(1, refs[1])
+				kern.H264Biweight(d8, do, ds, a8, po, pw, b8, po, pw, pw, ph, denom, int(w0), int(w1), int((o0+o1+1)>>1))
+			case n == 2:
+				kern.H264Avg(d8, do, ds, a8, po, pw, b8, po, pw, pw, ph)
+			default:
+				p := a8
+				l := 0
+				if refs[0] < 0 {
+					p, l = b8, 1
+				}
+				if wt.use == 1 {
+					w0, o0 := weightOf(l, refs[l])
+					kern.H264Weight(d8, do, ds, p, po, pw, pw, ph, denom, int(w0), int(o0))
+					continue
+				}
+				for j := range ph {
+					copy(d8[do+j*ds:do+j*ds+pw], p[po+j*pw:po+j*pw+pw])
+				}
+			}
+			continue
 		}
 		switch {
 		case n == 2 && wt.use == 2:
