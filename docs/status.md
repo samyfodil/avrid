@@ -216,7 +216,9 @@ files and from WebM and fragmented MP4 through a MediaSource. What they lack:
   controls are read whole before they play.
 - The bytes of a file stay in the page's memory as they come, where Chrome's cache drops blocks far
   from playback: one that does not fit fails to load, and one of unknown length stops at 64 MiB.
-- No sound is made.
+- No sound is made. What a renderer will play from is there: Chrome's queue of decoded audio,
+  which keeps the pitch at a `playbackRate` other than 1 by WSOLA and resamples without
+  `preservesPitch`, sample for sample as Chrome does on x86-64 with AVX2 and FMA.
 - An AV1 error dav1d meets in a tile, which it reports as a later picture is taken (Chrome's
   `dav1d_get_picture() failed`), is reported as the frame is sent (`dav1d_send_data() failed`).
   dav1d's low-delay mode, one frame thread, which Chrome takes for real-time streams, is not

@@ -2,8 +2,8 @@ package audio
 
 import "math"
 
-// logf, log10f and acosf return what glibc 2.39's x86-64 FMA builds
-// return, which Chrome's audio code calls on CPUs with FMA.
+// logf, log10f, acosf and cosf return what glibc 2.39's x86-64 FMA
+// builds return, which Chrome's audio code calls on CPUs with FMA.
 
 var logfTab = [16][2]float64{
 	{0x1.661ec79f8f3bep+0, -0x1.57bf7808caadep-2},
@@ -147,4 +147,73 @@ func acosf(x float32) float32 {
 	r := poly(z)
 	w := float32(r*s) + c
 	return 2 * (df + w)
+}
+
+// sincosfTab is glibc's __sincosf_table: the cosine polynomial c0 to c4
+// and the sine polynomial s1 to s3, the second with the cosine negated.
+var sincosfTab = [2][8]float64{
+	{0x1p0, -0x1.ffffffd0c621cp-2, 0x1.55553e1068f19p-5, -0x1.6c087e89a359dp-10, 0x1.99343027bf8c3p-16,
+		-0x1.555545995a603p-3, 0x1.1107605230bc4p-7, -0x1.994eb3774cf24p-13},
+	{-0x1p0, 0x1.ffffffd0c621cp-2, -0x1.55553e1068f19p-5, 0x1.6c087e89a359dp-10, -0x1.99343027bf8c3p-16,
+		-0x1.555545995a603p-3, 0x1.1107605230bc4p-7, -0x1.994eb3774cf24p-13},
+}
+
+var invPio4 = [24]uint32{
+	0xa2, 0xa2f9, 0xa2f983, 0xa2f9836e, 0xf9836e4e, 0x836e4e44, 0x6e4e4415, 0x4e441529,
+	0x441529fc, 0x1529fc27, 0x29fc2757, 0xfc2757d1, 0x2757d1f5, 0x57d1f534, 0xd1f534dd, 0xf534ddc0,
+	0x34ddc0db, 0xddc0db62, 0xc0db6295, 0xdb629599, 0x6295993c, 0x95993c43, 0x993c4390, 0x3c439041,
+}
+
+// sinfPoly is glibc's sinf_poly: the sine polynomial for an even n, the
+// cosine one for an odd.
+func sinfPoly(x, x2 float64, p *[8]float64, n int) float32 {
+	if n&1 == 0 {
+		x3 := x * x2
+		s1 := math.FMA(x2, p[7], p[6])
+		x7 := x3 * x2
+		s := math.FMA(x3, p[5], x)
+		return float32(math.FMA(x7, s1, s))
+	}
+	x4 := x2 * x2
+	c2 := math.FMA(x2, p[4], p[3])
+	c1 := math.FMA(x2, p[1], p[0])
+	x6 := x4 * x2
+	c := math.FMA(x4, p[2], c1)
+	return float32(math.FMA(x6, c2, c))
+}
+
+// cosf is glibc's cosf.
+func cosf(y float32) float32 {
+	sign := [4]float64{1, -1, -1, 1}
+	top := func(f float32) uint32 { return math.Float32bits(f) >> 20 & 0x7ff }
+	x := float64(y)
+	switch t := top(y); {
+	case t < top(0x1.921FB6p-1):
+		if t < top(0x1p-12) {
+			return 1
+		}
+		return sinfPoly(x, x*x, &sincosfTab[0], 1)
+	case t < top(120):
+		r := x * 0x1.45F306DC9C883p+23
+		n := int(int32(r)+0x800000) >> 24
+		x = math.FMA(-float64(n), 0x1.921FB54442D18p0, x)
+		s := sign[n&3]
+		return sinfPoly(x*s, x*x, &sincosfTab[n>>1&1], n^1)
+	case t < top(float32(math.Inf(1))):
+		xi := math.Float32bits(y)
+		arr := invPio4[xi>>26&15:]
+		shift := xi >> 23 & 7
+		xi = (xi&0xffffff | 0x800000) << shift
+		res0 := uint64(xi * arr[0])
+		res1 := uint64(xi) * uint64(arr[4])
+		res2 := uint64(xi) * uint64(arr[8])
+		res0 = res2>>32 | res0<<32
+		res0 += res1
+		n := (res0 + 1<<61) >> 62
+		res0 -= n << 62
+		xr := float64(int64(res0)) * 0x1.921FB54442D18p-62
+		q := int(n) + int(math.Float32bits(y)>>31)
+		return sinfPoly(xr*sign[q&3], xr*xr, &sincosfTab[q>>1&1], int(n)^1)
+	}
+	return float32(math.NaN())
 }
