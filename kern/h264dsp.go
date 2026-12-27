@@ -9,6 +9,10 @@ func H264IDCT4Add(dst []byte, o, stride int, c *[16]int32) {
 	if !mcInside(len(dst), o, stride, 4, 4, 0, 0, 0, 0) {
 		panic("kern: H264IDCT4Add outside its buffer")
 	}
+	if h264DSPAsm() && stride >= 4 {
+		h264IDCT4(&dst[o], stride, c)
+		return
+	}
 	h264IDCT4AddRef(dst, o, stride, c)
 }
 
@@ -17,6 +21,10 @@ func H264IDCT4Add(dst []byte, o, stride int, c *[16]int32) {
 func H264IDCT8Add(dst []byte, o, stride int, c *[64]int32) {
 	if !mcInside(len(dst), o, stride, 8, 8, 0, 0, 0, 0) {
 		panic("kern: H264IDCT8Add outside its buffer")
+	}
+	if h264DSPAsm() && stride >= 8 {
+		h264IDCT8(&dst[o], stride, c)
+		return
 	}
 	h264IDCT8AddRef(dst, o, stride, c)
 }
@@ -92,6 +100,17 @@ func deblockInside(n, o, xs, ys, lines, reach int) bool {
 	return o-reach*xs >= 0 && o+(lines-1)*ys+(reach-1)*xs < n
 }
 
+// deblockAsm reports whether the kernels take alpha and beta, which they
+// compare in 16 bits: as int32, both positive, and then clamped to 256,
+// past every difference of two samples.
+func deblockAsm(alpha, beta int) (a, b int, ok bool) {
+	a32, b32 := int32(alpha), int32(beta)
+	if !h264DSPAsm() || a32 <= 0 || b32 <= 0 {
+		return 0, 0, false
+	}
+	return int(min(a32, 256)), int(min(b32, 256)), true
+}
+
 // H264LumaEdge runs H.264's normal luma deblocking filter (8.7.2.3 for
 // bS < 4, h264_loop_filter_luma) on 16 lines of an 8-bit edge at p[o:],
 // the first sample after the edge, xs apart across it and ys along it:
@@ -102,6 +121,16 @@ func H264LumaEdge(p []byte, o, xs, ys, alpha, beta int, tc0 *[4]int8) {
 	if !deblockInside(len(p), o, xs, ys, 16, 3) {
 		panic("kern: H264LumaEdge outside its buffer")
 	}
+	if a, b, ok := deblockAsm(alpha, beta); ok {
+		if ys == 1 && xs >= 16 {
+			h264DeblockLumaH(&p[o], xs, a, b, tc0)
+			return
+		}
+		if xs == 1 && ys >= 8 && deblockInside(len(p), o, 1, ys, 16, 4) {
+			h264DeblockLumaV(&p[o], ys, a, b, tc0)
+			return
+		}
+	}
 	h264LumaEdgeRef(p, o, xs, ys, int32(alpha), int32(beta), tc0)
 }
 
@@ -110,6 +139,17 @@ func H264LumaEdge(p []byte, o, xs, ys, alpha, beta int, tc0 *[4]int8) {
 func H264LumaEdgeIntra(p []byte, o, xs, ys, lines, alpha, beta int) {
 	if !deblockInside(len(p), o, xs, ys, lines, 4) {
 		panic("kern: H264LumaEdgeIntra outside its buffer")
+	}
+	if a, b, ok := deblockAsm(alpha, beta); ok && lines == 16 {
+		a2 := int(min(int32(alpha)>>2+2, 256))
+		if ys == 1 && xs >= 16 {
+			h264DeblockLumaIntraH(&p[o], xs, a, b, a2)
+			return
+		}
+		if xs == 1 && ys >= 8 {
+			h264DeblockLumaIntraV(&p[o], ys, a, b, a2)
+			return
+		}
 	}
 	h264LumaEdgeIntraRef(p, o, xs, ys, lines, int32(alpha), int32(beta))
 }
@@ -121,6 +161,16 @@ func H264ChromaEdge(p []byte, o, xs, ys, n, alpha, beta int, tc0 *[4]int8) {
 	if n < 1 || n > 4 || !deblockInside(len(p), o, xs, ys, 4*n, 2) {
 		panic("kern: H264ChromaEdge outside its buffer")
 	}
+	if a, b, ok := deblockAsm(alpha, beta); ok && n == 2 {
+		if ys == 1 && xs >= 8 {
+			h264DeblockChromaH(&p[o], xs, a, b, tc0)
+			return
+		}
+		if xs == 1 && ys >= 4 {
+			h264DeblockChromaV(&p[o], ys, a, b, tc0)
+			return
+		}
+	}
 	h264ChromaEdgeRef(p, o, xs, ys, n, int32(alpha), int32(beta), tc0)
 }
 
@@ -129,6 +179,16 @@ func H264ChromaEdge(p []byte, o, xs, ys, n, alpha, beta int, tc0 *[4]int8) {
 func H264ChromaEdgeIntra(p []byte, o, xs, ys, lines, alpha, beta int) {
 	if !deblockInside(len(p), o, xs, ys, lines, 2) {
 		panic("kern: H264ChromaEdgeIntra outside its buffer")
+	}
+	if a, b, ok := deblockAsm(alpha, beta); ok && lines == 8 {
+		if ys == 1 && xs >= 8 {
+			h264DeblockChromaIntraH(&p[o], xs, a, b)
+			return
+		}
+		if xs == 1 && ys >= 4 {
+			h264DeblockChromaIntraV(&p[o], ys, a, b)
+			return
+		}
 	}
 	h264ChromaEdgeIntraRef(p, o, xs, ys, lines, int32(alpha), int32(beta))
 }
