@@ -115,15 +115,19 @@ func PlaysOn(t *media.Track, mode HWMode) bool {
 	return Plays(t.Codec) || HWDecodes(mode, t.Codec, profileOf(t))
 }
 
-// profileOf is the profile_idc of a track's decoder configuration: an
-// avcC's AVCProfileIndication or an hvcC's general_profile_idc; -1 if it
-// has none.
+// profileOf is the profile of a track's decoder configuration: an avcC's
+// AVCProfileIndication, an hvcC's general_profile_idc, a vpcC's profile or
+// an av1C's seq_profile; -1 if it has none.
 func profileOf(t *media.Track) int {
 	switch c := t.Private; {
 	case t.Codec == media.H264 && len(c) > 1:
 		return int(c[1])
 	case t.Codec == media.HEVC && len(c) > 1:
 		return int(c[1] & 31)
+	case t.Codec == media.VP9 && len(c) > 4:
+		return int(c[4])
+	case t.Codec == media.AV1 && len(c) > 1:
+		return int(c[1] >> 5)
 	}
 	return -1
 }

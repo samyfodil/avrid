@@ -704,7 +704,7 @@ func (d *vtStream) Decode(data []byte, tag int, pts media.Time) error {
 		// A WebM track has no vpcC: VTVideoDecodeAccelerator makes one
 		// from the stream's configuration.
 		d.config = vp9Config(data, d.track)
-		if d.open() != nil {
+		if len(d.config) == 0 || !(vtAccelerator{}).Decodes(media.VP9, int(d.config[4])) || d.open() != nil {
 			d.config = nil
 		}
 	}
