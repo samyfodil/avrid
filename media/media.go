@@ -33,9 +33,11 @@ type Track struct {
 	Name    string
 	Lang    string
 
-	// Video: the size frames show at, and their coded size.
+	// Video: the size frames show at, their coded size, and the color
+	// space the container gives.
 	Width, Height  int
 	CodedW, CodedH int
+	Color          Color
 
 	// Audio.
 	Rate, Channels, Bits int
@@ -50,6 +52,14 @@ type Track struct {
 
 	duration Time // DefaultDuration, if the container gives one
 	scale    int64
+}
+
+// Color is a video's color space as ISO/IEC 23091-2 numbers it, which
+// WebM's Colour element and MP4's colr box give; the zero Color is none.
+type Color struct {
+	Primaries, Transfer, Matrix uint8
+	// Range is 1 for limited, 2 for full, 0 if not given.
+	Range uint8
 }
 
 // Frame is one coded frame of a track.

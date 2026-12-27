@@ -1045,6 +1045,26 @@ func pipeBilerp(dst, pix []byte, rowBytes, offX, w, offY, h, d0 int, isx, tx, v 
 	}
 }
 
+// videoBilerp is pipeBilerp for an opaque video frame, as Chrome's
+// compositor samples it: its matrix maps coordinates by a multiply and
+// then an add, rounded apart.
+func videoBilerp(dst, pix []byte, rowBytes, w, h, d0 int, isx, tx, v float32) {
+	sy, ty := kern.LowpCoord(v)
+	rowA := pix[min(max(sy, 0), h-1)*rowBytes:]
+	rowB := pix[min(max(sy+1, 0), h-1)*rowBytes:]
+	for i := range len(dst) / 4 {
+		sx, t := kern.LowpCoord(float32(float32(float32(d0+i)+0.5)*isx) + tx)
+		a, b := 4*min(max(sx, 0), w-1), 4*min(max(sx+1, 0), w-1)
+		d := dst[4*i : 4*i+4 : 4*i+4]
+		for k := range 3 {
+			top := kern.LowpLerpX(uint16(rowA[a+k]), uint16(rowA[b+k]), t)
+			bot := kern.LowpLerpX(uint16(rowB[a+k]), uint16(rowB[b+k]), t)
+			d[k] = byte(kern.LowpLerpY(top, bot, ty))
+		}
+		d[3] = 255
+	}
+}
+
 // axis is one direction of an image in Skia's legacy bitmap shader: the
 // n pixels from off that it samples, repeated or with the edge ones
 // extended, and the matrix's scale s and translation t onto the page.

@@ -636,6 +636,10 @@ type Runtime struct {
 	// media are the files media elements loaded, by id.
 	media   map[int]*mediaFile
 	mediaID int
+	// hadVideo is set once a file with video loaded, whose pictures
+	// videoFrames shows before each frame.
+	hadVideo    bool
+	videoFrames wjs.Value
 	// mse are the demuxers of the page's MediaSources and their source
 	// buffers, by id.
 	mse   map[int]any
@@ -2795,6 +2799,9 @@ func (r *Runtime) render() error {
 		r.call(r.frame, r.val(float64(r.now)/float64(time.Millisecond)))
 	}
 	r.workerFrames()
+	if r.hadVideo {
+		r.call(r.videoFrames)
+	}
 	r.presentGL()
 	r.presentGPU()
 	if gone := r.page.Disconnected(); len(gone) > 0 {

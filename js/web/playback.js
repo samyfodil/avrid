@@ -926,6 +926,7 @@ function loaded(el, res) {
 			return loadingFailed(el, 'format', msg);
 		}
 		[st.file, st.duration, st.width, st.height, st.hasAudio, st.hasVideo] = res;
+		if (st.hasVideo) videos.add(el);
 		setReadyState(el, METADATA);
 		// A paused element whose preload is not auto suspends its pipeline
 		// once it has its first frame, which WebMediaPlayerImpl reports as
@@ -938,6 +939,32 @@ function loaded(el, res) {
 		});
 	});
 }
+
+// videos are the video elements that loaded a file with video, whose
+// pictures the compositor shows.
+const videos = new Set();
+// vsync is the interval of the frames the compositor draws, in seconds.
+const vsync = 1 / 60;
+// videoFrames tells Go, before a frame is drawn, what each video shows:
+// with the poster flag and whether a frame is available, the time it is
+// paused at, or while it plays the media times of the next two vsyncs,
+// for which VideoFrameSubmitter::OnBeginFrame has the compositor pick a
+// frame.
+shared.videoFrames = () => {
+	for (const el of videos) {
+		const st = state(el);
+		if (!st.file) {
+			videos.delete(el);
+			h.videoAt(ref(el), 0, 0, 0, 0, false, true);
+			continue;
+		}
+		if (!H.connected(ref(el))) continue;
+		const t = mediaTime(st);
+		const playing = st.anchor !== null && !st.ended && st.rate > 0;
+		const a = playing ? t + vsync * st.rate : t, b = playing ? t + 2 * vsync * st.rate : t;
+		h.videoAt(ref(el), st.file, t, a, b, st.readyMax >= CURRENT, st.poster);
+	}
+};
 
 // loadingFailed is HTMLMediaElement::MediaLoadingFailed: a failed source
 // child moves on to the next, a failed src gives the element a

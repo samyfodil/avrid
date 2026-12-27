@@ -678,6 +678,9 @@ type Image struct {
 	// WebGL canvas's may be: drawn, they add to what is under them, as in
 	// Chrome's compositor.
 	Unclamped bool
+	// Video is set for a video's frame, which Chrome's compositor draws,
+	// filtered by Skia's raster pipeline and never from a mipmap.
+	Video bool
 }
 
 // Xform is a transformed group. Until ordering, M is the matrix its

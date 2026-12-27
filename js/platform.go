@@ -267,6 +267,9 @@ func (r *Runtime) web(g, api wjs.Value) error {
 	if r.captureFrames, err = out.Get("captureFrames"); err != nil {
 		return err
 	}
+	if r.videoFrames, err = out.Get("videoFrames"); err != nil {
+		return err
+	}
 	clockDate, err := out.Get("clockDate")
 	if err != nil {
 		return err

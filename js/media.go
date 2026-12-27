@@ -8,6 +8,7 @@ import (
 
 	"github.com/samyfodil/avrid/media"
 	"github.com/samyfodil/avrid/page"
+	"github.com/samyfodil/avrid/video"
 )
 
 // mediaFile is a file a media element loaded, demuxed, which its element
@@ -17,6 +18,67 @@ type mediaFile struct {
 	// opaque is whether it came from another origin without CORS, which
 	// taints a canvas it is drawn on.
 	opaque bool
+	// track is the video track the element shows, -1 for none; player
+	// decodes it once a picture is first asked for.
+	track  int
+	player *video.Player
+	// shown is the frame whose picture the element shows, -1 for none,
+	// and at the time it was picked for while paused; playing is whether
+	// it was picked for a playing element.
+	shown   int
+	at      media.Time
+	playing bool
+}
+
+// videoPlayer is mf's player, made the first time it is asked for; nil if
+// its video does not decode here.
+func (r *Runtime) videoPlayer(mf *mediaFile) *video.Player {
+	if mf.player == nil && mf.track >= 0 {
+		mf.player = r.page.VideoPlayer(mf.f, mf.track)
+		if mf.player == nil {
+			mf.track = -1
+		}
+	}
+	return mf.player
+}
+
+// secs is s seconds as a media time.
+func secs(s float64) media.Time {
+	if math.IsNaN(s) {
+		return 0
+	}
+	return media.Time(math.Round(math.Max(math.Min(s, 1e12), -1e12) * 1e6))
+}
+
+// showVideo has element n show the picture of mf's video for time t,
+// paused, or while it plays the frame that covers most of [a, b), as
+// VideoRendererAlgorithm::Render picks; a paused element keeps the frame
+// it showed as it played until it seeks.
+func (r *Runtime) showVideo(n page.Node, mf *mediaFile, t, a, b media.Time, playing bool) {
+	p := r.videoPlayer(mf)
+	if p == nil || p.Frames() == 0 {
+		return
+	}
+	var i int
+	switch {
+	case playing:
+		i = p.Covering(a, b)
+	case mf.shown >= 0 && (mf.playing || t == mf.at):
+		mf.at, mf.playing = t, false
+		return
+	default:
+		i = p.At(t)
+	}
+	mf.at, mf.playing = t, playing
+	if i == mf.shown {
+		return
+	}
+	pic, ok := p.Picture(i)
+	if !ok {
+		return
+	}
+	n.ShowVideoFrame(&page.VideoFrame{Y: pic.Y, U: pic.U, V: pic.V, YStride: pic.YStride, CStride: pic.CStride, W: pic.W, H: pic.H, Matrix: pic.Matrix})
+	mf.shown = i
 }
 
 // mediaHost gives web.js what media elements load and play with.
@@ -50,7 +112,35 @@ func (r *Runtime) mediaHost(set func(string, func(c wjs.FunctionCall) (wjs.Value
 	})
 	set("mediaFree", func(c wjs.FunctionCall) (wjs.Value, error) {
 		f, _ := c.Argument(0).ToNumber()
+		if mf := r.media[int(f)]; mf != nil && mf.player != nil {
+			mf.player.Close()
+		}
 		delete(r.media, int(f))
+		return wjs.Value{}, nil
+	})
+	// videoAt(el, file, t, a, b, frame available, poster flag) has video
+	// element el show file's picture, as web.js's videoFrames reports.
+	set("videoAt", func(c wjs.FunctionCall) (wjs.Value, error) {
+		f := func(i int) float64 {
+			v, err := c.Argument(i).ToNumber()
+			if err != nil {
+				return math.NaN()
+			}
+			return v
+		}
+		n := r.anyNode(uint32(f(0)))
+		avail, poster := c.Argument(5).ToBoolean(), c.Argument(6).ToBoolean()
+		mf := r.media[int(f(1))]
+		if mf == nil || mf.track < 0 {
+			n.SetVideoState(0, 0, poster, false)
+			return wjs.Value{}, nil
+		}
+		t := &mf.f.Tracks[mf.track]
+		n.SetVideoState(t.Width, t.Height, poster, avail)
+		if avail {
+			a, b := secs(f(3)), secs(f(4))
+			r.showVideo(n, mf, secs(f(2)), a, b, a != b)
+		}
 		return wjs.Value{}, nil
 	})
 }
@@ -72,8 +162,8 @@ func (r *Runtime) mediaLoaded(req *Request, kind string, resp *Response, err err
 		return "format"
 	}
 	var hasAudio, hasVideo bool
-	w, h := 0, 0
-	for _, t := range f.Tracks {
+	w, h, track := 0, 0, -1
+	for i, t := range f.Tracks {
 		if !t.Codec.Plays() {
 			continue
 		}
@@ -81,7 +171,7 @@ func (r *Runtime) mediaLoaded(req *Request, kind string, resp *Response, err err
 		case t.Kind == media.Audio && !hasAudio:
 			hasAudio = true
 		case t.Kind == media.Video && !hasVideo:
-			hasVideo, w, h = true, t.Width, t.Height
+			hasVideo, w, h, track = true, t.Width, t.Height, i
 		}
 	}
 	if !hasAudio && !hasVideo {
@@ -95,6 +185,7 @@ func (r *Runtime) mediaLoaded(req *Request, kind string, resp *Response, err err
 		r.media = map[int]*mediaFile{}
 	}
 	r.mediaID++
-	r.media[r.mediaID] = &mediaFile{f: f, opaque: resp.Type == "opaque"}
+	r.media[r.mediaID] = &mediaFile{f: f, opaque: resp.Type == "opaque", track: track, shown: -1}
+	r.hadVideo = r.hadVideo || hasVideo
 	return []any{r.mediaID, dur, w, h, hasAudio, hasVideo, resp.Type == "opaque"}
 }

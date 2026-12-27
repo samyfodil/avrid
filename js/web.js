@@ -6314,6 +6314,7 @@ if (scope === null) {
 }
 
 const captureFrames = () => shared.captureFrames?.();
-return { closeWatcherEvent, clockDate, tick, captureFrames, resized, visibility, resourced, painted, contentful, elementPainted, shifted, fontsChanged, fontsLaidOut, resourcesArrived, eventTimed, eventsPainted, longTask, longFrame, scriptTimed, receive, workerFailed, goKind, goEntries, goUnbox, goBytes, goMap, arrive: arrived, serialize, revive, cloneError, objectPrototype: Object.prototype, renamed, timing, relocate, trustedText, classCall, formdata, animations, navigate: follow, post,
+const videoFrames = () => shared.videoFrames?.();
+return { closeWatcherEvent, clockDate, tick, captureFrames, videoFrames, resized, visibility, resourced, painted, contentful, elementPainted, shifted, fontsChanged, fontsLaidOut, resourcesArrived, eventTimed, eventsPainted, longTask, longFrame, scriptTimed, receive, workerFailed, goKind, goEntries, goUnbox, goBytes, goMap, arrive: arrived, serialize, revive, cloneError, objectPrototype: Object.prototype, renamed, timing, relocate, trustedText, classCall, formdata, animations, navigate: follow, post,
 	historyAt, go, prune, indicate, refresh, loaded };
 })

@@ -36,6 +36,7 @@ func (p *Page) Collect() {
 	p.sheetKey = 0
 	dead := p.handles.dead()
 	p.dropCanvases(dead)
+	p.dropVideos(dead)
 	if p.onCollect != nil {
 		p.onCollect(dead)
 	}

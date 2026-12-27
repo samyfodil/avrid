@@ -1,0 +1,30 @@
+<!doctype html>
+<style>
+body { margin: 0; font-size: 0 }
+video { vertical-align: top; margin: 0 2px 2px 0 }
+.bg { background: #ccc }
+</style>
+<video src="v.webm" data-t="0.55"></video><video src="v.webm"></video><video src="v.webm" poster="poster.png"></video><video src="v.webm" poster="poster.png" data-t="0.3"></video><video src="v.webm" data-t="0.95" style="width: 150px; height: 50px" class="bg"></video><video src="v.webm" data-t="0.2" style="width: 100px; height: 40px; object-fit: cover; margin-top: 0.5px"></video><br>
+<video src="v.webm" data-t="0.4" style="width: 50px; height: 50px; object-fit: none; object-position: 20% 3px" class="bg"></video><video src="v.webm" data-t="0.7" style="width: 90px; height: 61px; object-fit: scale-down; padding: 3px; border: 2px solid red"></video><video src="v.webm" data-t="0.8" style="width: 101.3px; height: 50.6px; margin-left: 7.7px; margin-top: 3.3px"></video><video src="odd.webm" data-t="0.1" style="width: 115px; height: 87.4px; object-fit: fill"></video><video src="v.webm" data-t="0.15" style="width: 192px; height: 96px; object-fit: fill"></video><br>
+<video src="c709.webm"></video><video src="c709f.webm"></video><video src="c601f.webm"></video><video src="c2020.webm"></video><video src="cpart.webm"></video><video src="v.webm" data-t="9" style="width: 37px"></video>
+<script>
+const vs = [...document.querySelectorAll('video')];
+let left = vs.length;
+const done = () => {
+	if (--left) return;
+	requestAnimationFrame(() => requestAnimationFrame(() => {
+		window.__result = vs.map(v => [v.currentTime, v.videoWidth, v.videoHeight, v.clientWidth, v.clientHeight].join(' ')).join('\n');
+		console.log(window.__result);
+		window.__ready = true;
+	}));
+};
+for (const v of vs) {
+	v.muted = true;
+	v.addEventListener('loadeddata', () => {
+		if (v.dataset.t) {
+			v.addEventListener('seeked', done, { once: true });
+			v.currentTime = +v.dataset.t;
+		} else done();
+	}, { once: true });
+}
+</script>

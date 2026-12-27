@@ -1,0 +1,141 @@
+package video
+
+import (
+	"crypto/md5"
+	"encoding/hex"
+	"math/rand/v2"
+	"os"
+	"strings"
+	"testing"
+
+	"github.com/samyfodil/avrid/kern"
+	"github.com/samyfodil/avrid/media"
+	"github.com/samyfodil/avrid/pagemem"
+)
+
+func open(t *testing.T, name string) (*Player, []string) {
+	b, err := os.ReadFile("testdata/" + name + ".webm")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f, err := media.Open(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sums, err := os.ReadFile("testdata/" + name + ".md5")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var want []string
+	for _, l := range strings.Split(string(sums), "\n") {
+		if f := strings.Split(l, ","); len(f) == 6 && !strings.HasPrefix(l, "#") {
+			want = append(want, strings.TrimSpace(f[5]))
+		}
+	}
+	mem, err := pagemem.New(1 << 26)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { mem.Close() })
+	p := NewPlayer(f, 0, mem)
+	if p == nil {
+		t.Fatal("no player")
+	}
+	return p, want
+}
+
+func sum(pic Picture) string {
+	h := md5.New()
+	for y := range pic.H {
+		h.Write(pic.Y[y*pic.YStride : y*pic.YStride+pic.W])
+	}
+	cw, ch := (pic.W+1)/2, (pic.H+1)/2
+	for _, pl := range [][]byte{pic.U, pic.V} {
+		for y := range ch {
+			h.Write(pl[y*pic.CStride : y*pic.CStride+cw])
+		}
+	}
+	return hex.EncodeToString(h.Sum(nil))
+}
+
+// TestPicture decodes the shown frames of a clip with key frames every
+// five and a hidden alternate reference, in order, backwards and at
+// random, against libvpx's decode.
+func TestPicture(t *testing.T) {
+	p, want := open(t, "gop")
+	if p.Frames() != len(want) {
+		t.Fatalf("%d frames, want %d", p.Frames(), len(want))
+	}
+	check := func(i int) {
+		t.Helper()
+		pic, ok := p.Picture(i)
+		if !ok {
+			t.Fatalf("frame %d: %v", i, p.Err())
+		}
+		if got := sum(pic); got != want[i] {
+			t.Fatalf("frame %d: md5 %s, want %s", i, got, want[i])
+		}
+		if pic.Matrix != &kern.YUVI601 {
+			t.Fatalf("frame %d: matrix %v", i, pic.Matrix)
+		}
+	}
+	for i := range want {
+		check(i)
+	}
+	for i := len(want) - 1; i >= 0; i-- {
+		check(i)
+	}
+	rng := rand.New(rand.NewPCG(1, 2))
+	for range 50 {
+		check(rng.IntN(len(want)))
+	}
+	check(0)
+	decoded := p.Decoded
+	check(0)
+	check(1)
+	if p.Decoded != decoded+1 {
+		t.Errorf("decoded %d frames for the frame after", p.Decoded-decoded)
+	}
+}
+
+// TestAt picks the frames for times as Chrome's renderer does: the one
+// that started last when paused, the one covering most of an interval
+// when playing.
+func TestAt(t *testing.T) {
+	p, _ := open(t, "gop")
+	ms := func(v int) media.Time { return media.Time(v) * 1000 }
+	for _, c := range []struct{ t, want int }{{-5, 0}, {0, 0}, {99, 0}, {100, 1}, {550, 5}, {1099, 10}, {1100, 11}, {5000, 11}} {
+		if got := p.At(ms(c.t)); got != c.want {
+			t.Errorf("At(%d ms) = %d, want %d", c.t, got, c.want)
+		}
+	}
+	for _, c := range []struct{ a, b, want int }{{0, 16, 0}, {90, 107, 0}, {95, 112, 1}, {183, 216, 1}, {184, 217, 2}, {1190, 1210, 11}} {
+		if got := p.Covering(ms(c.a), ms(c.b)); got != c.want {
+			t.Errorf("Covering(%d, %d ms) = %d, want %d", c.a, c.b, got, c.want)
+		}
+	}
+}
+
+// TestMatrix takes the matrix Chrome converts each color space with:
+// BT.601 unless primaries, transfer and matrix are all given.
+func TestMatrix(t *testing.T) {
+	for _, c := range []struct {
+		c    media.Color
+		want *kern.YUVMatrix
+	}{
+		{media.Color{}, &kern.YUVI601},
+		{media.Color{Primaries: 2, Transfer: 2, Matrix: 1, Range: 2}, &kern.YUVI601},
+		{media.Color{Primaries: 2, Transfer: 1, Matrix: 1, Range: 1}, &kern.YUVI601},
+		{media.Color{Primaries: 1, Transfer: 1, Matrix: 1, Range: 1}, &kern.YUVH709},
+		{media.Color{Primaries: 1, Transfer: 1, Matrix: 1}, &kern.YUVH709},
+		{media.Color{Primaries: 1, Transfer: 1, Matrix: 1, Range: 2}, &kern.YUVF709},
+		{media.Color{Primaries: 6, Transfer: 6, Matrix: 6, Range: 2}, &kern.YUVJPEG},
+		{media.Color{Primaries: 5, Transfer: 6, Matrix: 5, Range: 1}, &kern.YUVI601},
+		{media.Color{Primaries: 9, Transfer: 1, Matrix: 9, Range: 1}, &kern.YUV2020},
+		{media.Color{Primaries: 9, Transfer: 1, Matrix: 9, Range: 2}, &kern.YUVV2020},
+	} {
+		if got := Matrix(c.c); got != c.want {
+			t.Errorf("Matrix(%+v) = %v, want %v", c.c, *got, *c.want)
+		}
+	}
+}

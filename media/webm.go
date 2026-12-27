@@ -31,6 +31,11 @@ const (
 	idDisplayWidth    = 0x54B0
 	idDisplayHeight   = 0x54BA
 	idDisplayUnit     = 0x54B2
+	idColour          = 0x55B0
+	idMatrixCoeffs    = 0x55B1
+	idRange           = 0x55B9
+	idTransferChars   = 0x55BA
+	idPrimaries       = 0x55BB
 	idAudio           = 0xE1
 	idSampling        = 0xB5
 	idChannels        = 0x9F
@@ -45,6 +50,26 @@ const (
 	idReferenceBlock  = 0xFB
 	idDiscardPadding  = 0x75A2
 )
+
+// webmColour is a Colour element's color space, as WebMColourParser
+// reads it.
+func webmColour(b []byte) Color {
+	c := Color{Primaries: 2, Transfer: 2, Matrix: 2}
+	ebmlEach(b, func(id uint32, v []byte) {
+		n := min(ebmlUint(v), 255)
+		switch id {
+		case idMatrixCoeffs:
+			c.Matrix = uint8(n)
+		case idRange:
+			c.Range = uint8(n)
+		case idTransferChars:
+			c.Transfer = uint8(n)
+		case idPrimaries:
+			c.Primaries = uint8(n)
+		}
+	})
+	return c
+}
 
 // unknownSize is an element size of all ones, which live streams give
 // segments and clusters whose end they do not know.
@@ -365,6 +390,8 @@ func (p *webmParser) readTracks(d []byte) {
 						dispH = int(ebmlUint(v))
 					case idDisplayUnit:
 						unit = int(ebmlUint(v))
+					case idColour:
+						t.Color = webmColour(v)
 					}
 				})
 			case idAudio:

@@ -383,6 +383,9 @@ type Page struct {
 	opts  optionsCache
 	// canvases are the bitmaps of the canvas elements scripts drew on.
 	canvases canvases
+	// videos are what video elements show, by the Handle of the element.
+	videos   map[uint32]*videoPic
+	videoVer uint32
 	// now is the document timeline's time, which animations run on, and
 	// animating is set when the last render styled one still running.
 	now       time.Duration
@@ -1119,6 +1122,7 @@ func (p *Page) layout(env style.Env, faces *layout.WebFonts, sel layout.Selectio
 	}
 	p.canvasFonts(&env, faces, cjk, emoji)
 	p.canvasImages(res, images)
+	p.videoImages(res, images)
 	scratch.Reset()
 	st.Images = mono.Since(t)
 

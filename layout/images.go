@@ -187,6 +187,11 @@ type ImageEntry struct {
 	// Failed is set for an object or embed whose image was not found: an
 	// object shows its fallback content, an embed an empty box.
 	Failed bool
+	// Video is set for a video element that shows its video, not its
+	// poster: VideoW×VideoH is the video's natural size, and Image its
+	// frame, 0 while none is available.
+	Video          bool
+	VideoW, VideoH int32
 }
 
 func (e *engine) loaded(n dom.Ref) (pagemem.Ref, *Image) {
@@ -365,8 +370,14 @@ func (e *engine) drawBrokenIcon(x, y int32) {
 // content box at (x, y), w×h, whose pixel box starts at (x0, y0): its
 // origin relative to that, then its size.
 func (e *engine) objectFit(x *style.Ext, img *Image, density, bx, by, w, h float32, x0, y0 int32) [4]int32 {
-	iw, ih := float32(img.W)/density, float32(img.H)/density
-	dw, dh := w, h
+	ox, oy, dw, dh := objectFitRect(x, float32(img.W)/density, float32(img.H)/density, bx, by, w, h)
+	return [4]int32{snap(ox) - x0, snap(oy) - y0, snap(ox+dw) - snap(ox), snap(oy+dh) - snap(oy)}
+}
+
+// objectFitRect is where object-fit and object-position x put content of
+// natural size iw×ih in the box at (bx, by), w×h: its origin and size.
+func objectFitRect(x *style.Ext, iw, ih, bx, by, w, h float32) (ox, oy, dw, dh float32) {
+	dw, dh = w, h
 	if x.Fit != style.FitFill && iw > 0 && ih > 0 {
 		k := float32(1)
 		switch x.Fit {
@@ -383,9 +394,9 @@ func (e *engine) objectFit(x *style.Ext, img *Image, density, bx, by, w, h float
 	if !x.FitPosSet {
 		pos, pct = [2]float32{}, [2]float32{50, 50}
 	}
-	ox := bx + pos[0] + pct[0]*(w-dw)/100
-	oy := by + pos[1] + pct[1]*(h-dh)/100
-	return [4]int32{snap(ox) - x0, snap(oy) - y0, snap(ox+dw) - snap(ox), snap(oy+dh) - snap(oy)}
+	ox = bx + pos[0] + pct[0]*(w-dw)/100
+	oy = by + pos[1] + pct[1]*(h-dh)/100
+	return ox, oy, dw, dh
 }
 
 // image draws n's image into the content box at (x, y), w×h, or its alt
@@ -414,6 +425,10 @@ func (e *engine) image(n dom.Ref, s *style.Style, x, y, w, h float32) {
 			hard: [4]float32{float32(x0), float32(y0), float32(x1), float32(y1)}, hasHard: true,
 			aa: [4]float32{x, y, x + w, y + h}, hasAA: true,
 		})
+		return
+	}
+	if ie := e.imageEntry(n); ie != nil && ie.Video {
+		e.videoFrame(ie, s, x, y, w, h, x0, y0, x1, y1)
 		return
 	}
 	if ref, img, density := e.loadedAt(n); img != nil {
@@ -478,6 +493,35 @@ func (e *engine) image(n dom.Ref, s *style.Style, x, y, w, h float32) {
 	c0 := e.list.Cmds.Len()
 	e.drawBrokenIcon(x0+2, y0+2)
 	e.clip(c0, x+1, y+1, x+w-1, y+h-1)
+}
+
+// videoFrame draws the frame of a video element, as VideoPainter has the
+// compositor draw it: scaled to the rectangle object-fit and
+// object-position give it, snapped to pixels, cut to the content box.
+func (e *engine) videoFrame(ie *ImageEntry, s *style.Style, x, y, w, h float32, x0, y0, x1, y1 int32) {
+	if ie.Image == 0 {
+		return
+	}
+	tile := [4]int32{0, 0, x1 - x0, y1 - y0}
+	if s.Ext != 0 {
+		// LayoutVideo::ReplacedContentRectFrom rounds the size first, so
+		// that it does not change as the box moves.
+		ox, oy, dw, dh := objectFitRect(s.X(e.mem), float32(ie.VideoW), float32(ie.VideoH), x, y, w, h)
+		dw, dh = float32(math.Floor(float64(dw)+0.5)), float32(math.Floor(float64(dh)+0.5))
+		tile = [4]int32{snap(ox) - x0, snap(oy) - y0, snap(ox+dw) - snap(ox), snap(oy+dh) - snap(oy)}
+	}
+	if tile[2] <= 0 || tile[3] <= 0 {
+		return
+	}
+	if tile[0] >= 0 && tile[1] >= 0 && tile[0]+tile[2] <= x1-x0 && tile[1]+tile[3] <= y1-y0 {
+		e.list.add(CmdImage, x0+tile[0], y0+tile[1], tile[2], tile[3], 0, ie.Image)
+		return
+	}
+	saved := e.list.clip
+	k := e.list.Cmds.At(e.list.openClip(uint32(e.xformRec)))
+	k.X, k.Y, k.W, k.H = x0, y0, x1-x0, y1-y0
+	e.list.add(CmdImage, x0+tile[0], y0+tile[1], tile[2], tile[3], 0, ie.Image)
+	e.list.clip = saved
 }
 
 // imageRadii are the corners of the content box of an image of style s,

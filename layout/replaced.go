@@ -289,8 +289,12 @@ func (e *engine) replacedSize(n dom.Ref, s *style.Style, cw float32) (w, h float
 	case dom.TagCanvas:
 		w, h = float32(e.attrInt(n, "width", 300))*z, float32(e.attrInt(n, "height", 150))*z
 	case dom.TagVideo:
+		// LayoutVideo::CalculateIntrinsicSize: the poster's while it
+		// shows, otherwise the video's once it has its metadata.
 		w, h = 300, 150
-		if _, img := e.loaded(n); img != nil {
+		if ie := e.imageEntry(n); ie != nil && ie.Video {
+			w, h = float32(ie.VideoW), float32(ie.VideoH)
+		} else if _, img := e.loaded(n); img != nil {
 			w, h = float32(img.W), float32(img.H)
 		}
 		w, h = w*z, h*z
@@ -456,7 +460,7 @@ func ratioConstrain(s *style.Style, r float32, border bool, w, h, mnW, mxW, mnH,
 
 // naturalRatio reports whether replaced element n's natural size, when it
 // has one, gives it a natural aspect ratio: an image, a canvas, or a video
-// showing its poster.
+// showing its poster or its video.
 func (e *engine) naturalRatio(n dom.Ref) bool {
 	switch e.doc.Tag(n) {
 	case dom.TagImg, dom.TagCanvas:
@@ -464,6 +468,9 @@ func (e *engine) naturalRatio(n dom.Ref) bool {
 	case dom.TagObject, dom.TagEmbed:
 		return e.objectKind(n) == objectImage
 	case dom.TagVideo:
+		if ie := e.imageEntry(n); ie != nil && ie.Video {
+			return true
+		}
 		_, img := e.loaded(n)
 		return img != nil
 	}
