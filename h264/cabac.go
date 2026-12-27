@@ -875,35 +875,55 @@ func (d *Decoder) cabacBlock(out []int32, cat int, scan []uint8, qmul []int32, m
 		g = 1
 	}
 	node := uint8(0)
+	val, rng, k := c.val, c.rng, c.k
 	for n > 0 {
 		n--
 		j := scan[index[n]]
 		var v int32
-		if c.decide(&s.ctx[abs+int(absLevel1Ctx[node])]) == 0 {
+		var bit int
+		val, rng, k, bit = decideIn(val, rng, k, &s.ctx[abs+int(absLevel1Ctx[node])])
+		if k < 16 {
+			val, k = c.refill(val, k)
+		}
+		if bit == 0 {
 			node = absTransition[0][node]
 			v = 1
 		} else {
 			ctx := abs + int(absLevelGt1Ctx[g][node])
 			node = absTransition[1][node]
 			a := uint32(2)
-			for a < 15 && c.decide(&s.ctx[ctx]) == 1 {
+			for a < 15 {
+				val, rng, k, bit = decideIn(val, rng, k, &s.ctx[ctx])
+				if k < 16 {
+					val, k = c.refill(val, k)
+				}
+				if bit == 0 {
+					break
+				}
 				a++
 			}
 			if a >= 15 {
-				k := 0
-				for c.bypass() == 1 && k < 16+7 {
-					k++
+				c.val, c.rng, c.k = val, rng, k
+				e := 0
+				for c.bypass() == 1 && e < 16+7 {
+					e++
 				}
 				a = 1
-				for ; k > 0; k-- {
+				for ; e > 0; e-- {
 					a += a + uint32(c.bypass())
 				}
 				a += 14
+				val, rng, k = c.val, c.rng, c.k
 			}
 			v = int32(a)
 		}
-		if c.bypass() == 1 {
+		k--
+		if r := uint64(rng) << k; val >= r {
+			val -= r
 			v = -v
+		}
+		if k < 16 {
+			val, k = c.refill(val, k)
 		}
 		if dc {
 			out[j] = v
@@ -911,6 +931,7 @@ func (d *Decoder) cabacBlock(out []int32, cat int, scan []uint8, qmul []int32, m
 			out[j] = (v*qmul[j] + 32) >> 6
 		}
 	}
+	c.val, c.rng, c.k = val, rng, k
 	return count
 }
 
