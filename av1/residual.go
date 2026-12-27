@@ -736,8 +736,21 @@ func (t *tileDec[T]) coeffs(plane, startX, startY, txSz int) int {
 		height := int(txHeight[adj])
 		width := 1 << bwl
 		brCtxSz := min(txSzCtx, tx32x32)
+		stride := width + levelPad
+		levels := t.levels[:stride*(height+levelPad)]
+		clear(levels)
+		var sigOff [5]int
+		for i, o := range sigRefDiffOffset[class] {
+			sigOff[i] = int(o[0])*stride + int(o[1])
+		}
+		var brOff [3]int
+		for i, o := range magRefOffsetWithTxClass[class] {
+			brOff[i] = int(o[0])*stride + int(o[1])
+		}
 		for c := eob - 1; c >= 0; c-- {
 			pos := int(scan[c])
+			row, col := pos>>bwl, pos&(width-1)
+			li := row*stride + col
 			var level int
 			if c == eob-1 {
 				ctx := 3
@@ -751,10 +764,10 @@ func (t *tileDec[T]) coeffs(plane, startX, startY, txSz int) int {
 				}
 				level = t.s.symbol(t.cdf.coeffBaseEob[txSzCtx][ptype][ctx][:]) + 1
 			} else {
-				level = t.s.symbol(t.cdf.coeffBase[txSzCtx][ptype][coeffBaseCtx(quant, txSz, class, bwl, width, height, pos)][:])
+				level = t.s.symbol(t.cdf.coeffBase[txSzCtx][ptype][coeffBaseCtx(levels[li:], &sigOff, txSz, class, row, col)][:])
 			}
 			if level > 2 {
-				brCdf := t.cdf.coeffBr[brCtxSz][ptype][coeffBrCtx(quant, class, bwl, width, height, pos)][:]
+				brCdf := t.cdf.coeffBr[brCtxSz][ptype][coeffBrCtx(levels[li:], &brOff, class, row, col)][:]
 				for range 4 {
 					br := t.s.symbol(brCdf)
 					level += br
@@ -763,6 +776,7 @@ func (t *tileDec[T]) coeffs(plane, startX, startY, txSz int) int {
 					}
 				}
 			}
+			levels[li] = uint8(level)
 			quant[pos] = int32(level)
 		}
 		for c := range eob {
@@ -802,20 +816,21 @@ func (t *tileDec[T]) coeffs(plane, startX, startY, txSz int) int {
 	return eob
 }
 
-func coeffBaseCtx(quant []int32, txSz, class, bwl, width, height, pos int) int {
-	row := pos >> bwl
-	col := pos - row<<bwl
+// levelPad is the margin of zeros the levels of a transform block keep
+// past its right and bottom edges, as far as the contexts look.
+const levelPad = 4
+
+// coeffBaseCtx is the context of coeff_base (spec 8.3.2) for the level at
+// l[0] of a block whose levels are padded by levelPad, its neighbours at
+// the offsets off.
+func coeffBaseCtx(l []uint8, off *[5]int, txSz, class, row, col int) int {
 	mag := 0
-	for idx := range 5 {
-		refRow := row + int(sigRefDiffOffset[class][idx][0])
-		refCol := col + int(sigRefDiffOffset[class][idx][1])
-		if refRow >= 0 && refCol >= 0 && refRow < height && refCol < width {
-			mag += int(min(abs32(quant[refRow<<bwl+refCol]), 3))
-		}
+	for _, o := range off {
+		mag += int(min(l[o], 3))
 	}
 	ctx := min((mag+1)>>1, 4)
 	if class == txClass2D {
-		if row == 0 && col == 0 {
+		if row|col == 0 {
 			return 0
 		}
 		return ctx + int(coeffBaseCtxOffset[txSz][min(row, 4)][min(col, 4)])
@@ -827,20 +842,12 @@ func coeffBaseCtx(quant []int32, txSz, class, bwl, width, height, pos int) int {
 	return ctx + int(coeffBasePosCtxOffset[min(idx, 2)])
 }
 
-func coeffBrCtx(quant []int32, class, bwl, txw, txh, pos int) int {
-	row := pos >> bwl
-	col := pos - row<<bwl
-	mag := 0
-	for idx := range 3 {
-		refRow := row + int(magRefOffsetWithTxClass[class][idx][0])
-		refCol := col + int(magRefOffsetWithTxClass[class][idx][1])
-		if refRow >= 0 && refCol >= 0 && refRow < txh && refCol < 1<<bwl {
-			mag += int(min(quant[refRow*txw+refCol], 15))
-		}
-	}
+// coeffBrCtx is the context of coeff_br (spec 8.3.2), as coeffBaseCtx.
+func coeffBrCtx(l []uint8, off *[3]int, class, row, col int) int {
+	mag := int(l[off[0]]) + int(l[off[1]]) + int(l[off[2]])
 	mag = min((mag+1)>>1, 6)
 	switch {
-	case pos == 0:
+	case row|col == 0:
 		return mag
 	case class == txClass2D:
 		if row < 2 && col < 2 {
@@ -856,13 +863,6 @@ func coeffBrCtx(quant []int32, class, bwl, txw, txh, pos int) int {
 		}
 	}
 	return mag + 14
-}
-
-func abs32(x int32) int32 {
-	if x < 0 {
-		return -x
-	}
-	return x
 }
 
 func (t *tileDec[T]) allZeroCtx(plane, txSz, x4, y4, w4, h4, maxX4, maxY4 int) int {

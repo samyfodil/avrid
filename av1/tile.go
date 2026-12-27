@@ -93,6 +93,7 @@ type tileDec[T pixel] struct {
 
 	// Scratch.
 	quant      [1024]int32
+	levels     [(32 + levelPad) * (32 + levelPad)]uint8
 	colorMapY  [64 * 64]uint8
 	colorMapUV [64 * 64]uint8
 	mapStride  [2]int
