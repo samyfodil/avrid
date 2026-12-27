@@ -59,6 +59,11 @@ type Frame struct {
 	Tag int64
 	// Key is whether the picture is an IDR picture.
 	Key bool
+	// Slot is the picture's slot, which an Accelerator decoded it into.
+	Slot int
+	// OneField is a frame of which only one field was decoded: the
+	// Decoder copied it into the other, unless an Accelerator decoded it.
+	OneField bool
 }
 
 // maxPics is FFmpeg's H264_MAX_PICTURE_COUNT.
@@ -81,6 +86,14 @@ type Decoder struct {
 	// FFmpegVideoDecoder::GetVideoBuffer refuses FFmpeg's formats past
 	// 12 bits.
 	MaxBitDepth int
+
+	// Accel, if set, decodes the pictures in place of the Decoder.
+	Accel    Accelerator
+	accelErr error
+	accelOn  bool // a picture started on Accel and not ended
+	nal      []byte
+	pp       PictureParams
+	sp       SliceParams
 
 	maxPixels int
 	nalLen    int // the length prefix of NAL units in bytes, 0 for Annex B
@@ -299,7 +312,11 @@ func (d *Decoder) Decode(au []byte, tag int64) (err error) {
 		}
 	}()
 	d.tag = tag
-	return d.decodeAU(au)
+	d.accelErr = nil
+	if err := d.decodeAU(au); err != nil {
+		return err
+	}
+	return d.accelErr
 }
 
 // recoverState drops the picture being decoded after a failure inside it.
@@ -406,6 +423,7 @@ func (d *Decoder) decodeNAL(nal []byte) error {
 		var r bitReader
 		r.init(rbsp)
 		r.end = n
+		d.nal = nal
 		return d.slice(&r, typ, refIdc)
 	case 7:
 		d.decodeSPS(nal[1:])
@@ -463,11 +481,14 @@ func (d *Decoder) Frames() int { return d.nOut }
 
 // Frame gives the ith picture the last Decode or Flush completed.
 func (d *Decoder) Frame(i int) Frame {
-	return d.out[i].frame()
+	f := d.out[i].frame()
+	f.Slot = d.slot(d.out[i])
+	return f
 }
 
 func (d *Decoder) finalize(p *picture) {
-	if p.fieldPoc[0] == intMax || p.fieldPoc[1] == intMax {
+	p.oneField = p.fieldPoc[0] == intMax || p.fieldPoc[1] == intMax
+	if p.oneField && p.buf != nil {
 		p.duplicateField()
 	}
 	if d.nOut < len(d.out) {
@@ -532,11 +553,11 @@ func (d *Decoder) Reset() {
 
 // Release frees the decoder's memory and forgets everything.
 func (d *Decoder) Release() {
-	m, depth, max := d.Memory, d.MaxBitDepth, d.maxPixels
+	m, depth, max, accel := d.Memory, d.MaxBitDepth, d.maxPixels, d.Accel
 	for i := range d.arenas {
 		if d.arenas[i].Memory() != nil {
 			d.arenas[i].Reset()
 		}
 	}
-	*d = Decoder{Memory: m, MaxBitDepth: depth, maxPixels: max}
+	*d = Decoder{Memory: m, MaxBitDepth: depth, maxPixels: max, Accel: accel}
 }

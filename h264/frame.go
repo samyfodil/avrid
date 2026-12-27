@@ -43,6 +43,9 @@ func (d *Decoder) slice(r *bitReader, nalType, refIdc int) error {
 	if err := d.sliceInit(sh); err != nil {
 		return err
 	}
+	if d.Accel != nil {
+		return d.accelSlice(r)
+	}
 	d.decodeSlice(r)
 	return nil
 }
@@ -284,6 +287,9 @@ func (d *Decoder) resetSliceTable() {
 // fillGap makes a frame for a missing frame_num, as h264_field_start
 // does: a copy of the latest reference.
 func (d *Decoder) fillGap() error {
+	if d.Accel != nil {
+		return ErrUnsupported
+	}
 	var prev *picture
 	if d.nShort > 0 {
 		prev = d.shortRef[0]
@@ -506,4 +512,10 @@ func (d *Decoder) fieldEnd() {
 	d.poc.prevFrameNumOffset = d.poc.frameNumOffset
 	d.poc.prevFrameNum = d.poc.frameNum
 	d.curSlice = 0
+	if d.accelOn {
+		d.accelOn = false
+		if err := d.Accel.EndFrame(); err != nil && d.accelErr == nil {
+			d.accelErr = err
+		}
+	}
 }

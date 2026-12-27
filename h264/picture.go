@@ -52,6 +52,7 @@ type picture struct {
 	bType      bool // FFmpeg's pict_type == B
 	iType      bool // and == I
 	recovered  uint8
+	oneField   bool
 }
 
 // How a picture comes to be recovered: decoded after an IDR picture, at
@@ -68,6 +69,10 @@ func (f *format) same(g *format) bool {
 }
 
 func (d *Decoder) allocPicture(p *picture, f format) {
+	if d.Accel != nil {
+		p.f, p.present = f, true
+		return
+	}
 	if p.present && p.f.same(&f) {
 		p.f = f
 		return
@@ -125,6 +130,9 @@ func (p *picture) frame() Frame {
 	w := f.mbW*16 - cl - f.cropR
 	h := f.mbH*16 - f.cropT - f.cropB
 	plane := func(c, x, y, w, h int) []byte {
+		if p.buf == nil {
+			return nil
+		}
 		o := p.off[c] + y*p.stride[c] + x*ps
 		return p.buf[o : o+(h-1)*p.stride[c]+w*ps]
 	}
@@ -147,6 +155,7 @@ func (p *picture) frame() Frame {
 		SarDen:       f.sarDen,
 		Tag:          p.tag,
 		Key:          p.key,
+		OneField:     p.oneField,
 	}
 }
 
