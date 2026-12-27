@@ -1,5 +1,7 @@
 package vp9
 
+import "github.com/samyfodil/avrid/kern"
+
 type lfThresh struct {
 	lim, mblim, hev int
 }
@@ -7,8 +9,9 @@ type lfThresh struct {
 // lfState is the frame's loop filter levels and thresholds,
 // vp9_loop_filter_frame_init and update_sharpness.
 type lfState struct {
-	thr [maxLFLvl + 1]lfThresh
-	lvl [8][4][2]uint8
+	thr     [maxLFLvl + 1]lfThresh
+	lvl     [8][4][2]uint8
+	scratch [256]byte // the loop filter kernel's
 }
 
 func (d *Decoder) lfInit(s *lfState) {
@@ -187,14 +190,14 @@ func lfPlane[T pixel](d *Decoder, s *lfState, f *planes[T], m *lfMasks, p, miRow
 			o := base + 8*col
 			switch bit := uint32(1) << col; {
 			case m.v16[g]&bit != 0:
-				lpf16(buf, o, 1, stride, 8, t, bd)
+				lpf16(buf, o, 1, stride, 8, t, bd, &s.scratch)
 			case m.v8[g]&bit != 0:
-				lpf8(buf, o, 1, stride, 8, t, bd)
+				lpf8(buf, o, 1, stride, 8, t, bd, &s.scratch)
 			case m.v4[g]&bit != 0:
-				lpf4(buf, o, 1, stride, 8, t, bd)
+				lpf4(buf, o, 1, stride, 8, t, bd, &s.scratch)
 			}
 			if m.in4[g]>>col&1 != 0 {
-				lpf4(buf, o+4, 1, stride, 8, t, bd)
+				lpf4(buf, o+4, 1, stride, 8, t, bd, &s.scratch)
 			}
 		}
 	}
@@ -223,24 +226,24 @@ func lfVertPair[T pixel](buf []T, base, stride int, m *lfMasks, g int, s *lfStat
 		o := [2]int{base + 8*col, base + 8*stride + 8*col}
 		t := [2]*lfThresh{&s.thr[m.lfl[g<<3+col]], &s.thr[m.lfl[(g+1)<<3+col]]}
 		if m.v16[g]&bit != 0 && m.v16[g+1]&bit != 0 {
-			lpf16(buf, o[0], 1, stride, 16, t[0], bd)
+			lpf16(buf, o[0], 1, stride, 16, t[0], bd, &s.scratch)
 		}
 		for k := range 2 {
 			r := g + k
 			switch {
 			case m.v16[r]&bit != 0:
 				if m.v16[g+1-k]&bit == 0 {
-					lpf16(buf, o[k], 1, stride, 8, t[k], bd)
+					lpf16(buf, o[k], 1, stride, 8, t[k], bd, &s.scratch)
 				}
 			case m.v8[r]&bit != 0:
-				lpf8(buf, o[k], 1, stride, 8, t[k], bd)
+				lpf8(buf, o[k], 1, stride, 8, t[k], bd, &s.scratch)
 			case m.v4[r]&bit != 0:
-				lpf4(buf, o[k], 1, stride, 8, t[k], bd)
+				lpf4(buf, o[k], 1, stride, 8, t[k], bd, &s.scratch)
 			}
 		}
 		for k := range 2 {
 			if m.in4[g+k]&bit != 0 {
-				lpf4(buf, o[k]+4, 1, stride, 8, t[k], bd)
+				lpf4(buf, o[k]+4, 1, stride, 8, t[k], bd, &s.scratch)
 			}
 		}
 	}
@@ -256,10 +259,10 @@ func lfHoriz[T pixel](buf []T, o, stride int, m16, m8, m4, in4 uint32, s *lfStat
 			switch {
 			case m16&1 != 0:
 				if m16&3 == 3 {
-					lpf16(buf, o, stride, 1, 16, t, bd)
+					lpf16(buf, o, stride, 1, 16, t, bd, &s.scratch)
 					n = 2
 				} else {
-					lpf16(buf, o, stride, 1, 8, t, bd)
+					lpf16(buf, o, stride, 1, 8, t, bd, &s.scratch)
 				}
 			case m8&1 != 0 || m4&1 != 0:
 				lpf := lpf4[T]
@@ -268,20 +271,20 @@ func lfHoriz[T pixel](buf []T, o, stride int, m16, m8, m4, in4 uint32, s *lfStat
 					lpf = lpf8[T]
 					pair = m8&3 == 3
 				}
-				lpf(buf, o, stride, 1, 8, t, bd)
+				lpf(buf, o, stride, 1, 8, t, bd, &s.scratch)
 				if in4&1 != 0 {
-					lpf4(buf, o+4*stride, stride, 1, 8, t, bd)
+					lpf4(buf, o+4*stride, stride, 1, 8, t, bd, &s.scratch)
 				}
 				if pair {
 					t2 := &s.thr[lfl[col+1]]
-					lpf(buf, o+8, stride, 1, 8, t2, bd)
+					lpf(buf, o+8, stride, 1, 8, t2, bd, &s.scratch)
 					if in4&2 != 0 {
-						lpf4(buf, o+8+4*stride, stride, 1, 8, t2, bd)
+						lpf4(buf, o+8+4*stride, stride, 1, 8, t2, bd, &s.scratch)
 					}
 					n = 2
 				}
 			default:
-				lpf4(buf, o+4*stride, stride, 1, 8, t, bd)
+				lpf4(buf, o+4*stride, stride, 1, 8, t, bd, &s.scratch)
 			}
 		}
 		o += 8 * n
@@ -377,7 +380,11 @@ func filter16[T pixel](s []T, o, a int) {
 
 // lpf4, lpf8 and lpf16 are vpx_lpf_*_4, _8 and _16 (mb_lpf_*_edge_w):
 // across steps over the edge, along steps along its n samples.
-func lpf4[T pixel](s []T, o, across, along, n int, t *lfThresh, bd int) {
+func lpf4[T pixel](s []T, o, across, along, n int, t *lfThresh, bd int, sc *[256]byte) {
+	if b, ok := bytesOf(s); ok {
+		kern.VP9LoopFilter(b, o, across, along, n, 4, t.lim, t.mblim, t.hev, sc)
+		return
+	}
 	shift := bd - 8
 	for range n {
 		if filterMask(s, o, across, t, shift) {
@@ -387,7 +394,11 @@ func lpf4[T pixel](s []T, o, across, along, n int, t *lfThresh, bd int) {
 	}
 }
 
-func lpf8[T pixel](s []T, o, across, along, n int, t *lfThresh, bd int) {
+func lpf8[T pixel](s []T, o, across, along, n int, t *lfThresh, bd int, sc *[256]byte) {
+	if b, ok := bytesOf(s); ok {
+		kern.VP9LoopFilter(b, o, across, along, n, 8, t.lim, t.mblim, t.hev, sc)
+		return
+	}
 	shift := bd - 8
 	for range n {
 		if filterMask(s, o, across, t, shift) {
@@ -401,7 +412,11 @@ func lpf8[T pixel](s []T, o, across, along, n int, t *lfThresh, bd int) {
 	}
 }
 
-func lpf16[T pixel](s []T, o, across, along, n int, t *lfThresh, bd int) {
+func lpf16[T pixel](s []T, o, across, along, n int, t *lfThresh, bd int, sc *[256]byte) {
+	if b, ok := bytesOf(s); ok {
+		kern.VP9LoopFilter(b, o, across, along, n, 16, t.lim, t.mblim, t.hev, sc)
+		return
+	}
 	shift := bd - 8
 	for range n {
 		if filterMask(s, o, across, t, shift) {
