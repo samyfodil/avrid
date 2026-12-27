@@ -162,7 +162,13 @@ func (t *tileDec[T]) readSegmentID() {
 		ctx = 1
 	}
 	v := t.s.symbol(t.cdf.segmentID[ctx][:])
-	b.segID = negDeinterleave(v, pred, f.h.Seg.LastActiveSegID+1)
+	last := f.h.Seg.LastActiveSegID
+	b.segID = negDeinterleave(v, pred, last+1)
+	// dav1d takes segment 0 for an id past the last active one or out
+	// of range.
+	if last >= 0 && b.segID > last || b.segID < 0 || b.segID >= maxSegments {
+		b.segID = 0
+	}
 }
 
 func negDeinterleave(diff, ref, max int) int {
