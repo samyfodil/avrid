@@ -157,11 +157,46 @@ func TestPictureH264(t *testing.T) {
 	}
 }
 
-// TestPlayAllocs plays a VP8 and an H.264 clip through twice, frame by
+// TestPictureVP9 decodes the shown frames of a VP9 clip with key frames
+// every 12 and alt-ref frames in superframes, in order, backwards and at
+// random, and those of a clip with alpha, against libvpx's decode.
+func TestPictureVP9(t *testing.T) {
+	for _, name := range []string{"vp9gop", "vp9alpha"} {
+		p, want := open(t, name)
+		if p.Frames() != len(want) {
+			t.Fatalf("%s: %d frames, want %d", name, p.Frames(), len(want))
+		}
+		check := func(i int) {
+			t.Helper()
+			pic, ok := p.Picture(i)
+			if !ok {
+				t.Fatalf("%s frame %d: %v", name, i, p.Err())
+			}
+			if got := sum(pic); got != want[i] {
+				t.Fatalf("%s frame %d: md5 %s, want %s", name, i, got, want[i])
+			}
+			if (pic.A != nil) != (name == "vp9alpha") {
+				t.Fatalf("%s frame %d: alpha %v", name, i, pic.A != nil)
+			}
+		}
+		for i := range want {
+			check(i)
+		}
+		for i := len(want) - 1; i >= 0; i-- {
+			check(i)
+		}
+		rng := rand.New(rand.NewPCG(3, 4))
+		for range 40 {
+			check(rng.IntN(len(want)))
+		}
+	}
+}
+
+// TestPlayAllocs plays VP8, H.264 and VP9 clips through twice, frame by
 // frame, and checks the second time allocates nothing: frames are
 // decoded into page memory the first time made.
 func TestPlayAllocs(t *testing.T) {
-	for _, name := range []string{"gop", "h264gop"} {
+	for _, name := range []string{"gop", "h264gop", "vp9gop", "vp9alpha"} {
 		p, want := open(t, name)
 		play := func() {
 			for i := range want {

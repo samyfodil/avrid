@@ -57,9 +57,16 @@ var tx2d = [3][4][2]tx1d{
 	{{idct16, idct16}, {iadst16, idct16}, {idct16, iadst16}, {iadst16, iadst16}},
 }
 
+// txScratch is inverseTransform's scratch: the row transforms' output
+// and a column's input and output.
+type txScratch struct {
+	out         [32 * 32]int32
+	in, colDone [32]int32
+}
+
 // inverseTransform adds the inverse transform of coef, n×n coefficients
 // in raster order, to dst, as vp9_iht*_add and vpx_idct*_add do.
-func inverseTransform[T pixel](dst []T, stride int, coef []int32, txSize, txType, bd int, tmp *[32 * 32]int32) {
+func inverseTransform[T pixel](dst []T, stride int, coef []int32, txSize, txType, bd int, tmp *txScratch) {
 	n := 4 << txSize
 	var cols, rows tx1d
 	if txSize == 3 {
@@ -68,7 +75,7 @@ func inverseTransform[T pixel](dst []T, stride int, coef []int32, txSize, txType
 		f := &tx2d[txSize][txType]
 		cols, rows = f[0], f[1]
 	}
-	out := tmp[:n*n]
+	out := tmp.out[:n*n]
 	for i := 0; i < n; i++ {
 		in := coef[i*n : i*n+n]
 		var nz int32
@@ -83,7 +90,7 @@ func inverseTransform[T pixel](dst []T, stride int, coef []int32, txSize, txType
 	}
 	shift := uint(4 + min(txSize, 2))
 	hi := 1<<bd - 1
-	var colIn, colOut [32]int32
+	colIn, colOut := &tmp.in, &tmp.colDone
 	for i := 0; i < n; i++ {
 		for j := 0; j < n; j++ {
 			colIn[j] = out[j*n+i]

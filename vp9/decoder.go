@@ -592,10 +592,11 @@ func (d *Decoder) Frame(int) Frame {
 // Reset forgets the stream, as Chrome does on a seek by closing and
 // reopening its libvpx context.
 func (d *Decoder) Reset() {
-	m, max := d.Memory, d.maxPixels
-	arenas := d.saveArenas()
-	*d = Decoder{Memory: m, maxPixels: max}
-	d.restoreArenas(arenas)
+	var s savedArenas
+	d.saveArenas(&s)
+	m, max, tiles := d.Memory, d.maxPixels, d.tiles
+	*d = Decoder{Memory: m, maxPixels: max, tiles: tiles}
+	d.restoreArenas(&s)
 }
 
 // Release frees the decoder's memory and forgets everything.
@@ -621,13 +622,12 @@ type savedArenas struct {
 	ctx pagemem.Arena
 }
 
-func (d *Decoder) saveArenas() *savedArenas {
-	s := &savedArenas{ctx: d.ctxA}
+func (d *Decoder) saveArenas(s *savedArenas) {
+	s.ctx = d.ctxA
 	for i := range d.bufs {
 		b := &d.bufs[i]
 		s.bufs[i].a, s.bufs[i].mem, s.bufs[i].size = b.arena, b.mem, b.capSize
 	}
-	return s
 }
 
 func (d *Decoder) restoreArenas(s *savedArenas) {

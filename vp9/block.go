@@ -88,7 +88,8 @@ type tile struct {
 	left             [3][16]uint8
 	leftSeg          [8]uint8
 	coef             [32 * 32]int32
-	txTmp            [32 * 32]int32
+	txTmp            txScratch
+	td               any // the tile's *tileDec, kept from frame to frame
 	cache            [32 * 32]uint8
 
 	miRow, miCol   int
@@ -140,7 +141,7 @@ func (d *Decoder) decodeTiles(data []byte) (int, error) {
 				return 0, ErrFormat
 			}
 			t := &d.tiles[tc]
-			*t = tile{d: d}
+			*t = tile{d: d, td: t.td}
 			t.colStart, t.colEnd = tileOffset(tc, d.miCols, h.tileColsLog2), tileOffset(tc+1, d.miCols, h.tileColsLog2)
 			if !t.b.init(data[:size]) {
 				return 0, ErrFormat
@@ -186,7 +187,12 @@ type tileDec[T pixel] struct {
 
 func decodeTileRows[T pixel](t *tile, rowStart, rowEnd int) error {
 	d := t.d
-	td := &tileDec[T]{tile: t, cur: planesOf[T](&d.bufs[d.cur])}
+	td, ok := t.td.(*tileDec[T])
+	if !ok {
+		td = &tileDec[T]{}
+		t.td = td
+	}
+	td.tile, td.cur = t, planesOf[T](&d.bufs[d.cur])
 	if !d.h.intraOnlyFrame() {
 		for i := range 3 {
 			td.refs[i] = planesOf[T](&d.bufs[d.refMap[d.h.refIdx[i]]])
