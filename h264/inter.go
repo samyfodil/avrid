@@ -290,6 +290,20 @@ func mcPart[T pixel](d *Decoder, planes [3][]T, off, stride [3]int, bx, by, bw, 
 	case 3:
 		cw, ch = w, h
 	}
+	var pos [3]int
+	for c := range 3 {
+		switch {
+		case c == 0 || d.chroma == 3:
+			pos[c] = off[c] + by*4*stride[c] + bx*4
+		case d.chroma == 2:
+			pos[c] = off[c] + by*4*stride[c] + bx*2
+		default:
+			pos[c] = off[c] + by*2*stride[c] + bx*2
+		}
+	}
+	// A partition predicted from one list without explicit weights goes
+	// straight to the picture, as FFmpeg's mc_part_std puts it.
+	direct := n == 1 && s.sh.wt.use != 1
 	for l := range 2 {
 		r := refs[l]
 		if r < 0 {
@@ -303,11 +317,19 @@ func mcPart[T pixel](d *Decoder, planes [3][]T, off, stride [3]int, bx, by, bw, 
 		pred := asT[T](t.pred[l][:])
 		mx, my := int(mv[0]), int(mv[1])
 		lp := refPlaneOf[T](ref, 0, d)
-		lumaBlock(pred, &lp, x, y, w, h, mx, my, max, t)
+		if direct {
+			lumaBlock(planes[0], pos[0], stride[0], &lp, x, y, w, h, mx, my, max, t)
+		} else {
+			lumaBlock(pred, 0, w, &lp, x, y, w, h, mx, my, max, t)
+		}
 		if d.chroma == 3 {
 			for c := 1; c < 3; c++ {
 				cp := refPlaneOf[T](ref, c, d)
-				lumaBlock(pred[c*256:], &cp, x, y, w, h, mx, my, max, t)
+				if direct {
+					lumaBlock(planes[c], pos[c], stride[c], &cp, x, y, w, h, mx, my, max, t)
+				} else {
+					lumaBlock(pred, c*256, w, &cp, x, y, w, h, mx, my, max, t)
+				}
 			}
 			continue
 		}
@@ -329,21 +351,19 @@ func mcPart[T pixel](d *Decoder, planes [3][]T, off, stride [3]int, bx, by, bw, 
 		for c := 1; c < 3; c++ {
 			cp := refPlaneOf[T](ref, c, d)
 			src, so, ss := fetch(&cp, ax>>3, iy, cw+1, ch+1, t)
-			chromaMC(pred, c*256, cw, src, so, ss, cw, ch, ax&7, fy)
+			if direct {
+				chromaMC(planes[c], pos[c], stride[c], src, so, ss, cw, ch, ax&7, fy)
+			} else {
+				chromaMC(pred, c*256, cw, src, so, ss, cw, ch, ax&7, fy)
+			}
 		}
+	}
+	if direct {
+		return
 	}
 	wt := &s.sh.wt
 	p0 := asT[T](t.pred[0][:])
 	p1 := asT[T](t.pred[1][:])
-	planeOff := func(c int) int {
-		if c == 0 || d.chroma == 3 {
-			return off[c] + by*4*stride[c] + bx*4
-		}
-		if d.chroma == 2 {
-			return off[c] + by*4*stride[c] + bx*2
-		}
-		return off[c] + by*2*stride[c] + bx*2
-	}
 	np := 3
 	if d.chroma == 0 {
 		np = 1
@@ -355,7 +375,7 @@ func mcPart[T pixel](d *Decoder, planes [3][]T, off, stride [3]int, bx, by, bw, 
 			pw, ph = cw, ch
 		}
 		po := c * 256
-		dst, do, ds := planes[c], planeOff(c), stride[c]
+		dst, do, ds := planes[c], pos[c], stride[c]
 		chromaW := c > 0
 		denom := wt.lumaDenom
 		if chromaW {
@@ -389,14 +409,8 @@ func mcPart[T pixel](d *Decoder, planes [3][]T, off, stride [3]int, bx, by, bw, 
 				if refs[0] < 0 {
 					p, l = b8, 1
 				}
-				if wt.use == 1 {
-					w0, o0 := weightOf(l, refs[l])
-					kern.H264Weight(d8, do, ds, p, po, pw, pw, ph, denom, int(w0), int(o0))
-					continue
-				}
-				for j := range ph {
-					copy(d8[do+j*ds:do+j*ds+pw], p[po+j*pw:po+j*pw+pw])
-				}
+				w0, o0 := weightOf(l, refs[l])
+				kern.H264Weight(d8, do, ds, p, po, pw, pw, ph, denom, int(w0), int(o0))
 			}
 			continue
 		}
@@ -422,21 +436,15 @@ func mcPart[T pixel](d *Decoder, planes [3][]T, off, stride [3]int, bx, by, bw, 
 				l = 1
 			}
 			p := asT[T](t.pred[l][:])[po:]
-			if wt.use == 1 {
-				w0, o0 := weightOf(l, refs[l])
-				weight(dst, do, ds, p, pw, ph, denom, w0, o0, max)
-				continue
-			}
-			for j := range ph {
-				copy(dst[do+j*ds:do+j*ds+pw], p[j*pw:j*pw+pw])
-			}
+			w0, o0 := weightOf(l, refs[l])
+			weight(dst, do, ds, p, pw, ph, denom, w0, o0, max)
 		}
 	}
 }
 
 // lumaBlock predicts a w×h block from luma-like plane p at (x, y) moved
-// by the quarter-sample vector (mx, my), into pred, w apart.
-func lumaBlock[T pixel](pred []T, p *refPlane[T], x, y, w, h, mx, my int, max int32, t *mcTmp) {
+// by the quarter-sample vector (mx, my), into dst[do:], rows ds apart.
+func lumaBlock[T pixel](dst []T, do, ds int, p *refPlane[T], x, y, w, h, mx, my int, max int32, t *mcTmp) {
 	fx, fy := mx&3, my&3
 	x += mx >> 2
 	y += my >> 2
@@ -449,7 +457,7 @@ func lumaBlock[T pixel](pred []T, p *refPlane[T], x, y, w, h, mx, my int, max in
 	}
 	src, so, ss := fetch(p, x0, y0, x1-x0, y1-y0, t)
 	so += (x - x0) + (y-y0)*ss
-	lumaMC(pred, 0, w, src, so, ss, w, h, fx, fy, max, t)
+	lumaMC(dst, do, ds, src, so, ss, w, h, fx, fy, max, t)
 }
 
 // weight is the explicit weighted prediction of one list (8.4.2.3.2).
