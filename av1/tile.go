@@ -208,6 +208,14 @@ func (t *tileDec[T]) decodePartition(r, c, bSize int) error {
 			partition = partitionVert
 		}
 	}
+	// dav1d fails a 4:2:2 frame on a partition that splits a block
+	// vertically into halves or quarters.
+	if f.subX == 1 && f.subY == 0 && f.numPlanes > 1 {
+		switch partition {
+		case partitionVert, partitionVert4, partitionVertA, partitionVertB:
+			return ErrFormat
+		}
+	}
 	subSize := int(partitionSubsize[partition][bSize])
 	splitSize := int(partitionSubsize[partitionSplit][bSize])
 	var err error

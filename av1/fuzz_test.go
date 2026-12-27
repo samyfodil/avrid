@@ -2,9 +2,12 @@ package av1
 
 import (
 	"encoding/binary"
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/samyfodil/avrid/pagemem"
 )
 
 // fuzzSeeds is the first temporal units of the test streams, each
@@ -45,5 +48,42 @@ func FuzzParse(f *testing.F) {
 			})
 			b = b[2+n:]
 		}
+	})
+}
+
+// FuzzDecode feeds temporal units, each prefixed by its 16-bit length, to
+// a Decoder in bounded page memory, which must not panic whatever they
+// hold. A unit of length 0 flushes the decoder, one of 1 resets it.
+func FuzzDecode(f *testing.F) {
+	fuzzSeeds(f, 4)
+	f.Fuzz(func(t *testing.T, b []byte) {
+		mem, err := pagemem.New(1 << 28)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer mem.Close()
+		d := Decoder{MaxPixels: 1 << 16, FrameThreads: 2, Memory: mem}
+		for i := 0; len(b) >= 2; i++ {
+			n := min(int(binary.LittleEndian.Uint16(b)), len(b)-2)
+			switch n {
+			case 0:
+				d.Flush()
+			case 1:
+				d.Reset()
+			default:
+				func() {
+					defer func() {
+						if r := recover(); r != nil {
+							if e, ok := r.(error); !ok || !errors.Is(e, pagemem.ErrOutOfMemory) {
+								panic(r)
+							}
+						}
+					}()
+					d.decode(b[2:2+n], int64(i))
+				}()
+			}
+			b = b[2+n:]
+		}
+		d.Release()
 	})
 }
