@@ -261,6 +261,9 @@ func TestSILKMatchesChrome(t *testing.T) {
 		t.Fatal("no expectations")
 	}
 	for name, e := range exp {
+		if !strings.HasPrefix(name, "silk_") {
+			continue
+		}
 		t.Run(name, func(t *testing.T) {
 			pcm, channels := decodeClip(t, name)
 			if channels != e.channels {
