@@ -250,7 +250,7 @@ func queryVAProfiles(dpy uintptr) map[int32]bool {
 	m := map[int32]bool{}
 	for _, p := range list[:n] {
 		a := vaConfigAttrib{typ: vaConfigAttribRTFormat}
-		if va.getConfigAttribs(dpy, p, vaEntrypointVLD, &a, 1) == 0 && a.value&vaRTFormatYUV420 != 0 {
+		if va.getConfigAttribs(dpy, p, vaEntrypointVLD, &a, 1) == 0 && a.value&(vaRTFormatYUV420|vaRTFormatYUV420_10) != 0 {
 			m[p] = true
 		}
 	}
@@ -312,13 +312,22 @@ func (vaapi) Decodes(c media.Codec, profile int) bool {
 		return vaH264Profile(profile) >= 0
 	case media.HEVC:
 		return vaHEVCProfile(profile) >= 0
+	case media.VP9:
+		return vaVP9Profile(profile) >= 0
 	}
 	return false
 }
 
 func (vaapi) Decoder(t *media.Track) (video.HWDecoder, error) {
-	if t.Codec == media.HEVC {
+	switch t.Codec {
+	case media.HEVC:
 		d, err := newVAHEVC(t)
+		if err != nil {
+			return nil, err
+		}
+		return vaDecoder{d}, nil
+	case media.VP9:
+		d, err := newVAVP9(t)
 		if err != nil {
 			return nil, err
 		}

@@ -14,6 +14,7 @@ import (
 	"github.com/samyfodil/avrid/media"
 	"github.com/samyfodil/avrid/pagemem"
 	"github.com/samyfodil/avrid/video"
+	"github.com/samyfodil/avrid/vp9"
 )
 
 // accessUnits splits an Annex B stream into pictures as the h264 tests do.
@@ -248,7 +249,33 @@ func TestHardwareClips(t *testing.T) {
 				break
 			}
 		}
+		if tr.Codec == media.VP9 {
+			soft := vp9MD5s(t, f)
+			for i := range min(len(got), len(soft)) {
+				if got[i] != soft[i] {
+					t.Errorf("%s: picture %d: md5 %s, package vp9 %s", name, i, got[i], soft[i])
+					break
+				}
+			}
+		}
 	}
+}
+
+// vp9MD5s decodes f's VP9 track with package vp9, giving the hwMD5 of
+// each frame shown.
+func vp9MD5s(t *testing.T, f *media.File) []string {
+	var d vp9.Decoder
+	var out []string
+	for i, fr := range f.Frames {
+		if err := d.Decode(fr.Data, int64(i)); err != nil {
+			t.Fatalf("vp9: frame %d: %v", i, err)
+		}
+		if d.Frames() > 0 {
+			v := d.Frame(0)
+			out = append(out, hwMD5(video.HWPicture{Y: v.Y, U: v.U, V: v.V, YStride: v.YStride, CStride: v.CStride, W: v.W, H: v.H, Depth: v.BitDepth}))
+		}
+	}
+	return out
 }
 
 // hwMD5 hashes a picture's planes as ffmpeg's framemd5 does, 16-bit

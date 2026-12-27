@@ -236,12 +236,18 @@ func (c *vp9Codec) release() {
 	c.n = 0
 }
 
-// vp9Matrix is the libyuv matrix Chrome converts VP9 frame f with:
-// VpxVideoDecoder::VpxDecode gives it the config's color space if that
-// makes one, else the one its color_space and color_range make.
+// vp9Matrix is the libyuv matrix Chrome converts VP9 frame f with.
 func vp9Matrix(f *vp9.Frame, cfg media.Color) *kern.YUVMatrix {
+	return Matrix(VP9Color(f, cfg))
+}
+
+// VP9Color is the color space Chrome gives VP9 frame f of a track whose
+// config has color space cfg: VpxVideoDecoder::VpxDecode, and VP9Decoder
+// for hardware, give it the config's if that makes one, else the one its
+// color_space and color_range make.
+func VP9Color(f *vp9.Frame, cfg media.Color) media.Color {
 	if valid(cfg) {
-		return Matrix(cfg)
+		return cfg
 	}
 	c := media.Color{Range: 1}
 	if f.FullRange {
@@ -265,7 +271,7 @@ func vp9Matrix(f *vp9.Frame, cfg media.Color) *kern.YUVMatrix {
 	case 7: // VPX_CS_SRGB
 		c.Primaries, c.Transfer, c.Matrix = 1, 13, 0
 	}
-	return Matrix(c)
+	return c
 }
 
 type h264Codec struct {

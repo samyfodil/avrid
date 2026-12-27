@@ -72,6 +72,9 @@ type HWPicture struct {
 	Tag int
 	// Colour is the colour description of the stream's VUI.
 	Colour h264.Colour
+	// Color, where set, is the color space to convert the picture with in
+	// place of Colour's, as a decoder that gives one has it.
+	Color media.Color
 }
 
 var accelerator atomic.Pointer[Accelerator]
@@ -228,8 +231,12 @@ func (c *hwCodec) outputs() int {
 
 func (c *hwCodec) output(i int) *frame {
 	p := c.hw.Picture(i)
+	m := Matrix(p.Color)
+	if p.Color == (media.Color{}) {
+		m = h264Matrix(p.Colour, p.Chroma, c.track, c.guess)
+	}
 	c.out = frame{y: p.Y, u: p.U, v: p.V, yStride: p.YStride, cStride: p.CStride, w: p.W, h: p.H, chroma: p.Chroma, depth: p.Depth, tag: p.Tag,
-		uv: p.V == nil, msb: p.MSB, matrix: h264Matrix(p.Colour, p.Chroma, c.track, c.guess)}
+		uv: p.V == nil, msb: p.MSB, matrix: m}
 	return &c.out
 }
 
