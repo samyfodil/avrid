@@ -138,17 +138,21 @@ func AV1Put(dst []byte, do, ds int, src []byte, so, ss, w, h, mx, my, fx, fy int
 	if !av1Inside(len(dst), do, ds, w, h, 0, 0, 0, 0) {
 		panic("kern: AV1Put outside its buffers")
 	}
+	av1Put(dst, do, ds, src, so, ss, w, h, mx, my, fx, fy, mid, av1Asm())
+}
+
+func av1Put(dst []byte, do, ds int, src []byte, so, ss, w, h, mx, my, fx, fy int, mid []int16, asm bool) {
 	switch {
 	case mx == 0 && my == 0:
 		for r := range h {
 			copy(dst[do+r*ds:do+r*ds+w], src[so+r*ss:so+r*ss+w])
 		}
 	case my == 0:
-		av1H(mid, src, so, ss, w, h, &AV1Filters[fx][mx])
-		av1Pack(dst, do, ds, mid, w, h)
+		av1H(mid, src, so, ss, w, h, &AV1Filters[fx][mx], asm)
+		av1Pack(dst, do, ds, mid, w, h, asm)
 	default:
-		av1First(mid, src, so-3*ss, ss, w, h+7, mx, fx)
-		av1VPut(dst, do, ds, mid, w, h, &AV1Filters[fy][my])
+		av1First(mid, src, so-3*ss, ss, w, h+7, mx, fx, asm)
+		av1VPut(dst, do, ds, mid, w, h, &AV1Filters[fy][my], asm)
 	}
 }
 
@@ -160,12 +164,16 @@ func AV1Prep(tmp []int16, src []byte, so, ss, w, h, mx, my, fx, fy int, mid []in
 	if len(tmp) < w*h {
 		panic("kern: AV1Prep outside its buffers")
 	}
+	av1Prep(tmp, src, so, ss, w, h, mx, my, fx, fy, mid, av1Asm())
+}
+
+func av1Prep(tmp []int16, src []byte, so, ss, w, h, mx, my, fx, fy int, mid []int16, asm bool) {
 	if my == 0 {
-		av1First(tmp, src, so, ss, w, h, mx, fx)
+		av1First(tmp, src, so, ss, w, h, mx, fx, asm)
 		return
 	}
-	av1First(mid, src, so-3*ss, ss, w, h+7, mx, fx)
-	av1VPrep(tmp, mid, w, h, &AV1Filters[fy][my])
+	av1First(mid, src, so-3*ss, ss, w, h+7, mx, fx, asm)
+	av1VPrep(tmp, mid, w, h, &AV1Filters[fy][my], asm)
 }
 
 func av1MCCheck(n, so, ss, w, h, mx, my, fx, fy, midLen int) {
@@ -199,18 +207,30 @@ func av1Inside(n, o, stride, w, h, before, after, above, below int) bool {
 
 // av1First filters rows of src across into dst, or scales them up by 16
 // where mx is 0, the identity filter of 8-bit samples.
-func av1First(dst []int16, src []byte, so, ss, w, rows, mx, fx int) {
+func av1First(dst []int16, src []byte, so, ss, w, rows, mx, fx int, asm bool) {
 	if mx == 0 {
-		av1Up(dst, src, so, ss, w, rows)
+		av1Up(dst, src, so, ss, w, rows, asm)
 	} else {
-		av1H(dst, src, so, ss, w, rows, &AV1Filters[fx][mx])
+		av1H(dst, src, so, ss, w, rows, &AV1Filters[fx][mx], asm)
 	}
 }
 
 // av1H filters rows of src across with f: Round2(sum, 2) of the halved
 // taps, InterRound0 of the full ones.
-func av1H(dst []int16, src []byte, so, ss, w, rows int, f *[8]int8) {
+func av1H(dst []int16, src []byte, so, ss, w, rows int, f *[8]int8, asm bool) {
+	if asm && w%4 == 0 && av1Inside(len(src), so, ss, w, rows, 3, 16, 0, 0) {
+		n := av1ChunkRows(w)
+		for r := 0; r < rows; r += n {
+			av1MCH(&dst[r*w], &src[so+r*ss], ss, w, min(n, rows-r), f)
+		}
+		return
+	}
 	av1HRef(dst, src, so, ss, w, rows, f)
+}
+
+// av1ChunkRows is how many rows of w samples a kernel call takes.
+func av1ChunkRows(w int) int {
+	return max(1, 4096/w)
 }
 
 func av1HRef(dst []int16, src []byte, so, ss, w, rows int, f *[8]int8) {
@@ -229,7 +249,14 @@ func av1HRef(dst []int16, src []byte, so, ss, w, rows int, f *[8]int8) {
 }
 
 // av1Up scales rows of src up by 16.
-func av1Up(dst []int16, src []byte, so, ss, w, rows int) {
+func av1Up(dst []int16, src []byte, so, ss, w, rows int, asm bool) {
+	if asm && w%4 == 0 && av1Inside(len(src), so, ss, w, rows, 0, 16, 0, 0) {
+		n := av1ChunkRows(w)
+		for r := 0; r < rows; r += n {
+			av1MCUp(&dst[r*w], &src[so+r*ss], ss, w, min(n, rows-r))
+		}
+		return
+	}
 	av1UpRef(dst, src, so, ss, w, rows)
 }
 
@@ -244,7 +271,14 @@ func av1UpRef(dst []int16, src []byte, so, ss, w, rows int) {
 }
 
 // av1Pack writes clip(Round2(mid, 4)).
-func av1Pack(dst []byte, do, ds int, mid []int16, w, h int) {
+func av1Pack(dst []byte, do, ds int, mid []int16, w, h int, asm bool) {
+	if asm && w%4 == 0 {
+		n := av1ChunkRows(w)
+		for r := 0; r < h; r += n {
+			av1MCPack(&dst[do+r*ds], ds, &mid[r*w], w, min(n, h-r))
+		}
+		return
+	}
 	av1PackRef(dst, do, ds, mid, w, h)
 }
 
@@ -260,7 +294,14 @@ func av1PackRef(dst []byte, do, ds int, mid []int16, w, h int) {
 
 // av1VPut filters the h+7 rows of mid down with f into dst:
 // clip(Round2(sum, 10)) of the halved taps.
-func av1VPut(dst []byte, do, ds int, mid []int16, w, h int, f *[8]int8) {
+func av1VPut(dst []byte, do, ds int, mid []int16, w, h int, f *[8]int8, asm bool) {
+	if asm && w%4 == 0 {
+		n := av1ChunkRows(8 * w)
+		for r := 0; r < h; r += n {
+			av1MCVPut(&dst[do+r*ds], ds, &mid[r*w], w, min(n, h-r), f)
+		}
+		return
+	}
 	av1VPutRef(dst, do, ds, mid, w, h, f)
 }
 
@@ -280,7 +321,14 @@ func av1VPutRef(dst []byte, do, ds int, mid []int16, w, h int, f *[8]int8) {
 
 // av1VPrep filters the h+7 rows of mid down with f into tmp: Round2(sum,
 // 6) of the halved taps.
-func av1VPrep(tmp []int16, mid []int16, w, h int, f *[8]int8) {
+func av1VPrep(tmp []int16, mid []int16, w, h int, f *[8]int8, asm bool) {
+	if asm && w%4 == 0 {
+		n := av1ChunkRows(8 * w)
+		for r := 0; r < h; r += n {
+			av1MCVPrep(&tmp[r*w], &mid[r*w], w, min(n, h-r), f)
+		}
+		return
+	}
 	av1VPrepRef(tmp, mid, w, h, f)
 }
 
@@ -305,6 +353,17 @@ func AV1Avg(dst []byte, do, ds int, t0, t1 []int16, w, h int) {
 	if w <= 0 || h <= 0 || len(t0) < w*h || len(t1) < w*h || !av1Inside(len(dst), do, ds, w, h, 0, 0, 0, 0) {
 		panic("kern: AV1Avg outside its buffers")
 	}
+	av1Avg(dst, do, ds, t0, t1, w, h, av1Asm())
+}
+
+func av1Avg(dst []byte, do, ds int, t0, t1 []int16, w, h int, asm bool) {
+	if asm && w%4 == 0 {
+		n := av1ChunkRows(w)
+		for r := 0; r < h; r += n {
+			av1MCAvg(&dst[do+r*ds], ds, &t0[r*w], &t1[r*w], w, min(n, h-r))
+		}
+		return
+	}
 	av1AvgRef(dst, do, ds, t0, t1, w, h)
 }
 
@@ -325,6 +384,17 @@ func av1AvgRef(dst []byte, do, ds int, t0, t1 []int16, w, h int) {
 func AV1WAvg(dst []byte, do, ds int, t0, t1 []int16, w, h, fwd int) {
 	if w <= 0 || h <= 0 || uint(fwd) > 16 || len(t0) < w*h || len(t1) < w*h || !av1Inside(len(dst), do, ds, w, h, 0, 0, 0, 0) {
 		panic("kern: AV1WAvg outside its buffers")
+	}
+	av1WAvg(dst, do, ds, t0, t1, w, h, fwd, av1Asm())
+}
+
+func av1WAvg(dst []byte, do, ds int, t0, t1 []int16, w, h, fwd int, asm bool) {
+	if asm && w%4 == 0 {
+		n := av1ChunkRows(w)
+		for r := 0; r < h; r += n {
+			av1MCWAvg(&dst[do+r*ds], ds, &t0[r*w], &t1[r*w], w, min(n, h-r), fwd)
+		}
+		return
 	}
 	av1WAvgRef(dst, do, ds, t0, t1, w, h, fwd)
 }

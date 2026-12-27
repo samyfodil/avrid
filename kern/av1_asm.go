@@ -10,3 +10,28 @@ package kern
 //
 //go:noescape
 func av1Cdef8(dst *byte, ds int, tmp *int16, w, h int, off *[6]int, pri, sec uint64)
+
+// The motion compensation passes take w 4, 8 or a multiple of 16. av1MCH
+// and av1MCUp read src from three samples before each row's first to
+// up to 16 after its last.
+
+//go:noescape
+func av1MCH(dst *int16, src *byte, ss, w, rows int, f *[8]int8)
+
+//go:noescape
+func av1MCUp(dst *int16, src *byte, ss, w, rows int)
+
+//go:noescape
+func av1MCVPut(dst *byte, ds int, mid *int16, w, h int, f *[8]int8)
+
+//go:noescape
+func av1MCVPrep(dst *int16, mid *int16, w, h int, f *[8]int8)
+
+//go:noescape
+func av1MCPack(dst *byte, ds int, mid *int16, w, h int)
+
+//go:noescape
+func av1MCAvg(dst *byte, ds int, t0, t1 *int16, w, h int)
+
+//go:noescape
+func av1MCWAvg(dst *byte, ds int, t0, t1 *int16, w, h, fwd int)
