@@ -60,6 +60,7 @@ type SourceBuffer struct {
 	videoW, videoH       int
 	videoCodec           Codec
 	videoColor           Color
+	videoAlpha           bool
 	hasAudio, hasVideo   bool
 	removed              bool
 }
@@ -442,7 +443,7 @@ func (sb *SourceBuffer) initSegment(tracks []mseTrackInfo, dur Time) bool {
 			sb.tracks[t.id] = newMseTrack(t.kind)
 			sb.order = append(sb.order, t.id)
 			if t.kind == Video {
-				sb.hasVideo, sb.videoW, sb.videoH, sb.videoCodec, sb.videoColor = true, t.width, t.height, t.codec, t.color
+				sb.hasVideo, sb.videoW, sb.videoH, sb.videoCodec, sb.videoColor, sb.videoAlpha = true, t.width, t.height, t.codec, t.color, t.alpha
 			} else {
 				sb.hasAudio = true
 			}
@@ -685,7 +686,7 @@ func (sb *SourceBuffer) process(f codedFrame) bool {
 		}
 		t.pendingGroupStartPTS = NoTime
 		t.lastProcessedDTS = dts
-		t.processed = append(t.processed, sbFrame{pts: pts, dts: dts, dur: dur, key: f.key, est: f.est, data: f.data})
+		t.processed = append(t.processed, sbFrame{pts: pts, dts: dts, dur: dur, key: f.key, est: f.est, data: f.data, alpha: f.alpha})
 		t.lastDTS, t.lastDur = dts, dur
 		if t.highestPTS == NoTime || end > t.highestPTS {
 			t.highestPTS = end
@@ -840,10 +841,10 @@ func (d *Demuxer) Video() (f *File, gen int) {
 			if t.kind != Video {
 				continue
 			}
-			f = &File{Tracks: []Track{{Kind: Video, Codec: sb.videoCodec, Width: sb.videoW, Height: sb.videoH, Color: sb.videoColor}}}
+			f = &File{Tracks: []Track{{Kind: Video, Codec: sb.videoCodec, Width: sb.videoW, Height: sb.videoH, Color: sb.videoColor, Alpha: sb.videoAlpha}}}
 			for _, r := range t.stream.ranges {
 				for _, fr := range r.frames {
-					f.Frames = append(f.Frames, Frame{PTS: fr.pts, DTS: fr.dts, Dur: fr.dur, Key: fr.key, Data: fr.data})
+					f.Frames = append(f.Frames, Frame{PTS: fr.pts, DTS: fr.dts, Dur: fr.dur, Key: fr.key, Data: fr.data, Alpha: fr.alpha})
 				}
 			}
 			return f, d.gen

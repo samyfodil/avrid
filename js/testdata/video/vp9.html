@@ -1,0 +1,36 @@
+<!doctype html>
+<style>
+body { margin: 0; font-size: 0 }
+video { vertical-align: top; margin: 0 2px 2px 0 }
+</style>
+<video src="vbalt.webm"></video><video src="vbalt.webm" data-t="0.15"></video><video src="vbalt.webm" data-t="0.95"></video><video src="vbalt.webm" data-t="1.05"></video><video src="vbalt.webm" data-t="1.75"></video><video src="vbalt.webm" data-t="2.35"></video><br>
+<video src="vb.mp4" data-t="0.45"></video><video src="vodd.webm" data-t="0.25"></video><video src="vcs601.webm"></video><video src="vcs709.webm"></video><video src="vcs2020.webm"></video><video src="vcs240.webm"></video><video src="vcsfull.webm"></video><video src="vcs709f.webm"></video><video src="vcsunk.webm"></video><br>
+<video src="vcol709.webm"></video><video src="vcolpart.webm"></video><video src="vc709.mp4"></video><video src="vcs709.mp4"></video><video src="v422.webm"></video><video src="v444.webm"></video><video src="vgbr.webm"></video><video src="v10.webm"></video><video src="v422_10.webm"></video><video src="v444_10.webm"></video><video src="v12.webm"></video><video src="v422_12.webm"></video><video src="v444_12.webm"></video><video src="vpq.webm"></video><video src="vhlg.webm"></video><video src="v440.webm"></video><video src="vbad1.webm"></video><br>
+<video src="vresize.webm" data-t="0.15"></video>
+<script>
+const vs = [...document.querySelectorAll('video')];
+let left = vs.length;
+const ev = new Map();
+const done = () => {
+	if (--left) return;
+	requestAnimationFrame(() => requestAnimationFrame(() => {
+		window.__result = vs.map(v => [v.getAttribute('src'), v.currentTime, v.videoWidth, v.videoHeight, v.clientWidth, v.clientHeight].join(' ') + (v.error ? ' error ' + v.error.code : '')).join('\n') + '\n' + [...ev.values()].map(l => l.join('\n')).join('\n');
+		console.log(window.__result);
+	}));
+};
+for (const v of vs) {
+	v.muted = true;
+	if (/440|resize|bad/.test(v.getAttribute('src'))) {
+		ev.set(v, []);
+		for (const e of ['loadedmetadata', 'loadeddata', 'canplay', 'canplaythrough', 'resize', 'error', 'seeked']) v.addEventListener(e, () => ev.get(v).push(v.getAttribute('src') + ' ' + e + ' ' + v.videoWidth + 'x' + v.videoHeight + (e === 'resize' ? '' : ' ' + v.readyState) + (v.error ? ' ' + v.error.message : '')));
+	}
+	v.addEventListener('error', done, { once: true });
+	if (/440|bad/.test(v.getAttribute('src'))) continue;
+	v.addEventListener('loadeddata', () => {
+		if (v.dataset.t) {
+			v.addEventListener('seeked', done, { once: true });
+			v.currentTime = +v.dataset.t;
+		} else done();
+	}, { once: true });
+}
+</script>

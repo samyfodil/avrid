@@ -49,6 +49,11 @@ const (
 	idBlockDuration   = 0x9B
 	idReferenceBlock  = 0xFB
 	idDiscardPadding  = 0x75A2
+	idAlphaMode       = 0x53C0
+	idBlockAdditions  = 0x75A1
+	idBlockMore       = 0xA6
+	idBlockAddID      = 0xEE
+	idBlockAdditional = 0xA5
 )
 
 // webmColour is a Colour element's color space, as WebMColourParser
@@ -319,7 +324,7 @@ func (p *webmParser) step(b []byte, at int64) int {
 		}
 	case idSimpleBlock:
 		if p.inCluster {
-			p.block(d, true, -1, 0, false)
+			p.block(d, true, -1, 0, false, nil)
 		}
 	case idBlockGroup:
 		if p.inCluster {
@@ -392,6 +397,8 @@ func (p *webmParser) readTracks(d []byte) {
 						unit = int(ebmlUint(v))
 					case idColour:
 						t.Color = webmColour(v)
+					case idAlphaMode:
+						t.alphaMode = ebmlUint(v)
 					}
 				})
 			case idAudio:
@@ -419,6 +426,9 @@ func (p *webmParser) readTracks(d []byte) {
 			return
 		}
 		t.Codec = webmCodec(codec)
+		// matroska_parse_tracks tags a stream alpha_mode 1 for any
+		// AlphaMode but 0.
+		t.Alpha = t.alphaMode != 0
 		t.Width, t.Height = t.CodedW, t.CodedH
 		if unit == 0 && dispW > 0 && dispH > 0 {
 			t.Width, t.Height = dispW, dispH
@@ -471,7 +481,7 @@ func webmCodec(id string) Codec {
 }
 
 func (p *webmParser) group(d []byte) {
-	var block []byte
+	var block, alpha []byte
 	dur := int64(-1)
 	ref := false
 	var discard int64
@@ -479,6 +489,8 @@ func (p *webmParser) group(d []byte) {
 		switch id {
 		case idBlock:
 			block = v
+		case idBlockAdditions:
+			alpha = blockAlpha(v)
 		case idBlockDuration:
 			dur = int64(ebmlUint(v))
 		case idReferenceBlock:
@@ -496,13 +508,44 @@ func (p *webmParser) group(d []byte) {
 		}
 	})
 	if block != nil {
-		p.block(block, !ref, dur, discard, true)
+		p.block(block, !ref, dur, discard, true, alpha)
 	}
+}
+
+// blockAlpha is the alpha channel among BlockAdditions b: FFmpegDemuxer
+// takes the packet's first BlockAdditional side data, which
+// matroska_parse_frame gives the first BlockMore with data, as alpha if
+// its BlockAddID, 1 by default, is 1.
+func blockAlpha(b []byte) []byte {
+	var alpha []byte
+	done := false
+	ebmlEach(b, func(id uint32, v []byte) {
+		if id != idBlockMore || done {
+			return
+		}
+		add, data := uint64(1), []byte(nil)
+		ebmlEach(v, func(id uint32, v []byte) {
+			switch id {
+			case idBlockAddID:
+				add = ebmlUint(v)
+			case idBlockAdditional:
+				data = v
+			}
+		})
+		if len(data) == 0 {
+			return
+		}
+		done = true
+		if add == 1 {
+			alpha = data
+		}
+	})
+	return alpha
 }
 
 // block reads a block: track number, timecode relative to its cluster,
 // flags, then one frame or a lace of them.
-func (p *webmParser) block(b []byte, key bool, dur, discard int64, inGroup bool) {
+func (p *webmParser) block(b []byte, key bool, dur, discard int64, inGroup bool, alpha []byte) {
 	num, n, _ := ebmlVint(b, false)
 	if n <= 0 || len(b) < n+3 || !p.hasClusterTime {
 		p.err = true
@@ -536,7 +579,7 @@ func (p *webmParser) block(b []byte, key bool, dur, discard int64, inGroup bool)
 		}
 	}
 	for i, f := range frames {
-		fr := Frame{Track: ti, PTS: ts, DTS: ts, Dur: each, Key: key, Data: f}
+		fr := Frame{Track: ti, PTS: ts, DTS: ts, Dur: each, Key: key, Data: f, Alpha: alpha}
 		if each != NoTime {
 			fr.PTS += Time(i) * each
 			fr.DTS = fr.PTS

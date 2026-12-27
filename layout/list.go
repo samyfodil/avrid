@@ -681,6 +681,9 @@ type Image struct {
 	// Video is set for a video's frame, which Chrome's compositor draws,
 	// filtered by Skia's raster pipeline and never from a mipmap.
 	Video bool
+	// Alpha is set for a video frame with an alpha channel, which the
+	// compositor blends over what is under it.
+	Alpha bool
 }
 
 // Xform is a transformed group. Until ordering, M is the matrix its

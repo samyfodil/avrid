@@ -1,0 +1,35 @@
+<!doctype html>
+<style>
+body { margin: 0; font-size: 0; background: #3a7 }
+video { vertical-align: top; margin: 0 2px 2px 0 }
+.s { width: 128px }
+canvas { vertical-align: top }
+div { display: inline-block; background: linear-gradient(90deg, #f00, #00f) }
+</style>
+<video src="a8.webm"></video><video src="a9.webm"></video><video src="a8.webm" data-t="0.25"></video><video src="a9.webm" data-t="0.25"></video><div><video src="a8.webm"></video><video src="a9.webm"></video></div><br>
+<video class="s" src="a8.webm"></video><video class="s" src="a9.webm"></video><canvas width="140" height="60"></canvas>
+<script>
+const vs = [...document.querySelectorAll('video')];
+let left = vs.length;
+const done = () => {
+	if (--left) return;
+	const cv = document.querySelector('canvas').getContext('2d');
+	cv.fillStyle = '#c84';
+	cv.fillRect(0, 0, 140, 60);
+	cv.drawImage(vs[0], 0, 0);
+	cv.drawImage(vs[1], 70, 0, 64, 48);
+	requestAnimationFrame(() => requestAnimationFrame(() => {
+		console.log(vs.map(v => [v.getAttribute('src'), v.currentTime, v.videoWidth, v.videoHeight, v.clientWidth, v.clientHeight].join(' ') + (v.error ? ' error ' + v.error.code : '')).join('\n'));
+	}));
+};
+for (const v of vs) {
+	v.muted = true;
+	v.addEventListener('error', done, { once: true });
+	v.addEventListener('loadeddata', () => {
+		if (v.dataset.t) {
+			v.addEventListener('seeked', done, { once: true });
+			v.currentTime = +v.dataset.t;
+		} else done();
+	}, { once: true });
+}
+</script>

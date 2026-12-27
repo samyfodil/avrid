@@ -118,8 +118,10 @@ type mp4Track struct {
 	fragEnd                   int64
 	fragmented                bool
 	paspW, paspH              int64 // the pixel aspect ratio of the pasp box, 0 without one
-	frames                    []Frame
-	ok                        bool
+	// mseColor is the color space MP4StreamParser gives the track.
+	mseColor Color
+	frames   []Frame
+	ok       bool
 }
 
 // mp4Parser reads an MP4 (ISO BMFF) file: its movie box's tracks and their
@@ -403,9 +405,62 @@ func (t *mp4Track) video(e box) {
 	case "av01":
 		t.Codec, t.Private = AV1, child(ext, "av1C")
 	}
+	if t.Codec == VP9 {
+		t.vpColor(ext)
+	}
 	if pasp := child(ext, "pasp"); len(pasp) >= 8 {
 		t.paspW, t.paspH = int64(binary.BigEndian.Uint32(pasp)), int64(binary.BigEndian.Uint32(pasp[4:]))
 		t.Width, t.Height = naturalSize(t.CodedW, t.CodedH, t.paspW, t.paspH)
+	}
+}
+
+// vpColor sets the color space of a VP9 track from the boxes of its
+// sample entry, ext: FFmpeg's mov demuxer takes it from the vpcC box of
+// version 1 (mov_read_vpcc) and from an nclx or nclc colr box
+// (mov_read_colr), the later box winning; MP4StreamParser from the vpcC
+// box, then an nclx colr box (VideoSampleEntry::Parse).
+func (t *mp4Track) vpColor(ext []byte) {
+	known := func(v uint16) uint8 {
+		if v > 255 {
+			return 2
+		}
+		return uint8(v)
+	}
+	var colr *Color
+	boxes(ext, 0, func(x box) bool {
+		d := x.data
+		switch x.typ {
+		case "vpcC":
+			if len(d) < 10 {
+				break
+			}
+			c := Color{Primaries: d[7], Transfer: d[8], Matrix: d[9], Range: 1}
+			if d[6]&1 != 0 {
+				c.Range = 2
+			}
+			t.mseColor = c
+			if d[0] == 1 {
+				t.Color = c
+			}
+		case "colr":
+			if len(d) < 10 || string(d[:4]) != "nclx" && string(d[:4]) != "nclc" {
+				break
+			}
+			c := Color{Primaries: known(binary.BigEndian.Uint16(d[4:])), Transfer: known(binary.BigEndian.Uint16(d[6:])), Matrix: known(binary.BigEndian.Uint16(d[8:])), Range: t.Color.Range}
+			if string(d[:4]) == "nclx" && len(d) >= 11 {
+				c.Range = 1
+				if d[10]&0x80 != 0 {
+					c.Range = 2
+				}
+				m := c
+				colr = &m
+			}
+			t.Color = c
+		}
+		return true
+	})
+	if colr != nil {
+		t.mseColor = *colr
 	}
 }
 

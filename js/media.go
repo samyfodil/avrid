@@ -27,9 +27,12 @@ type mediaFile struct {
 	// shown is the frame whose picture the element shows, -1 for none,
 	// and at the time it was picked for while paused; playing is whether
 	// it was picked for a playing element.
-	shown   int
-	at      media.Time
-	playing bool
+	shown int
+	// natW and natH are the natural size of the picture shown, 0 before
+	// one is.
+	natW, natH int
+	at         media.Time
+	playing    bool
 	// presented counts the frames shown, decoded those Chrome's renderer
 	// would have decoded, dropped those it would have dropped; ahead is
 	// the last frame it would have decoded.
@@ -119,6 +122,25 @@ func (r *Runtime) videoTexture(n page.Node) (pix []byte, w, h int) {
 	return pix, pic.W, pic.H
 }
 
+// naturalSize is the natural size of a w×h picture of track t: the
+// track's for H.264, whose size avrid takes from the stream; else the
+// picture's, scaled by the track's pixel aspect ratio, as
+// VideoRendererImpl::CheckForMetadataChanges reports a frame's
+// (VideoAspectRatio::GetNaturalSize).
+func naturalSize(t *media.Track, w, h int) (int, int) {
+	if t.Codec == media.H264 || t.CodedW <= 0 || t.CodedH <= 0 || t.Width == t.CodedW && t.Height == t.CodedH {
+		if t.Codec == media.H264 {
+			return t.Width, t.Height
+		}
+		return w, h
+	}
+	par := float64(t.Width*t.CodedH) / float64(t.Height*t.CodedW)
+	if par > 1 {
+		return int(math.Round(float64(w) * par)), h
+	}
+	return w, int(math.Round(float64(h) / par))
+}
+
 // secs is s seconds as a media time.
 func secs(s float64) media.Time {
 	if math.IsNaN(s) {
@@ -154,7 +176,8 @@ func (r *Runtime) showVideo(n page.Node, mf *mediaFile, t, a, b media.Time, play
 	if !ok {
 		return
 	}
-	n.ShowVideoFrame(&page.VideoFrame{Y: pic.Y, U: pic.U, V: pic.V, YStride: pic.YStride, CStride: pic.CStride, W: pic.W, H: pic.H, Chroma: pic.Chroma, Depth: pic.Depth, Matrix: pic.Matrix})
+	mf.natW, mf.natH = naturalSize(&mf.f.Tracks[mf.track], pic.W, pic.H)
+	n.ShowVideoFrame(&page.VideoFrame{Y: pic.Y, U: pic.U, V: pic.V, YStride: pic.YStride, CStride: pic.CStride, W: pic.W, H: pic.H, Chroma: pic.Chroma, Depth: pic.Depth, Matrix: pic.Matrix, A: pic.A, AStride: pic.AStride})
 	// A seek, or the first frame, decodes from the key frame before; a
 	// video that plays on keeps maxAhead frames decoded, and drops those
 	// it passes by.
@@ -239,7 +262,11 @@ func (r *Runtime) mediaHost(set func(string, func(c wjs.FunctionCall) (wjs.Value
 		t := &mf.f.Tracks[mf.track]
 		// A video no decoder here plays never has a frame to show.
 		avail = avail && video.PlaysOn(t, r.page.HWVideo())
-		n.SetVideoState(t.Width, t.Height, poster, avail)
+		natW, natH := t.Width, t.Height
+		if mf.natW > 0 {
+			natW, natH = mf.natW, mf.natH
+		}
+		n.SetVideoState(natW, natH, poster, avail)
 		if r.videoOf == nil {
 			r.videoOf = map[uint32]*mediaFile{}
 		}
@@ -250,10 +277,16 @@ func (r *Runtime) mediaHost(set func(string, func(c wjs.FunctionCall) (wjs.Value
 		a, b := secs(f(3)), secs(f(4))
 		r.showVideo(n, mf, secs(f(2)), a, b, a != b)
 		if mf.player != nil && mf.player.Err() != nil {
+			if mf.player.Err() == video.ErrFirstDecode {
+				return r.val("fallback"), nil
+			}
 			return r.val("decode"), nil
 		}
+		if mf.natW > 0 && (mf.natW != natW || mf.natH != natH) {
+			n.SetVideoState(mf.natW, mf.natH, poster, avail)
+		}
 		if pix, w, h, _ := n.VideoPixels(); pix != nil && mf.shown >= 0 {
-			return r.val([]any{w, h, mf.presented, mf.player.PTS(mf.shown).Seconds(), mf.decoded, mf.dropped}), nil
+			return r.val([]any{w, h, mf.presented, mf.player.PTS(mf.shown).Seconds(), mf.decoded, mf.dropped, mf.natW, mf.natH}), nil
 		}
 		return wjs.Value{}, nil
 	})

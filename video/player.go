@@ -11,14 +11,21 @@ import (
 	"github.com/samyfodil/avrid/kern"
 	"github.com/samyfodil/avrid/media"
 	"github.com/samyfodil/avrid/pagemem"
+	"github.com/samyfodil/avrid/vp9"
 )
 
 // ErrDecode is a frame the decoder could not decode, which stops the
 // video where it is, as Chrome's pipeline stops with a decode error.
 var ErrDecode = errors.New("video: decode error")
 
+// ErrFirstDecode is a decode error before the decoder gave any picture:
+// Chrome's DecoderStream then looks for another decoder to fall back to
+// (kFallbackAfterDecodeError), and fails once it finds none, after the
+// pipeline started rather than as a decode error.
+var ErrFirstDecode = errors.New("video: decode error before a picture")
+
 // Plays reports whether frames of codec c decode here.
-func Plays(c media.Codec) bool { return c == media.VP8 || c == media.H264 }
+func Plays(c media.Codec) bool { return c == media.VP8 || c == media.VP9 || c == media.H264 }
 
 // Picture is a decoded picture, valid until the player decodes again: its
 // planes, of 8-bit samples or little-endian 16-bit ones where Depth is
@@ -30,6 +37,10 @@ type Picture struct {
 	// Chroma is 1 for 4:2:0, 2 for 4:2:2 and 3 for 4:4:4.
 	Chroma, Depth int
 	Matrix        *kern.YUVMatrix
+	// A is the alpha plane, rows AStride bytes apart, nil for an opaque
+	// picture.
+	A       []byte
+	AStride int
 	// Index is the frame's among those the track shows, in time order.
 	Index int
 	// PTS is the frame's presentation time.
@@ -43,10 +54,14 @@ type Player struct {
 	rank   []int32       // each frame's index in shown, -1 if not shown
 	arena  pagemem.Arena // the held pictures
 	dec    codec
-	next   int  // the next frame to decode
-	key    int  // the key frame the decoder started from, -1 before one
-	last   int  // the last shown frame the decoder gave, -1 for none
-	ended  bool // the decoder gave the pictures it held back at the end
+	alpha  alphaCodec // dec, if the track has alpha
+	next   int        // the next frame to decode
+	key    int        // the key frame the decoder started from, -1 before one
+	last   int        // the last shown frame the decoder gave, -1 for none
+	ended  bool       // the decoder gave the pictures it held back at the end
+	// gave is whether the decoder gave a picture since the player was
+	// made, DecoderStream's decoder_produced_a_frame_.
+	gave bool
 	// held are the pictures of the shown frames last decoded and asked
 	// for, shown frame i's at i%len(held).
 	held [maxHeld]held
@@ -69,6 +84,7 @@ type held struct {
 	chroma  int
 	depth   int
 	matrix  *kern.YUVMatrix
+	a       []byte // nil for an opaque picture
 }
 
 // NewPlayer is a player of track ti of f, keeping its pictures in mem,
@@ -89,6 +105,9 @@ func NewPlayerOn(f *media.File, ti int, mem *pagemem.Memory, mode HWMode) *Playe
 	}
 	p := &Player{dec: dec, key: -1, last: -1}
 	p.attach()
+	if a, ok := dec.(alphaCodec); ok && t.Alpha {
+		p.alpha = a
+	}
 	p.drop()
 	p.add(f.Frames, ti, t.Codec)
 	p.arena.Init(mem)
@@ -104,9 +123,7 @@ func (p *Player) add(fs []media.Frame, ti int, c media.Codec) {
 	}
 	k := len(p.shown)
 	for i := from; i < len(p.frames); i++ {
-		// RFC 6386 9.1: the frame tag's show_frame bit. An H.264 sample
-		// is a picture, shown at its time.
-		if d := p.frames[i].Data; c != media.VP8 || len(d) >= 3 && d[0]&0x10 != 0 {
+		if shows(c, p.frames[i].Data) {
 			p.shown = append(p.shown, int32(i))
 		}
 	}
@@ -117,6 +134,20 @@ func (p *Player) add(fs []media.Frame, ti int, c media.Codec) {
 	for j := k; j < len(p.shown); j++ {
 		p.rank[p.shown[j]] = int32(j)
 	}
+}
+
+// shows is whether a frame of codec c with data d is shown: for VP8 the
+// frame tag's show_frame bit (RFC 6386 9.1), for VP9 whether libvpx gives
+// a frame for the packet; an H.264 sample is a picture, shown at its
+// time.
+func shows(c media.Codec, d []byte) bool {
+	switch c {
+	case media.VP8:
+		return len(d) >= 3 && d[0]&0x10 != 0
+	case media.VP9:
+		return vp9.Shows(d)
+	}
+	return true
 }
 
 // Extend has p play the frames of f's track ti, as a MediaSource's buffers
@@ -165,26 +196,30 @@ func (p *Player) Extend(f *media.File, ti int) bool {
 // Matrix is the libyuv matrix Chrome converts a picture of color space
 // c with: VideoColorSpace::ToGfxColorSpace gives none unless primaries,
 // transfer and matrix are all known, and PaintCanvasVideoRenderer takes
-// BT.601 for none.
+// BT.601 for none and for the matrices ColorSpace::ToSkYUVColorSpace
+// gives libyuv no constants for (GetYuvContantsForColorSpace).
 func Matrix(c media.Color) *kern.YUVMatrix {
 	if !valid(c) {
 		return &kern.YUVI601
 	}
 	full := c.Range == 2
 	switch c.Matrix {
+	case 0:
+		return &kern.YUVGBR
 	case 1:
 		if full {
 			return &kern.YUVF709
 		}
 		return &kern.YUVH709
+	case 5, 6:
+		if full {
+			return &kern.YUVJPEG
+		}
 	case 9:
 		if full {
 			return &kern.YUVV2020
 		}
 		return &kern.YUV2020
-	}
-	if full {
-		return &kern.YUVJPEG
 	}
 	return &kern.YUVI601
 }
@@ -320,6 +355,9 @@ func (p *Player) decode(i, from int) {
 			}
 		} else {
 			data := p.frames[p.next].Data
+			if p.alpha != nil {
+				p.alpha.setAlpha(p.frames[p.next].Alpha)
+			}
 			p.next++
 			err := p.dec.decode(data, p.next-1)
 			p.Decoded++
@@ -328,11 +366,15 @@ func (p *Player) decode(i, from int) {
 					continue
 				}
 				p.err = ErrDecode
+				if !p.gave {
+					p.err = ErrFirstDecode
+				}
 				return
 			}
 		}
 		for o := range p.dec.outputs() {
 			fr := p.dec.output(o)
+			p.gave = true
 			if fr.tag < 0 || fr.tag >= len(p.rank) || p.rank[fr.tag] < 0 {
 				continue
 			}
@@ -361,6 +403,11 @@ func (p *Player) hold(k int, fr *frame) {
 	}
 	ys, cs := fr.w*bps, cw*bps
 	n := ys*fr.h + 2*cs*ch
+	an := 0
+	if fr.a != nil {
+		an = fr.w * fr.h
+	}
+	n += an
 	if len(h.buf) < n {
 		// Grown by half again, so a track whose size changes back and
 		// forth takes little more memory than its largest picture.
@@ -369,7 +416,14 @@ func (p *Player) hold(k int, fr *frame) {
 	}
 	h.y = h.buf[:ys*fr.h]
 	h.u = h.buf[ys*fr.h : ys*fr.h+cs*ch]
-	h.v = h.buf[ys*fr.h+cs*ch : n]
+	h.v = h.buf[ys*fr.h+cs*ch : n-an]
+	h.a = nil
+	if fr.a != nil {
+		h.a = h.buf[n-an : n]
+		for y := range fr.h {
+			copy(h.a[y*fr.w:(y+1)*fr.w], fr.a[y*fr.aStride:])
+		}
+	}
 	h.i, h.w, h.h, h.yStride, h.cStride = k, fr.w, fr.h, ys, cs
 	h.chroma, h.depth, h.matrix = fr.chroma, fr.depth, fr.matrix
 	if fr.uv || fr.msb {
@@ -386,5 +440,5 @@ func (p *Player) hold(k int, fr *frame) {
 }
 
 func (p *Player) picture(h *held) Picture {
-	return Picture{Y: h.y, U: h.u, V: h.v, YStride: h.yStride, CStride: h.cStride, W: h.w, H: h.h, Chroma: h.chroma, Depth: h.depth, Matrix: h.matrix, Index: h.i, PTS: p.PTS(h.i)}
+	return Picture{Y: h.y, U: h.u, V: h.v, YStride: h.yStride, CStride: h.cStride, W: h.w, H: h.h, Chroma: h.chroma, Depth: h.depth, Matrix: h.matrix, A: h.a, AStride: h.w, Index: h.i, PTS: p.PTS(h.i)}
 }

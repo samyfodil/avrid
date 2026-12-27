@@ -1,0 +1,12 @@
+vb.webm buffered 0 1.2
+vb.webm seeked 0.75 4 128x64
+vbfrag.mp4 buffered 0 1.2
+vbfrag.mp4 seeked 0.45 4 128x64
+vcs601.webm buffered 0 0.2
+vcs601.webm loaded 4 32x24
+vcs601frag.mp4 buffered 0 0.2
+vcs601frag.mp4 loaded 4 32x24
+a9.webm buffered 0 0.4
+a9.webm loaded 4 64x48
+a8.webm buffered 0 0.4
+a8.webm loaded 4 64x48

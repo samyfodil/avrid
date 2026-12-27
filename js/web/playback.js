@@ -441,7 +441,22 @@ function setReadyState(el, s) {
 		}
 		schedule(el, 'canplaythrough');
 	}
+	if (st.fallback && st.readyState === ENOUGH) fallbackError(el, st);
 	updatePlayState(el);
+}
+
+// fallbackError fails a video whose first frame did not decode once its
+// pipeline has started, after the events reaching HAVE_ENOUGH_DATA
+// queued: DecoderStream looks for a decoder to fall back to and fails
+// when it finds none, with no error logged to name.
+function fallbackError(el, st) {
+	st.fallback = false;
+	const gen = st.gen;
+	task(() => task(() => {
+		if (st.error || st.gen !== gen) return;
+		engineError(el, 3, 'PipelineStatus::PIPELINE_ERROR_DECODE');
+		pauseInternal(el, 'pause');
+	}));
 }
 
 function setNetworkState(el, s) {
@@ -579,7 +594,7 @@ function resetPlayer(el) {
 	st.width = st.height = 0;
 	st.hasAudio = st.hasVideo = false;
 	st.opaque = false;
-	st.playing = st.framed = false;
+	st.playing = st.framed = st.fallback = st.failed = false;
 	st.playerReady = NOTHING;
 }
 
@@ -980,7 +995,21 @@ function showFrame(el, st) {
 		}
 		return null;
 	}
+	if (r === 'fallback') {
+		if (!st.error && !st.fallback && !st.failed) {
+			st.fallback = st.failed = true;
+			if (st.readyState === ENOUGH) fallbackError(el, st);
+		}
+		return null;
+	}
 	if (!r) return r;
+	if (r[6] && (r[6] !== st.width || r[7] !== st.height)) {
+		// WebMediaPlayerImpl::OnVideoNaturalSizeChange, as the frame
+		// shown changes size.
+		st.width = r[6];
+		st.height = r[7];
+		if (isVideo(el) && st.readyState > NOTHING) schedule(el, 'resize');
+	}
 	if (r[2] !== st.meta?.presentedFrames) {
 		const at = now();
 		st.meta = { presentationTime: at, expectedDisplayTime: at, width: r[0], height: r[1], mediaTime: r[3], presentedFrames: r[2], processingDuration: 0 };

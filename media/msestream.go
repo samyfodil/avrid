@@ -13,11 +13,16 @@ type codedFrame struct {
 	pts, dts, dur Time
 	key, est      bool
 	data          []byte
+	alpha         []byte
 }
 
 // rec709 is VideoColorSpace::REC709, the color space Chrome's MP4 and
 // MPEG-2 TS stream parsers give H.264 configs.
 var rec709 = Color{Primaries: 1, Transfer: 1, Matrix: 1, Range: 1}
+
+// known is whether VideoColorSpace knows primaries or transfer v and it
+// is specified.
+func known(v uint8) bool { return v != 0 && v != 2 && v != 3 && v < 23 }
 
 // mseTrackInfo is a track an initialization segment describes.
 type mseTrackInfo struct {
@@ -27,6 +32,7 @@ type mseTrackInfo struct {
 	width, height int
 	rate          int
 	color         Color
+	alpha         bool
 }
 
 // mseSink is what a byte stream parser tells of what it parses:
@@ -258,7 +264,7 @@ func (p *webmStream) headers(b []byte, s mseSink) int {
 			// WebMVideoClient takes BT.709 for a track with no Colour.
 			c = Color{Primaries: 1, Transfer: 1, Matrix: 1, Range: 1}
 		}
-		infos = append(infos, mseTrackInfo{id: t.Number, kind: t.Kind, codec: t.Codec, width: t.Width, height: t.Height, rate: t.Rate, color: c})
+		infos = append(infos, mseTrackInfo{id: t.Number, kind: t.Kind, codec: t.Codec, width: t.Width, height: t.Height, rate: t.Rate, color: c, alpha: t.alphaMode == 1})
 	}
 	if !s.initSegment(infos, dur) {
 		return -1
@@ -314,7 +320,7 @@ func (p *webmStream) cluster(b []byte, s mseSink) int {
 	case idTimecode:
 		p.clusterTC = int64(ebmlUint(d))
 	case idSimpleBlock:
-		ok = p.block(d, true, -1, false, s)
+		ok = p.block(d, true, -1, false, nil, s)
 	case idBlockGroup:
 		ok = p.group(d, s)
 	}
@@ -411,13 +417,38 @@ func mergeFrames(fs []codedFrame) []codedFrame {
 }
 
 func (p *webmStream) group(d []byte, s mseSink) bool {
-	var block []byte
+	var block, alpha []byte
 	dur := int64(-1)
-	ref := false
+	ref, bad := false, false
 	ebmlEach(d, func(id uint32, v []byte) {
 		switch id {
 		case idBlock:
 			block = v
+		case idBlockAdditions:
+			// WebMClusterParser keeps the BlockAddID read before the
+			// BlockAdditional, none by default, and takes one
+			// BlockAdditional only; ID 1 is alpha.
+			addID, seen := int64(-1), false
+			alpha = nil
+			ebmlEach(v, func(id uint32, v []byte) {
+				if id != idBlockMore {
+					return
+				}
+				ebmlEach(v, func(id uint32, v []byte) {
+					switch id {
+					case idBlockAddID:
+						addID = int64(ebmlUint(v))
+					case idBlockAdditional:
+						if seen {
+							bad = true
+						}
+						seen = true
+						if addID == 1 && len(v) > 0 {
+							alpha = v
+						}
+					}
+				})
+			})
 		case idBlockDuration:
 			dur = int64(ebmlUint(v))
 		case idReferenceBlock:
@@ -427,11 +458,15 @@ func (p *webmStream) group(d []byte, s mseSink) bool {
 	if block == nil {
 		return false
 	}
-	return p.block(block, false, dur, ref, s)
+	if bad {
+		s.logError("More than 1 BlockAdditional in a BlockGroup is not supported.")
+		return false
+	}
+	return p.block(block, false, dur, ref, alpha, s)
 }
 
 // block is WebMClusterParser::ParseBlock and OnBlock.
-func (p *webmStream) block(b []byte, simple bool, dur int64, ref bool, s mseSink) bool {
+func (p *webmStream) block(b []byte, simple bool, dur int64, ref bool, alpha []byte, s mseSink) bool {
 	if len(b) < 4 {
 		return false
 	}
@@ -469,6 +504,9 @@ func (p *webmStream) block(b []byte, simple bool, dur int64, ref bool, s mseSink
 	ts := Time((p.clusterTC + tc) * p.scale / 1000)
 	data := append([]byte(nil), b[4:]...)
 	f := codedFrame{track: num, kind: t.kind, pts: ts, dts: ts, key: key, data: data, dur: t.defaultDur}
+	if alpha != nil {
+		f.alpha = append([]byte(nil), alpha...)
+	}
 	if t.kind == Audio && t.codec == Opus {
 		if d := opusDuration(data); d != NoTime {
 			f.dur = d
@@ -664,6 +702,14 @@ func (p *mp4Stream) moov(data []byte, s mseSink) bool {
 			// MP4StreamParser gives an H.264 config BT.709 without a colr
 			// box, which avrid does not read.
 			st.info.color = rec709
+		}
+		if t.Codec == VP9 {
+			// MP4StreamParser keeps BT.709 unless the sample entry
+			// specifies primaries, transfer and matrix.
+			st.info.color = rec709
+			if c := t.mseColor; known(c.Primaries) && known(c.Transfer) && c.Matrix != 2 && c.Matrix != 3 && c.Matrix <= 14 {
+				st.info.color = c
+			}
 		}
 		p.tracks = append(p.tracks, st)
 		infos = append(infos, st.info)

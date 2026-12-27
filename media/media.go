@@ -38,6 +38,9 @@ type Track struct {
 	Width, Height  int
 	CodedW, CodedH int
 	Color          Color
+	// Alpha is whether frames may carry an alpha channel, which WebM's
+	// AlphaMode tells.
+	Alpha bool
 
 	// Audio.
 	Rate, Channels, Bits int
@@ -50,8 +53,9 @@ type Track struct {
 	// decrypts.
 	Encrypted bool
 
-	duration Time // DefaultDuration, if the container gives one
-	scale    int64
+	duration  Time // DefaultDuration, if the container gives one
+	scale     int64
+	alphaMode uint64
 }
 
 // Color is a video's color space as ISO/IEC 23091-2 numbers it, which
@@ -72,6 +76,9 @@ type Frame struct {
 	// Discard is how much of the decoded frame's end to drop, WebM's
 	// DiscardPadding.
 	Discard Time
+	// Alpha is the frame's alpha channel, coded as the Y plane of a
+	// frame of its own: WebM's BlockAdditional of BlockAddID 1.
+	Alpha []byte
 }
 
 // File is a whole media file, demuxed.

@@ -35,6 +35,9 @@ type VideoFrame struct {
 	W, H             int
 	Chroma, Depth    int
 	Matrix           *kern.YUVMatrix
+	// A is the alpha plane, rows AStride apart, nil for an opaque frame.
+	A       []byte
+	AStride int
 }
 
 func (n Node) video() *videoPic {
@@ -97,7 +100,14 @@ func (n Node) ShowVideoFrame(f *VideoFrame) {
 	im := (*layout.Image)(mem.Ptr(v.img))
 	stride := 4 * (f.W + 1)
 	pix := mem.Slice(im.Pix, uint32(stride*(f.H+1)))
+	if im.Alpha != (f.A != nil) {
+		im.Alpha = f.A != nil
+		n.p.changed()
+	}
 	kern.VideoToRGBA(pix, stride, f.Y, f.U, f.V, f.YStride, f.CStride, f.W, f.H, f.Chroma, f.Depth, f.Matrix)
+	if f.A != nil {
+		kern.VideoAlpha(pix, stride, f.A, f.AStride, f.W, f.H)
+	}
 	for y := range f.H {
 		copy(pix[y*stride+4*f.W:y*stride+4*f.W+4], pix[y*stride+4*(f.W-1):])
 	}

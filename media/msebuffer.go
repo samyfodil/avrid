@@ -8,6 +8,7 @@ type sbFrame struct {
 	pts, dts, dur Time
 	key, est      bool
 	data          []byte
+	alpha         []byte
 }
 
 // sbRange is a run of frames a track buffer holds with no gap, in decode

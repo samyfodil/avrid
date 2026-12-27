@@ -141,6 +141,11 @@ var errHW = errors.New("video: hardware decoder failed")
 // first that takes the track decodes it.
 func newDecoder(f *media.File, t *media.Track, mem *pagemem.Memory, mode HWMode) codec {
 	soft := func() codec { return newCodec(f, t, mem) }
+	if t.Alpha {
+		// Chrome's platform decoders take no alpha channel; VpxVideoDecoder
+		// decodes a track with alpha.
+		return soft()
+	}
 	hw := func() codec {
 		a := current()
 		if a == nil || mode == HWOff {

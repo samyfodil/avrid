@@ -99,13 +99,13 @@ func VideoToRGBA(dst []byte, dstStride int, y, u, v []byte, yStride, cStride, w,
 			var y32 uint32
 			var uu, vv int32
 			switch {
-			case depth == 8:
-				y32 = uint32(yr[x]) * 0x0101
-				uu, vv = int32(ur[cx]), int32(vr[cx])
 			case shift != 0:
 				// libyuv's Convert16To8Plane at scale 1<<(24-12).
 				y32 = uint32(clampU8(int32(le16(yr, x))>>shift)) * 0x0101
 				uu, vv = clampU8(int32(le16(ur, cx))>>shift), clampU8(int32(le16(vr, cx))>>shift)
+			case depth == 8:
+				y32 = uint32(yr[x]) * 0x0101
+				uu, vv = int32(ur[cx]), int32(vr[cx])
 			case depth == 12:
 				s := uint32(le16(yr, x))
 				y32 = s<<4 | s>>8
@@ -129,3 +129,22 @@ func VideoToRGBA(dst []byte, dstStride int, y, u, v []byte, yStride, cStride, w,
 func le16(b []byte, i int) uint16 { return uint16(b[2*i]) | uint16(b[2*i+1])<<8 }
 
 func clampU8(v int32) int32 { return min(max(v, 0), 255) }
+
+// VideoAlpha gives the RGBA rows dstStride apart that VideoToRGBA wrote
+// the w×h alpha plane a, rows aStride apart, premultiplying them as
+// libyuv's I420AlphaToARGBMatrix does with attenuation
+// (ARGBAttenuateRow).
+func VideoAlpha(dst []byte, dstStride int, a []byte, aStride, w, h int) {
+	for r := range h {
+		out := dst[r*dstStride : r*dstStride+4*w]
+		ar := a[r*aStride : r*aStride+w]
+		for x, av := range ar {
+			o := out[4*x : 4*x+4 : 4*x+4]
+			k := uint32(av)
+			o[0] = byte((uint32(o[0])*k + 255) >> 8)
+			o[1] = byte((uint32(o[1])*k + 255) >> 8)
+			o[2] = byte((uint32(o[2])*k + 255) >> 8)
+			o[3] = av
+		}
+	}
+}

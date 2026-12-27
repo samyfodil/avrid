@@ -240,6 +240,40 @@ func parseSuperframe(data []byte, sizes *[8]int) (int, error) {
 	return frames, nil
 }
 
+// Shows reports whether decoding packet data gives a frame to show, as
+// vp9_get_raw_frame does after decoder_decode: whether the last frame of
+// a superframe, or the packet's frame, is shown or shows an existing one.
+func Shows(data []byte) bool {
+	var sizes [8]int
+	n, err := parseSuperframe(data, &sizes)
+	if err != nil {
+		return false
+	}
+	if n > 0 {
+		off := 0
+		for i := range n - 1 {
+			off += sizes[i]
+		}
+		if off >= len(data) {
+			return false
+		}
+		data = data[off:]
+	}
+	if len(data) == 0 {
+		return false
+	}
+	r := bitReader{buf: data}
+	r.lit(2)
+	if r.bit()|r.bit()<<1 == 3 {
+		r.bit()
+	}
+	if r.bit() != 0 {
+		return true
+	}
+	r.bit()
+	return r.bit() != 0 && !r.err
+}
+
 // peek is decoder_peek_si_internal: whether data starts a stream, a key
 // frame or an intra-only one.
 func peek(data []byte) error {

@@ -1124,7 +1124,7 @@ func image(c *layout.Cmd, mem *pagemem.Memory, dst []byte, stride, y0, x0, x1, r
 			}
 			continue
 		}
-		if img.Video && !add {
+		if img.Video && !img.Alpha && !add {
 			o := fr.org
 			v := float32(float32(float32(y+o[1])+0.5)*isy) + -float32(int(c.Y)+o[1])*isy
 			videoBilerp(out[4*x0:], pix, rowBytes, sw, sh, x0+o[0], isx, -float32(int(c.X)+o[0])*isx, v)

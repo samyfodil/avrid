@@ -22,9 +22,15 @@ import (
 // video is drawn on 2D canvases, made an image bitmap and loaded into a
 // WebGL texture. frames.html logs video frame callbacks and playback
 // quality, and bad.html plays a clip whose sixth frame is corrupt; they
-// have no screenshot.
+// have no screenshot. vp9.html shows VP9 from WebM and MP4: frames
+// seeked to across hidden alt-ref frames, colour from the bitstream and
+// the container, 4:2:2, 4:4:4, GBR, 10 and 12 bits, PQ and HLG, a stream
+// that changes size between key frames, and the decode errors of 4:4:0
+// and of a broken first frame. vp9mse.html plays VP9 WebM and fMP4
+// through MediaSource, and alpha.html VP8 and VP9 with alpha, blended
+// over the page at its size and scaled, and drawn on a canvas.
 func TestVideoChrome(t *testing.T) {
-	for _, name := range []string{"fit", "canvas", "frames", "bad", "mse", "h264", "h264mse", "h264ts", "h264frames", "h264cont"} {
+	for _, name := range []string{"fit", "canvas", "frames", "bad", "mse", "h264", "h264mse", "h264ts", "h264frames", "h264cont", "vp9", "vp9mse", "alpha"} {
 		t.Run(name, func(t *testing.T) { videoPage(t, name) })
 	}
 }
