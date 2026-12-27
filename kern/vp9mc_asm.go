@@ -28,3 +28,13 @@ func vp9Idct4(dst *byte, stride int, coef *int32)
 
 //go:noescape
 func vp9Idct8(dst *byte, stride int, coef *int32)
+
+// vp9ConvH16 and vp9ConvV16 are the VP9 motion compensation kernels on
+// 16-bit samples, strides in samples, clipping to max. vp9ConvH16 reads
+// up to 8 samples past a row's end.
+//
+//go:noescape
+func vp9ConvH16(dst *uint16, ds int, src *uint16, ss, w, h int, f *[8]int16, avg, max int)
+
+//go:noescape
+func vp9ConvV16(dst *uint16, ds int, src *uint16, ss, w, h int, f *[8]int16, avg, max int)

@@ -207,7 +207,6 @@ func (t *tileDec[T]) predict(p int, ref *planes[T], sf *scaleFactors, kernel *[1
 // one: it filters horizontally into a 64-wide buffer of samples, then
 // vertically.
 func convolve[T pixel](dst []T, dstride int, src []T, sstride, so int, k *[16][8]int16, x0q4, xstep, y0q4, ystep, w, h int, avg bool, bd int, tmp []T) {
-	hi := 1<<bd - 1
 	horiz := x0q4 != 0 || xstep != 16
 	vert := y0q4 != 0 || ystep != 16
 	switch {
@@ -225,91 +224,82 @@ func convolve[T pixel](dst []T, dstride int, src []T, sstride, so int, k *[16][8
 			}
 		}
 	case !vert:
-		hconv(dst, dstride, src, sstride, so, k, x0q4, xstep, w, h, avg, hi)
+		hconv(dst, dstride, src, sstride, so, k, x0q4, xstep, w, h, avg, bd)
 	case !horiz:
-		vconv(dst, dstride, src, sstride, so, k, y0q4, ystep, w, h, avg, hi)
+		vconv(dst, dstride, src, sstride, so, k, y0q4, ystep, w, h, avg, bd)
 	default:
 		ih := ((h-1)*ystep+y0q4)>>4 + 8
-		hconv(tmp, 64, src, sstride, so-3*sstride, k, x0q4, xstep, w, ih, false, hi)
-		vconv(dst, dstride, tmp, 64, 3*64, k, y0q4, ystep, w, h, avg, hi)
+		hconv(tmp, 64, src, sstride, so-3*sstride, k, x0q4, xstep, w, ih, false, bd)
+		vconv(dst, dstride, tmp, 64, 3*64, k, y0q4, ystep, w, h, avg, bd)
 	}
 }
 
-func hconv[T pixel](dst []T, dstride int, src []T, sstride, so int, k *[16][8]int16, x0q4, xstep, w, h int, avg bool, hi int) {
-	if d, ok := bytesOf(dst); ok && xstep == 16 {
-		s, _ := bytesOf(src)
-		kern.VP9ConvH(d, 0, dstride, s, so, sstride, &k[x0q4&15], w, h, avg)
+func hconv[T pixel](dst []T, dstride int, src []T, sstride, so int, k *[16][8]int16, x0q4, xstep, w, h int, avg bool, bd int) {
+	if xstep == 16 {
+		if d, ok := bytesOf(dst); ok {
+			s, _ := bytesOf(src)
+			kern.VP9ConvH(d, 0, dstride, s, so, sstride, &k[x0q4&15], w, h, avg)
+			return
+		}
+		d, _ := wordsOf(dst)
+		s, _ := wordsOf(src)
+		kern.VP9ConvH16(d, 0, dstride, s, so, sstride, &k[x0q4&15], w, h, avg, bd)
 		return
 	}
-	f := &k[x0q4&15]
-	f0, f1, f2, f3 := int(f[0]), int(f[1]), int(f[2]), int(f[3])
-	f4, f5, f6, f7 := int(f[4]), int(f[5]), int(f[6]), int(f[7])
+	// A scaled block takes each sample's filter and position on its own,
+	// as vpx_scaled_2d_c does.
+	hi := 1<<bd - 1
 	for r := range h {
 		s := src[so+r*sstride-3:]
 		dr := dst[r*dstride : r*dstride+w]
-		if xstep != 16 {
-			xq := x0q4
-			for c := range dr {
-				f := &k[xq&15]
-				sx := s[xq>>4:]
-				sum := int(sx[0])*int(f[0]) + int(sx[1])*int(f[1]) + int(sx[2])*int(f[2]) + int(sx[3])*int(f[3]) +
-					int(sx[4])*int(f[4]) + int(sx[5])*int(f[5]) + int(sx[6])*int(f[6]) + int(sx[7])*int(f[7])
-				v := min(max((sum+64)>>7, 0), hi)
-				if avg {
-					v = (int(dr[c]) + v + 1) >> 1
-				}
-				dr[c] = T(v)
-				xq += xstep
-			}
-			continue
-		}
-		s = s[:w+7]
+		xq := x0q4
 		for c := range dr {
-			sx := s[c : c+8 : c+8]
-			sum := int(sx[0])*f0 + int(sx[1])*f1 + int(sx[2])*f2 + int(sx[3])*f3 +
-				int(sx[4])*f4 + int(sx[5])*f5 + int(sx[6])*f6 + int(sx[7])*f7
+			f := &k[xq&15]
+			sx := s[xq>>4:]
+			sum := int(sx[0])*int(f[0]) + int(sx[1])*int(f[1]) + int(sx[2])*int(f[2]) + int(sx[3])*int(f[3]) +
+				int(sx[4])*int(f[4]) + int(sx[5])*int(f[5]) + int(sx[6])*int(f[6]) + int(sx[7])*int(f[7])
 			v := min(max((sum+64)>>7, 0), hi)
 			if avg {
 				v = (int(dr[c]) + v + 1) >> 1
 			}
 			dr[c] = T(v)
+			xq += xstep
 		}
 	}
 }
 
-func vconv[T pixel](dst []T, dstride int, src []T, sstride, so int, k *[16][8]int16, y0q4, ystep, w, h int, avg bool, hi int) {
-	if d, ok := bytesOf(dst); ok && ystep == 16 {
-		s, _ := bytesOf(src)
-		kern.VP9ConvV(d, 0, dstride, s, so, sstride, &k[y0q4&15], w, h, avg)
+// vconv filters each row of a scaled block on its own, the kernels' block
+// one row high.
+func vconv[T pixel](dst []T, dstride int, src []T, sstride, so int, k *[16][8]int16, y0q4, ystep, w, h int, avg bool, bd int) {
+	if ystep == 16 {
+		vconvRows(dst, 0, dstride, src, so, sstride, &k[y0q4&15], w, h, avg, bd)
 		return
 	}
 	yq := y0q4
 	for r := range h {
-		f := &k[yq&15]
-		f0, f1, f2, f3 := int(f[0]), int(f[1]), int(f[2]), int(f[3])
-		f4, f5, f6, f7 := int(f[4]), int(f[5]), int(f[6]), int(f[7])
-		o := so + ((yq>>4)-3)*sstride
-		dr := dst[r*dstride : r*dstride+w]
-		n := len(dr)
-		s0 := src[o:][:n]
-		s1 := src[o+sstride:][:n]
-		s2 := src[o+2*sstride:][:n]
-		s3 := src[o+3*sstride:][:n]
-		s4 := src[o+4*sstride:][:n]
-		s5 := src[o+5*sstride:][:n]
-		s6 := src[o+6*sstride:][:n]
-		s7 := src[o+7*sstride:][:n]
-		for c := range dr {
-			sum := int(s0[c])*f0 + int(s1[c])*f1 + int(s2[c])*f2 + int(s3[c])*f3 +
-				int(s4[c])*f4 + int(s5[c])*f5 + int(s6[c])*f6 + int(s7[c])*f7
-			v := min(max((sum+64)>>7, 0), hi)
-			if avg {
-				v = (int(dr[c]) + v + 1) >> 1
-			}
-			dr[c] = T(v)
-		}
+		vconvRows(dst, r*dstride, dstride, src, so+(yq>>4)*sstride, sstride, &k[yq&15], w, 1, avg, bd)
 		yq += ystep
 	}
+}
+
+func vconvRows[T pixel](dst []T, do, dstride int, src []T, so, sstride int, f *[8]int16, w, h int, avg bool, bd int) {
+	if d, ok := bytesOf(dst); ok {
+		s, _ := bytesOf(src)
+		kern.VP9ConvV(d, do, dstride, s, so, sstride, f, w, h, avg)
+		return
+	}
+	d, _ := wordsOf(dst)
+	s, _ := wordsOf(src)
+	kern.VP9ConvV16(d, do, dstride, s, so, sstride, f, w, h, avg, bd)
+}
+
+// wordsOf gives s as 16-bit words if T is.
+func wordsOf[T pixel](s []T) ([]uint16, bool) {
+	var z T
+	if unsafe.Sizeof(z) != 2 {
+		return nil, false
+	}
+	return unsafe.Slice((*uint16)(unsafe.Pointer(unsafe.SliceData(s))), len(s)), true
 }
 
 // bytesOf gives s as bytes if T is 8-bit.
