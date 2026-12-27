@@ -208,13 +208,14 @@ they lack:
 - The macroblocks a damaged H.264 slice loses are left undecoded, where FFmpeg conceals them from
   their neighbours, so frames differ from Chrome's until the next key frame.
 - H.264 is decoded on one goroutine, slower than FFmpeg decodes it on one thread.
-- VP9 is decoded on one goroutine, about 2.2 times slower than libvpx on one thread (on an M4,
-  1080p at 131 frames/s against 286). Its 8-bit motion compensation and loop filter run in AVX2 and
-  NEON; its inverse transforms, entropy decoding, high bit depths and scaled references run in Go.
-- A VP9 frame over 8192×4352 samples is refused, where Chrome's libvpx decodes up to 16384 on a
-  side.
-- The `resize` of a VP9 stream that changes size during a seek fires with `readyState`
-  HAVE_ENOUGH_DATA, where Chrome's fires with HAVE_METADATA.
+- VP9 is decoded on one goroutine, about 1.4 times slower than libvpx on one thread (on an M4,
+  8-bit 1080p at 190 frames/s against 269, 10-bit 720p at 401 against 444). Its motion
+  compensation, loop filter and 4×4 and 8×8 inverse DCTs run in AVX2 and NEON at every bit depth;
+  its larger and ADST transforms, entropy decoding and a scaled reference's horizontal filter run
+  in Go.
+- VP9 frames up to 16384 samples on a side decode, as Chrome's do, but their pictures count
+  against the page's memory, 512 MiB by default, so a video of 10240×6400 or more fails with a
+  decode error where Chrome plays it.
 - Frames are decoded on the page's goroutine as they are needed, not on a thread of their own.
 - `drawImage` of a video at a size other than its own filters it otherwise than Chrome: pixels
   differ by up to 15 levels in a whole frame enlarged, 57 at the edges of a part of one enlarged,
