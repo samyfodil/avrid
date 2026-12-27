@@ -151,3 +151,127 @@ func TestOpusChrome(t *testing.T) {
 		}
 	}
 }
+
+// TestTrimsAACChrome decodes MP4 and ADTS files into silence of their
+// packets' lengths, 1024 samples for AAC and 2048 for HE-AAC at twice the
+// track's rate, and checks the lengths left against Chrome 143's
+// decodeAudioData: edit lists as mov_fix_index applies them (frames
+// before or between edits decoded and dropped, the start of the first
+// skipped, frames past an edit's end left out), iTunSMPB's encoder delay,
+// and AudioFileReader shortening AAC frames to their packets' durations.
+// The lavf files are FFmpeg's, the itun, he and apple ones Apple's
+// afconvert's; edit1500, edits2, editend and opusedit have edit lists
+// written by hand, itunedit one besides its iTunSMPB.
+func TestTrimsAACChrome(t *testing.T) {
+	fixed := func(n int) func([]byte) int { return func([]byte) int { return n } }
+	for _, c := range []struct {
+		name   string
+		n      func([]byte) int
+		rate   int // the decoder's, if not the track's
+		skip   int
+		length int
+	}{
+		{"lavf44m.m4a", fixed(1024), 0, 0, 5000},
+		{"lavf48s.m4a", fixed(1024), 0, 0, 7777},
+		{"lavf22m.m4a", fixed(1024), 0, 0, 3333},
+		{"tiny.m4a", fixed(1024), 0, 0, 500},
+		{"noedit.m4a", fixed(1024), 0, 0, 6024},
+		{"frag.m4a", fixed(1024), 0, 0, 6024},
+		{"empty.m4a", fixed(1024), 0, 0, 10024},
+		{"edit1500.m4a", fixed(1024), 0, 0, 3620},
+		{"edits2.m4a", fixed(1024), 0, 0, 4048},
+		{"editend.m4a", fixed(1024), 0, 0, 3072},
+		{"adts.aac", fixed(1024), 0, 0, 7168},
+		{"itun44m.m4a", fixed(1024), 0, 0, 5056},
+		{"itun48s.m4a", fixed(1024), 0, 0, 8128},
+		{"itun22m.m4a", fixed(1024), 0, 0, 4032},
+		{"itunedit.m4a", fixed(1024), 0, 0, 4032},
+		{"apple.mp4", fixed(1024), 0, 0, 9152},
+		{"he44s.m4a", fixed(2048), 44100, 0, 12224},
+		{"he48s.m4a", fixed(2048), 48000, 0, 12224},
+		{"he22m.m4a", fixed(2048), 22050, 0, 8128},
+		{"heapple.mp4", fixed(2048), 44100, 0, 10112},
+		{"opus.mp4", opusSamples, 0, 312, 8328},
+		{"opusedit.mp4", opusSamples, 0, 312, 6680},
+	} {
+		b, err := os.ReadFile("testdata/" + c.name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		f, err := media.Open(b)
+		if err != nil {
+			t.Errorf("%s: %v", c.name, err)
+			continue
+		}
+		tr := f.Tracks[0]
+		rate := tr.Rate
+		if c.rate != 0 {
+			rate = c.rate
+		}
+		d := &samplesDecoder{n: c.n, out: make([][]float32, tr.Channels)}
+		out, _, ok := decodeTrack(f, 0, d, DecoderConfig{Rate: rate, Channels: tr.Channels, Skip: c.skip})
+		if !ok || len(out[0]) != c.length {
+			t.Errorf("%s: %d samples, want %d", c.name, len(out[0]), c.length)
+		}
+	}
+}
+
+// skipDecoder decodes packet p, which holds its index, into silence of
+// n[p[0]] samples, 1024 if not given, and sets the decoder's skip to
+// skips[p[0]] if given, as FFmpeg's aac decoder sets one on a libfaac
+// fill element.
+type skipDecoder struct {
+	n, skips map[byte]int
+	skip     int
+	set      bool
+	out      [][]float32
+}
+
+func (d *skipDecoder) Decode(p []byte) ([][]float32, error) {
+	d.skip, d.set = d.skips[p[0]]
+	n, ok := d.n[p[0]]
+	if !ok {
+		n = 1024
+	}
+	if n == 0 {
+		return nil, nil
+	}
+	d.out[0] = make([]float32, n)
+	return d.out, nil
+}
+
+func (d *skipDecoder) Reset() {}
+
+func (d *skipDecoder) decoderSkip() (int, bool) { return d.skip, d.set }
+
+// TestDecoderSkip checks that a skip the decoder sets while decoding a
+// packet takes the place of the one left, and that the packet's trims
+// take the place of it, as discard_samples reads them after the decoder
+// ran: also when the packet gives no samples, and so no frame for
+// discard_samples to trim.
+func TestDecoderSkip(t *testing.T) {
+	for _, c := range []struct {
+		name     string
+		n, skips map[byte]int
+		trim     int // the first packet's skip, if above 0
+		length   int
+	}{
+		{"skip", nil, map[byte]int{0: 1024}, 0, 3 * 1024},
+		{"replaced", nil, map[byte]int{1: 100}, 1500, 2*1024 + 924},
+		{"overridden", nil, map[byte]int{0: 1024}, 100, 4*1024 - 100},
+		{"no frame", map[byte]int{0: 0}, map[byte]int{0: 1500}, 0, 1024 + 548},
+	} {
+		f := &media.File{Tracks: []media.Track{{Kind: media.Audio, Codec: media.MPEG4AAC, Rate: 44100, Channels: 1}}}
+		for i := range 4 {
+			f.Frames = append(f.Frames, media.Frame{Data: []byte{byte(i)}})
+		}
+		if c.trim > 0 {
+			f.Frames[0].Trim, f.Frames[0].Skip = true, uint32(c.trim)
+		}
+		d := &skipDecoder{n: c.n, skips: c.skips, out: make([][]float32, 1)}
+		out, _, ok := decodeTrack(f, 0, d, DecoderConfig{Rate: 44100, Channels: 1})
+		if !ok || len(out[0]) != c.length {
+			t.Errorf("%s: %d samples, want %d", c.name, len(out[0]), c.length)
+		}
+	}
+}

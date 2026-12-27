@@ -58,7 +58,8 @@ func Decode(data []byte, rate float32) (*Buffer, bool) {
 // demuxes, as LegacyAudioFileReader::Read does: every packet of the track
 // in turn, until one fails to decode or its samples change channels or
 // rate, each frame's samples trimmed as FFmpeg's discard_samples trims
-// them. It gives the samples and their rate.
+// them, and AAC frames shortened to their packets' durations as
+// OnNewFrame shortens them. It gives the samples and their rate.
 func decodeCompressed(data []byte) ([][]float32, int, bool) {
 	f, err := media.Open(data)
 	if err != nil {
@@ -81,6 +82,7 @@ func decodeCompressed(data []byte) ([][]float32, int, bool) {
 // decodeTrack decodes track ti of f with dec, as decodeCompressed does.
 func decodeTrack(f *media.File, ti int, dec PacketDecoder, cfg DecoderConfig) ([][]float32, int, bool) {
 	out := make([][]float32, cfg.Channels)
+	aac := f.Tracks[ti].Codec == media.MPEG4AAC || f.Tracks[ti].Codec == media.MPEG2AAC
 	skip, total := cfg.Skip, 0
 	for i := range f.Frames {
 		fr := &f.Frames[i]
@@ -91,16 +93,23 @@ func decodeTrack(f *media.File, ti int, dec PacketDecoder, cfg DecoderConfig) ([
 		if err != nil {
 			break
 		}
+		if d, ok := dec.(decoderSkipper); ok {
+			if n, ok := d.decoderSkip(); ok {
+				skip = n
+			}
+		}
 		if len(planes) == 0 || len(planes[0]) == 0 {
 			continue
 		}
-		if len(planes) != cfg.Channels || decodedRate(dec, cfg.Rate) != cfg.Rate {
-			break
-		}
+		// discard_samples trims the frame before OnNewFrame sees it.
 		lo, hi := 0, len(planes[0])
 		var pad uint32
 		if fr.Trim {
 			skip, pad = max(int(int32(fr.Skip)), 0), fr.Pad
+		}
+		if fr.Discard {
+			skip = max(0, skip-hi)
+			continue
 		}
 		if skip > 0 {
 			if hi <= skip {
@@ -115,6 +124,14 @@ func decodeTrack(f *media.File, ti int, dec PacketDecoder, cfg DecoderConfig) ([
 			}
 			hi -= int(pad)
 		}
+		if len(planes) != cfg.Channels || decodedRate(dec, cfg.Rate) != cfg.Rate {
+			break
+		}
+		if aac {
+			if hi = lo + aacFrames(fr, hi-lo, cfg.Rate); hi == lo {
+				continue
+			}
+		}
 		if total += hi - lo; total*cfg.Channels > maxBufferSamples {
 			return nil, 0, false
 		}
@@ -123,6 +140,29 @@ func decodeTrack(f *media.File, ti int, dec PacketDecoder, cfg DecoderConfig) ([
 		}
 	}
 	return out, cfg.Rate, total > 0
+}
+
+// decoderSkipper is a decoder that may set how many samples to skip
+// while it decodes a packet, as FFmpeg's aac decoder sets
+// AVCodecInternal.skip_samples on a libfaac fill element: decoderSkip
+// gives the count, and whether the last Decode set it.
+type decoderSkipper interface{ decoderSkip() (int, bool) }
+
+// aacFrames is how many of the n samples AAC frame fr decodes to
+// LegacyAudioFileReader::OnNewFrame keeps: it shortens a frame whose
+// packet's duration from time 0 on is positive and shorter than the
+// samples'.
+func aacFrames(fr *media.Frame, n, rate int) int {
+	if fr.Dur == 0 || fr.PTS == media.NoTime {
+		return n
+	}
+	pkt := fr.Dur - fr.Early
+	// base::Seconds of a double truncates to microseconds.
+	frame := media.Time(float64(n) / float64(rate) * 1e6)
+	if pkt <= 0 || pkt >= frame {
+		return n
+	}
+	return int(math.Floor(float64(n) * (float64(pkt) / float64(frame))))
 }
 
 // mpegFrame is whether MP3 packet p, past the zeros it starts with, starts
