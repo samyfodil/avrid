@@ -1,5 +1,11 @@
 package vp9
 
+import (
+	"unsafe"
+
+	"github.com/samyfodil/avrid/kern"
+)
+
 // scaleFactors is libvpx's struct scale_factors.
 type scaleFactors struct {
 	x, y         int // x_scale_fp and y_scale_fp, -1 if invalid
@@ -221,6 +227,11 @@ func convolve[T pixel](dst []T, dstride int, src []T, sstride, so int, k *[16][8
 }
 
 func hconv[T pixel](dst []T, dstride int, src []T, sstride, so int, k *[16][8]int16, x0q4, xstep, w, h int, avg bool, hi int) {
+	if d, ok := bytesOf(dst); ok && xstep == 16 {
+		s, _ := bytesOf(src)
+		kern.VP9ConvH(d, 0, dstride, s, so, sstride, &k[x0q4&15], w, h, avg)
+		return
+	}
 	f := &k[x0q4&15]
 	f0, f1, f2, f3 := int(f[0]), int(f[1]), int(f[2]), int(f[3])
 	f4, f5, f6, f7 := int(f[4]), int(f[5]), int(f[6]), int(f[7])
@@ -258,6 +269,11 @@ func hconv[T pixel](dst []T, dstride int, src []T, sstride, so int, k *[16][8]in
 }
 
 func vconv[T pixel](dst []T, dstride int, src []T, sstride, so int, k *[16][8]int16, y0q4, ystep, w, h int, avg bool, hi int) {
+	if d, ok := bytesOf(dst); ok && ystep == 16 {
+		s, _ := bytesOf(src)
+		kern.VP9ConvV(d, 0, dstride, s, so, sstride, &k[y0q4&15], w, h, avg)
+		return
+	}
 	yq := y0q4
 	for r := range h {
 		f := &k[yq&15]
@@ -285,4 +301,13 @@ func vconv[T pixel](dst []T, dstride int, src []T, sstride, so int, k *[16][8]in
 		}
 		yq += ystep
 	}
+}
+
+// bytesOf gives s as bytes if T is 8-bit.
+func bytesOf[T pixel](s []T) ([]byte, bool) {
+	var z T
+	if unsafe.Sizeof(z) != 1 {
+		return nil, false
+	}
+	return unsafe.Slice((*byte)(unsafe.Pointer(unsafe.SliceData(s))), len(s)), true
 }
