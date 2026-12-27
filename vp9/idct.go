@@ -104,6 +104,27 @@ func inverseTransform[T pixel](dst []T, stride int, coef []int32, txSize, txType
 	}
 }
 
+// inverseDC adds the inverse DCT of a block whose only coefficient is
+// its DC to dst, as vpx_idct*_1_add and vpx_highbd_idct*_1_add do.
+func inverseDC[T pixel](dst []T, stride int, dc int32, txSize, bd int) {
+	c := int(dc)
+	if bd == 8 {
+		c = int(int16(dc))
+	}
+	out := wrap(round14(c * cospi16))
+	out = wrap(round14(out * cospi16))
+	shift := uint(4 + min(txSize, 2))
+	a := (out + 1<<(shift-1)) >> shift
+	n := 4 << txSize
+	hi := 1<<bd - 1
+	for j := range n {
+		row := dst[j*stride : j*stride+n]
+		for i, v := range row {
+			row[i] = T(min(max(int(v)+a, 0), hi))
+		}
+	}
+}
+
 // iwht4x4 is vpx_iwht4x4_16_add, the lossless transform.
 func iwht4x4[T pixel](dst []T, stride int, coef []int32, bd int) {
 	var out [16]int32

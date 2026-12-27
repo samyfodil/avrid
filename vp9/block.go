@@ -495,9 +495,12 @@ func scanOf(tx, txType int) (scan, nb []int16) {
 // and clears them.
 func (t *tileDec[T]) inverse(dst []T, stride, tx, txType, eob int) {
 	d := t.d
-	if d.h.lossless {
+	switch {
+	case d.h.lossless:
 		iwht4x4(dst, stride, t.coef[:16], d.h.depth)
-	} else {
+	case eob == 1 && (txType == 0 || tx == 3):
+		inverseDC(dst, stride, t.coef[0], tx, d.h.depth)
+	default:
 		inverseTransform(dst, stride, t.coef[:16<<(2*tx)], tx, txType, d.h.depth, &t.txTmp)
 	}
 	scan, _ := scanOf(tx, txType)
