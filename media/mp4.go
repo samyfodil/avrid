@@ -405,7 +405,7 @@ func (t *mp4Track) video(e box) {
 	case "av01":
 		t.Codec, t.Private = AV1, child(ext, "av1C")
 	}
-	if t.Codec == VP9 {
+	if t.Codec == VP9 || t.Codec == AV1 {
 		t.vpColor(ext)
 	}
 	if pasp := child(ext, "pasp"); len(pasp) >= 8 {
@@ -414,7 +414,7 @@ func (t *mp4Track) video(e box) {
 	}
 }
 
-// vpColor sets the color space of a VP9 track from the boxes of its
+// vpColor sets the color space of a VP9 or AV1 track from the boxes of its
 // sample entry, ext: FFmpeg's mov demuxer takes it from the vpcC box of
 // version 1 (mov_read_vpcc) and from an nclx or nclc colr box
 // (mov_read_colr), the later box winning; MP4StreamParser from the vpcC

@@ -2,7 +2,10 @@ package video
 
 import (
 	"errors"
+	"fmt"
+	"runtime"
 
+	"github.com/samyfodil/avrid/av1"
 	"github.com/samyfodil/avrid/h264"
 	"github.com/samyfodil/avrid/kern"
 	"github.com/samyfodil/avrid/media"
@@ -67,6 +70,11 @@ func newCodec(f *media.File, t *media.Track, mem *pagemem.Memory) codec {
 		if t.Alpha {
 			c.alpha = &vp9.Decoder{Memory: mem}
 		}
+		return c
+	case media.AV1:
+		c := &av1Codec{cfg: t.Color}
+		c.dec.MaxPixels = av1MaxPixels
+		c.dec.FrameThreads = av1FrameThreads(t.CodedH)
 		return c
 	case media.H264:
 		c := &h264Codec{track: t, guess: f.Container != ""}
@@ -272,6 +280,150 @@ func VP9Color(f *vp9.Frame, cfg media.Color) media.Color {
 		c.Primaries, c.Transfer, c.Matrix = 1, 13, 0
 	}
 	return c
+}
+
+// av1MaxPixels is the frame size Dav1dVideoDecoder has dav1d refuse
+// beyond: limits::kMaxCanvas.
+const av1MaxPixels = 1<<29 - 1
+
+// av1FrameThreads is how many frames dav1d decodes at once for a track
+// coded height high, as Dav1dVideoDecoder::Initialize sets its threads:
+// GetDecoderThreadCounts, GetRecommendedThreadCount, then dav1d's
+// get_num_threads, ceil(sqrt(n_threads)) frames.
+func av1FrameThreads(height int) int {
+	tile, frame := 2, 2
+	switch {
+	case height >= 700:
+		tile, frame = 4, 3
+	case height >= 300:
+		tile, frame = 3, 2
+	}
+	n := min(max(min(frame*(tile+1), runtime.NumCPU()), 2), 16)
+	fc := 1
+	for fc*fc < n {
+		fc++
+	}
+	return fc
+}
+
+// av1Codec decodes AV1 as Dav1dVideoDecoder has dav1d decode it.
+type av1Codec struct {
+	dec     av1.Decoder
+	cfg     media.Color
+	out     frame
+	drained bool
+	// grey is a row of mid-grey chroma for monochrome pictures, which
+	// Dav1dVideoDecoder gives 4:2:0 planes of 1<<(depth-1).
+	grey      []byte
+	greyDepth int
+}
+
+func (c *av1Codec) decode(data []byte, tag int) error {
+	return c.dec.Decode(data, int64(tag))
+}
+
+func (c *av1Codec) flush() error {
+	c.dec.Flush()
+	c.drained = true
+	return nil
+}
+
+func (c *av1Codec) outputs() int { return c.dec.Frames() }
+
+func (c *av1Codec) reset() {
+	c.dec.Reset()
+	c.drained = false
+}
+
+func (c *av1Codec) release() { c.dec.Release() }
+
+func (c *av1Codec) produced() bool { return c.drained || c.dec.Submitted > c.dec.FrameThreads }
+
+// failure is what Dav1dVideoDecoder::DecodeBuffer logs when dav1d fails
+// frame fr: the error dav1d_send_data returns, ERANGE for a frame over
+// the size limit and EINVAL for the rest, and the buffer
+// (DecoderBuffer::AsHumanReadableString).
+func (c *av1Codec) failure(err error, fr *media.Frame) string {
+	code := -22
+	if err == av1.ErrTooLarge {
+		code = -34
+	}
+	key := 0
+	if fr.Key {
+		key = 1
+	}
+	dur := fr.Dur
+	if dur == 0 {
+		// FFmpegDemuxer gives a packet without a duration none.
+		dur = media.NoTime
+	}
+	return fmt.Sprintf("dav1d_send_data() failed with error %d on {timestamp=%d duration=%d size=%d is_key_frame=%d encrypted=0}", code, int64(fr.PTS), int64(dur), len(fr.Data), key)
+}
+
+func (c *av1Codec) output(i int) *frame {
+	f := c.dec.Frame(i)
+	c.out = frame{y: f.Y, u: f.U, v: f.V, yStride: f.YStride, cStride: f.CStride, w: f.W, h: f.H, chroma: f.ChromaFormat, depth: f.BitDepth, tag: int(f.Tag), matrix: av1Matrix(f.Colour, c.cfg)}
+	if f.ChromaFormat == 0 {
+		g := c.greyRow(f.W, f.BitDepth)
+		c.out.u, c.out.v, c.out.cStride, c.out.chroma = g, g, 0, 1
+	}
+	return &c.out
+}
+
+// greyRow is a row of (w+1)/2 mid-grey chroma samples at depth.
+func (c *av1Codec) greyRow(w, depth int) []byte {
+	n := (w + 1) / 2
+	if depth > 8 {
+		n *= 2
+	}
+	if len(c.grey) < n || c.greyDepth != depth {
+		c.grey = make([]byte, n)
+		c.greyDepth = depth
+		if depth == 8 {
+			for i := range c.grey {
+				c.grey[i] = 128
+			}
+		} else {
+			g := 1 << (depth - 1)
+			for i := 0; i < n; i += 2 {
+				c.grey[i], c.grey[i+1] = byte(g), byte(g>>8)
+			}
+		}
+	}
+	return c.grey[:n]
+}
+
+// av1Matrix is the libyuv matrix Chrome converts an AV1 picture with:
+// Dav1dVideoDecoder::DecodeBuffer takes the sequence header's color space
+// if it makes one, else the config's.
+func av1Matrix(c av1.Colour, cfg media.Color) *kern.YUVMatrix {
+	hdr := media.Color{Primaries: uint8(c.Primaries), Transfer: uint8(c.Transfer), Matrix: uint8(c.Matrix), Range: 1}
+	if c.FullRange {
+		hdr.Range = 2
+	}
+	if valid(hdr) {
+		return Matrix(hdr)
+	}
+	return Matrix(cfg)
+}
+
+// hwMatrix is the libyuv matrix Chrome converts picture p of track t
+// from a hardware decoder with.
+func hwMatrix(p *HWPicture, t *media.Track, guess bool) *kern.YUVMatrix {
+	if t.Codec != media.AV1 {
+		return h264Matrix(p.Colour, p.Chroma, t, guess)
+	}
+	// AV1Decoder::DecodeInternal takes the sequence header's color space
+	// where it specifies any of primaries, transfer and matrix, else the
+	// config's.
+	c := media.Color{Primaries: uint8(p.Colour.Primaries), Transfer: uint8(p.Colour.Transfer), Matrix: uint8(p.Colour.Matrix), Range: 1}
+	if p.Colour.FullRange {
+		c.Range = 2
+	}
+	if c.Primaries == 2 && c.Transfer == 2 && c.Matrix == 2 {
+		c = t.Color
+	}
+	return Matrix(c)
 }
 
 type h264Codec struct {

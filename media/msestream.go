@@ -260,9 +260,14 @@ func (p *webmStream) headers(b []byte, s mseSink) int {
 		}
 		p.tracks = append(p.tracks, &webmTrackState{num: t.Number, kind: t.Kind, codec: t.Codec, defaultDur: def, maxDur: NoTime})
 		c := t.Color
-		if c == (Color{}) {
+		switch {
+		case c == (Color{}):
 			// WebMVideoClient takes BT.709 for a track with no Colour.
-			c = Color{Primaries: 1, Transfer: 1, Matrix: 1, Range: 1}
+			c = rec709
+		case c.Range == 0 || c.Range > 3:
+			// WebMColourParser gives a Range it does not know
+			// RangeID::INVALID, with which the config has no color space.
+			c = Color{Primaries: 2, Transfer: 2, Matrix: 2}
 		}
 		infos = append(infos, mseTrackInfo{id: t.Number, kind: t.Kind, codec: t.Codec, width: t.Width, height: t.Height, rate: t.Rate, color: c, alpha: t.alphaMode == 1})
 	}
@@ -703,7 +708,7 @@ func (p *mp4Stream) moov(data []byte, s mseSink) bool {
 			// box, which avrid does not read.
 			st.info.color = rec709
 		}
-		if t.Codec == VP9 {
+		if t.Codec == VP9 || t.Codec == AV1 {
 			// MP4StreamParser keeps BT.709 unless the sample entry
 			// specifies primaries, transfer and matrix.
 			st.info.color = rec709

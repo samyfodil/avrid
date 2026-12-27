@@ -25,7 +25,18 @@ var ErrDecode = errors.New("video: decode error")
 var ErrFirstDecode = errors.New("video: decode error before a picture")
 
 // Plays reports whether frames of codec c decode here.
-func Plays(c media.Codec) bool { return c == media.VP8 || c == media.VP9 || c == media.H264 }
+func Plays(c media.Codec) bool {
+	return c == media.VP8 || c == media.VP9 || c == media.H264 || c == media.AV1
+}
+
+// ValidSize is whether VideoDecoderConfig::IsValidConfig takes the
+// sizes of track t, where the container gives them: within
+// limits::kMaxDimension, and limits::kMaxCanvas in area. A demuxer
+// leaves out a track it does not take.
+func ValidSize(t *media.Track) bool {
+	ok := func(w, h int) bool { return w <= 1<<15-1 && h <= 1<<15-1 && w*h <= 1<<29-1 }
+	return ok(t.Width, t.Height) && ok(t.CodedW, t.CodedH)
+}
 
 // Picture is a decoded picture, valid until the player decodes again: its
 // planes, of 8-bit samples or little-endian 16-bit ones where Depth is
@@ -353,6 +364,7 @@ func (p *Player) Ahead(j int) bool {
 // decode decodes frames until the decoder gives shown frame i or the
 // track ends, keeping the pictures of the shown frames from from on.
 func (p *Player) decode(i, from int) {
+	d, delays := p.dec.(delayer)
 	for p.last < i && !p.ended {
 		var err error
 		if p.next == len(p.frames) {
@@ -366,20 +378,23 @@ func (p *Player) decode(i, from int) {
 			p.next++
 			err = p.dec.decode(data, p.next-1)
 			p.Decoded++
+			if f, ok := p.dec.(failer); ok && err != nil {
+				err = &LoggedError{Log: f.failure(err, &p.frames[p.next-1]), Err: err}
+			}
 		}
 		if err != nil {
 			if p.fallBack(err) {
 				continue
 			}
 			p.err = ErrDecode
-			if !p.gave {
+			if !p.gave && !(delays && d.produced()) {
 				p.err = ErrFirstDecode
 			}
 			return
 		}
 		for o := range p.dec.outputs() {
 			fr := p.dec.output(o)
-			p.gave = true
+			p.gave = p.gave || !delays || d.produced()
 			if fr.tag < 0 || fr.tag >= len(p.rank) || p.rank[fr.tag] < 0 {
 				continue
 			}
@@ -391,6 +406,18 @@ func (p *Player) decode(i, from int) {
 			}
 		}
 	}
+}
+
+// failer is a codec whose decode errors Chrome's decoder logs: failure
+// is the message of err, met decoding frame fr.
+type failer interface {
+	failure(err error, fr *media.Frame) string
+}
+
+// delayer is a codec Chrome's decoder holds pictures back in, as dav1d's
+// frame threads do: produced reports whether it gave one yet.
+type delayer interface {
+	produced() bool
 }
 
 // hold copies the picture of shown frame k out of the decoder's buffers;

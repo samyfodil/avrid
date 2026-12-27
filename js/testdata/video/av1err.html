@@ -1,0 +1,38 @@
+<!doctype html>
+<video src="xok.webm"></video><video src="xbad1.webm"></video><video src="xbadmid.webm"></video><video src="xbig.webm"></video><video src="xbigc.webm"></video><video src="xsvc.webm" data-t="0.05"></video><video src="xsvcc.webm" data-t="0.15"></video>
+<script>
+const vs = [...document.querySelectorAll('video')];
+let left = vs.length;
+const ev = new Map();
+const hash = v => {
+	const c = document.createElement('canvas');
+	c.width = v.videoWidth;
+	c.height = v.videoHeight;
+	const g = c.getContext('2d');
+	g.drawImage(v, 0, 0);
+	const d = g.getImageData(0, 0, c.width, c.height).data;
+	let h = 2166136261;
+	for (let i = 0; i < d.length; i++) h = Math.imul(h ^ d[i], 16777619) >>> 0;
+	return h.toString(16);
+};
+const done = () => {
+	if (--left) return;
+	setTimeout(() => console.log([...ev.values()].map(l => l.join('\n')).join('\n')), 500);
+};
+for (const v of vs) {
+	v.muted = true;
+	const src = v.getAttribute('src');
+	ev.set(v, []);
+	const log = s => ev.get(v).push(src + ' ' + s);
+	for (const e of ['loadedmetadata', 'loadeddata', 'canplay', 'resize', 'error', 'seeked', 'ended']) v.addEventListener(e, () => log(e + ' ' + v.videoWidth + 'x' + v.videoHeight + ' ' + v.readyState + (v.error ? ' ' + v.error.code + ' ' + v.error.message : '')));
+	v.addEventListener('error', done, { once: true });
+	v.addEventListener('loadeddata', () => {
+		if (v.dataset.t) {
+			v.addEventListener('seeked', () => { log('frame ' + v.currentTime + ' ' + hash(v)); done(); }, { once: true });
+			v.currentTime = +v.dataset.t;
+		} else if (/bad|big/.test(src)) {
+			v.play();
+		} else done();
+	}, { once: true });
+}
+</script>

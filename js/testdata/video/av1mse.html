@@ -1,0 +1,38 @@
+<!doctype html>
+<style>body { margin: 0; font-size: 0; background: #3a7 } video { vertical-align: top; margin: 0 2px 2px 0 }</style>
+<video muted data-src="xb.webm" data-type='video/webm; codecs="av01.0.00M.08"' data-t="0.75"></video><video muted data-src="xbfrag.mp4" data-type='video/mp4; codecs="av01.0.00M.08"' data-t="0.45"></video><video muted data-src="xnone.webm" data-type='video/webm; codecs="av01.0.00M.08"'></video><video muted data-src="xnonefrag.mp4" data-type='video/mp4; codecs="av01.0.00M.08"'></video><video muted data-src="xc709frag.mp4" data-type='video/mp4; codecs="av01.0.00M.08"'></video><video muted data-src="xcolunk.webm" data-type='video/webm; codecs="av01.0.00M.08"'></video><video muted data-src="xcs601frag.mp4" data-type='video/mp4; codecs="av01.0.00M.08"'></video><video muted data-src="x10frag.mp4" data-type='video/mp4; codecs="av01.0.00M.10"'></video><video muted data-src="xmono.webm" data-type='video/webm; codecs="av01.0.00M.08"'></video>
+<script>
+const vs = [...document.querySelectorAll('video')];
+const out = new Map();
+let left = vs.length;
+const done = () => {
+	if (--left) return;
+	setTimeout(() => requestAnimationFrame(() => requestAnimationFrame(() => console.log(vs.map(v => out.get(v).join('\n')).join('\n')))), 300);
+};
+for (const v of vs) {
+	out.set(v, []);
+	const log = s => out.get(v).push(v.dataset.src + ' ' + s);
+	const ms = new MediaSource();
+	v.src = URL.createObjectURL(ms);
+	v.addEventListener('error', () => { log('error ' + v.error.code + ' ' + v.error.message); done(); }, { once: true });
+	ms.addEventListener('sourceopen', async () => {
+		const sb = ms.addSourceBuffer(v.dataset.type);
+		const data = await (await fetch(v.dataset.src)).arrayBuffer();
+		sb.addEventListener('updateend', () => {
+			if (v.error) return;
+			ms.endOfStream();
+			log('buffered ' + sb.buffered.start(0) + ' ' + sb.buffered.end(0));
+			if (!v.dataset.t) {
+				v.addEventListener('loadeddata', () => { log('loaded ' + v.readyState + ' ' + v.videoWidth + 'x' + v.videoHeight); done(); }, { once: true });
+				return;
+			}
+			v.currentTime = +v.dataset.t;
+			v.addEventListener('seeked', () => {
+				log('seeked ' + v.currentTime + ' ' + v.readyState + ' ' + v.videoWidth + 'x' + v.videoHeight);
+				done();
+			}, { once: true });
+		}, { once: true });
+		sb.appendBuffer(data);
+	});
+}
+</script>

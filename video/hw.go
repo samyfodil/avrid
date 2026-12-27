@@ -233,7 +233,7 @@ func (c *hwCodec) output(i int) *frame {
 	p := c.hw.Picture(i)
 	m := Matrix(p.Color)
 	if p.Color == (media.Color{}) {
-		m = h264Matrix(p.Colour, p.Chroma, c.track, c.guess)
+		m = hwMatrix(&p, c.track, c.guess)
 	}
 	c.out = frame{y: p.Y, u: p.U, v: p.V, yStride: p.YStride, cStride: p.CStride, w: p.W, h: p.H, chroma: p.Chroma, depth: p.Depth, tag: p.Tag,
 		uv: p.V == nil, msb: p.MSB, matrix: m}

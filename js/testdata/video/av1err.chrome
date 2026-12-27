@@ -1,0 +1,34 @@
+xok.webm resize 32x24 4
+xok.webm loadedmetadata 32x24 4
+xok.webm loadeddata 32x24 4
+xok.webm canplay 32x24 4
+xbad1.webm resize 32x24 4
+xbad1.webm loadedmetadata 32x24 4
+xbad1.webm loadeddata 32x24 4
+xbad1.webm canplay 32x24 4
+xbad1.webm error 32x24 4 3 PipelineStatus::PIPELINE_ERROR_DECODE: dav1d_send_data() failed with error -22 on {timestamp=0 duration=100000 size=690 is_key_frame=1 encrypted=0}
+xbadmid.webm resize 32x24 4
+xbadmid.webm loadedmetadata 32x24 4
+xbadmid.webm loadeddata 32x24 4
+xbadmid.webm canplay 32x24 4
+xbadmid.webm error 32x24 4 3 PipelineStatus::PIPELINE_ERROR_DECODE: dav1d_send_data() failed with error -22 on {timestamp=200000 duration=100000 size=14 is_key_frame=0 encrypted=0}
+xbig.webm resize 64x64 4
+xbig.webm loadedmetadata 64x64 4
+xbig.webm loadeddata 64x64 4
+xbig.webm canplay 64x64 4
+xbig.webm error 64x64 4 3 PipelineStatus::PIPELINE_ERROR_DECODE: dav1d_send_data() failed with error -34 on {timestamp=0 duration=-9223372036854775808 size=84 is_key_frame=1 encrypted=0}
+xbigc.webm error 0x0 0 4 PipelineStatus::DEMUXER_ERROR_NO_SUPPORTED_STREAMS: FFmpegDemuxer: no supported streams
+xsvc.webm resize 1280x720 4
+xsvc.webm loadedmetadata 1280x720 4
+xsvc.webm loadeddata 1280x720 4
+xsvc.webm canplay 1280x720 1
+xsvc.webm seeked 1280x720 4
+xsvc.webm frame 0.05 c79b1df8
+xsvc.webm canplay 1280x720 4
+xsvcc.webm resize 8x8 4
+xsvcc.webm loadedmetadata 8x8 4
+xsvcc.webm loadeddata 8x8 4
+xsvcc.webm canplay 8x8 1
+xsvcc.webm seeked 8x8 4
+xsvcc.webm frame 0.15 f8ec25
+xsvcc.webm canplay 8x8 4

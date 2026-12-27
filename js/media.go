@@ -314,7 +314,7 @@ func (r *Runtime) mediaLoaded(req *Request, kind string, resp *Response, err err
 	var hasAudio, hasVideo bool
 	w, h, track := 0, 0, -1
 	for i, t := range f.Tracks {
-		if !t.Codec.Plays() && !video.PlaysOn(&t, r.page.HWVideo()) {
+		if !video.ValidSize(&t) || !t.Codec.Plays() && !video.PlaysOn(&t, r.page.HWVideo()) {
 			continue
 		}
 		switch {

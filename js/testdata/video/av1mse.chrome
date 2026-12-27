@@ -1,0 +1,18 @@
+xb.webm buffered 0 1.2
+xb.webm seeked 0.75 4 128x64
+xbfrag.mp4 buffered 0 1.2
+xbfrag.mp4 seeked 0.45 4 128x64
+xnone.webm buffered 0 0.2
+xnone.webm loaded 4 32x24
+xnonefrag.mp4 buffered 0 0.2
+xnonefrag.mp4 loaded 4 32x24
+xc709frag.mp4 buffered 0 0.2
+xc709frag.mp4 loaded 4 32x24
+xcolunk.webm buffered 0 0.2
+xcolunk.webm loaded 4 32x24
+xcs601frag.mp4 buffered 0 0.2
+xcs601frag.mp4 loaded 4 32x24
+x10frag.mp4 buffered 0 0.2
+x10frag.mp4 loaded 4 32x24
+xmono.webm buffered 0 0.2
+xmono.webm loaded 4 32x24

@@ -28,9 +28,15 @@ import (
 // that changes size between key frames, and the decode errors of 4:4:0
 // and of a broken first frame. vp9mse.html plays VP9 WebM and fMP4
 // through MediaSource, and alpha.html VP8 and VP9 with alpha, blended
-// over the page at its size and scaled, and drawn on a canvas.
+// over the page at its size and scaled, and drawn on a canvas. av1.html
+// shows AV1 from WebM and MP4 as vp9.html does VP9, with monochrome, film
+// grain, superres and a stream that changes size; av1mse.html plays it
+// through MediaSource, with and without colour in the container; and
+// av1err.html logs what dav1d refuses as Chrome reports it: a broken
+// first frame, one broken later, frames and containers over Chrome's
+// size limits, and the spatial layers it outputs.
 func TestVideoChrome(t *testing.T) {
-	for _, name := range []string{"fit", "canvas", "frames", "bad", "mse", "h264", "h264mse", "h264ts", "h264frames", "h264cont", "vp9", "vp9mse", "alpha"} {
+	for _, name := range []string{"fit", "canvas", "frames", "bad", "mse", "h264", "h264mse", "h264ts", "h264frames", "h264cont", "vp9", "vp9mse", "alpha", "av1", "av1mse", "av1err"} {
 		t.Run(name, func(t *testing.T) { videoPage(t, name) })
 	}
 }
