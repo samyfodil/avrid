@@ -33,6 +33,8 @@ clip high_cavlc8x8 112x80 13 "keyint=13:bframes=2:cabac=0:ref=3:8x8dct=1:weightb
 clip high_cqm 112x80 10 "keyint=10:bframes=2:cabac=1:ref=2:8x8dct=1:cqm=jvt" -profile:v high
 clip high_cqmcavlc 112x80 10 "keyint=10:bframes=2:cabac=0:ref=2:8x8dct=1:cqm=jvt" -profile:v high
 clip high_irefresh 112x80 16 "keyint=8:bframes=0:cabac=1:ref=1:8x8dct=1:intra-refresh=1" -profile:v high
+clip high_mbaff 112x96 9 "keyint=9:bframes=2:cabac=1:ref=3:8x8dct=1:interlaced=1:weightb=1" -profile:v high
+clip main_mbaffcavlc 112x96 9 "keyint=9:bframes=2:cabac=0:ref=2:interlaced=1:bff=1:direct=temporal:8x8dct=0" -profile:v main
 
 clip high10 112x80 13 "keyint=13:bframes=2:cabac=1:ref=3:8x8dct=1:weightp=2" -pix_fmt yuv420p10le
 clip high422 112x80 10 "keyint=10:bframes=2:cabac=1:ref=2:8x8dct=1" -pix_fmt yuv422p
