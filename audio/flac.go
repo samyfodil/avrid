@@ -2,6 +2,8 @@ package audio
 
 import (
 	"bytes"
+
+	"github.com/samyfodil/avrid/media"
 )
 
 // decodeFLAC decodes a FLAC stream as FFmpeg's flac decoder gives it to
@@ -41,14 +43,20 @@ func decodeFLAC(data []byte) ([][]float32, int, bool) {
 	if !info || bps < 4 || bps > 32 {
 		return nil, 0, false
 	}
-	shift := 16 - bps
+	d := flacDecoder{bps: bps, rate: rate, channels: channels}
+	out, ok := d.frames(p, make([][]float32, channels), maxBufferSamples)
+	return out, rate, ok
+}
+
+// frames appends to out the samples of the frames in p, as float32,
+// failing past max samples in all.
+func (d *flacDecoder) frames(p []byte, out [][]float32, max int) ([][]float32, bool) {
+	shift := 16 - d.bps
 	conv := func(v int64) float32 { return s16Float(int16(v << shift)) }
-	if bps > 16 {
-		shift = 32 - bps
+	if d.bps > 16 {
+		shift = 32 - d.bps
 		conv = func(v int64) float32 { return s32Float(int32(v << shift)) }
 	}
-	out := make([][]float32, channels)
-	d := flacDecoder{bps: bps, rate: rate, channels: channels}
 	total := 0
 	for len(p) > 0 {
 		block, n, ok := d.frame(p)
@@ -62,17 +70,56 @@ func decodeFLAC(data []byte) ([][]float32, int, bool) {
 			p = p[1+i:]
 			continue
 		}
-		if total += channels * len(block[0]); total > maxBufferSamples {
-			return nil, 0, false
+		if total += d.channels * len(block[0]); total > max {
+			return nil, false
 		}
-		for c := range channels {
+		for c := range d.channels {
 			for _, v := range block[c] {
 				out[c] = append(out[c], conv(v))
 			}
 		}
 		p = p[n:]
 	}
-	return out, rate, true
+	return out, true
+}
+
+// flacPackets decodes a FLAC track's packets, each frames whole, as
+// FFmpeg's flac decoder does with the packets its parser makes.
+type flacPackets struct {
+	d   flacDecoder
+	out [][]float32
+}
+
+func (f *flacPackets) Decode(pkt []byte) ([][]float32, error) {
+	for c := range f.out {
+		f.out[c] = f.out[c][:0]
+	}
+	out, ok := f.d.frames(pkt, f.out, maxBufferSamples)
+	if !ok {
+		return nil, ErrDecode
+	}
+	f.out = out
+	return out, nil
+}
+
+func (f *flacPackets) Reset() {}
+
+// newFLACPackets is the decoder of a FLAC track whose Private is its
+// STREAMINFO.
+func newFLACPackets(t *media.Track) (PacketDecoder, DecoderConfig, error) {
+	s := t.Private
+	if len(s) < 18 {
+		return nil, DecoderConfig{}, ErrCodec
+	}
+	s = s[10:18]
+	rate := int(s[0])<<12 | int(s[1])<<4 | int(s[2])>>4
+	channels := int(s[2]>>1&7) + 1
+	bps := int(s[2]&1)<<4 | int(s[3]>>4) + 1
+	if rate == 0 || bps < 4 || bps > 32 {
+		return nil, DecoderConfig{}, ErrCodec
+	}
+	f := &flacPackets{d: flacDecoder{bps: bps, rate: rate, channels: channels}, out: make([][]float32, channels)}
+	return f, DecoderConfig{Rate: rate, Channels: channels}, nil
 }
 
 func skipID3(d []byte) []byte {

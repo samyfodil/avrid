@@ -259,37 +259,45 @@ func decodeWAV(data []byte) ([][]float32, int, bool) {
 // FFmpeg's PCM decoders give them and AudioBus::FromInterleaved converts
 // them.
 func decodePCM(d []byte, tag, channels, bits, rate int) ([][]float32, int, bool) {
-	if channels < 1 {
+	size, conv := pcmFormat(tag, bits)
+	if channels < 1 || conv == nil {
 		return nil, 0, false
 	}
-	var (
-		size int
-		conv func([]byte) float32
-	)
+	return pcmInto(make([][]float32, channels), d, size, conv), rate, true
+}
+
+// pcmFormat is the size of a sample of WAV format tag of bits bits and
+// how it converts to a float; a nil func for a format Chrome does not
+// decode.
+func pcmFormat(tag, bits int) (int, func([]byte) float32) {
 	switch {
 	case tag == 1 && bits == 8:
-		size, conv = 1, func(b []byte) float32 { return u8Float(b[0]) }
+		return 1, func(b []byte) float32 { return u8Float(b[0]) }
 	case tag == 1 && bits == 16:
-		size, conv = 2, func(b []byte) float32 { return s16Float(int16(binary.LittleEndian.Uint16(b))) }
+		return 2, func(b []byte) float32 { return s16Float(int16(binary.LittleEndian.Uint16(b))) }
 	case tag == 1 && bits == 24:
-		size, conv = 3, func(b []byte) float32 {
+		return 3, func(b []byte) float32 {
 			return s32Float(int32(uint32(b[0])<<8 | uint32(b[1])<<16 | uint32(b[2])<<24))
 		}
 	case tag == 1 && bits == 32:
-		size, conv = 4, func(b []byte) float32 { return s32Float(int32(binary.LittleEndian.Uint32(b))) }
+		return 4, func(b []byte) float32 { return s32Float(int32(binary.LittleEndian.Uint32(b))) }
 	case tag == 3 && bits == 32:
-		size, conv = 4, func(b []byte) float32 { return math.Float32frombits(binary.LittleEndian.Uint32(b)) }
+		return 4, func(b []byte) float32 { return math.Float32frombits(binary.LittleEndian.Uint32(b)) }
 	case tag == 6 && bits == 8:
-		size, conv = 1, func(b []byte) float32 { return s16Float(int16(alaw(b[0]))) }
+		return 1, func(b []byte) float32 { return s16Float(int16(alaw(b[0]))) }
 	case tag == 7 && bits == 8:
-		size, conv = 1, func(b []byte) float32 { return s16Float(int16(ulaw(b[0]))) }
-	default:
-		return nil, 0, false
+		return 1, func(b []byte) float32 { return s16Float(int16(ulaw(b[0]))) }
 	}
+	return 0, nil
+}
+
+// pcmInto converts the interleaved samples of d into out's planes,
+// reusing their arrays.
+func pcmInto(out [][]float32, d []byte, size int, conv func([]byte) float32) [][]float32 {
+	channels := len(out)
 	frames := len(d) / (size * channels)
-	out := make([][]float32, channels)
 	for c := range out {
-		out[c] = make([]float32, frames)
+		out[c] = slices.Grow(out[c][:0], frames)[:frames]
 	}
 	for i := range frames {
 		for c := range channels {
@@ -297,7 +305,7 @@ func decodePCM(d []byte, tag, channels, bits, rate int) ([][]float32, int, bool)
 			out[c][i] = conv(d[o : o+size])
 		}
 	}
-	return out, rate, true
+	return out
 }
 
 // u8Float, s16Float and s32Float are media::FixedSampleTypeTraits'

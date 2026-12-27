@@ -1,6 +1,7 @@
 package audio
 
 import (
+	"encoding/binary"
 	"errors"
 
 	"github.com/samyfodil/avrid/media"
@@ -34,6 +35,9 @@ type DecoderConfig struct {
 // ErrCodec is a track in a codec Chrome has no decoder for.
 var ErrCodec = errors.New("audio: codec not decoded")
 
+// ErrDecode is a packet the decoder failed on.
+var ErrDecode = errors.New("audio: decode error")
+
 // NewPacketDecoder makes the decoder of audio track t, from its codec,
 // configuration, rate and channels, as avcodec_open2 opens the decoder
 // FFmpeg finds for the stream.
@@ -47,6 +51,10 @@ func NewPacketDecoder(t *media.Track) (PacketDecoder, DecoderConfig, error) {
 		return newMP3Decoder(t.Rate), DecoderConfig{Rate: t.Rate, Channels: t.Channels}, nil
 	case media.Vorbis:
 		return newVorbis(t)
+	case media.PCM:
+		return newPCMPackets(t)
+	case media.FLAC:
+		return newFLACPackets(t)
 	default:
 		return nil, DecoderConfig{}, ErrCodec
 	}
@@ -102,3 +110,34 @@ func (o *opusDecoder) Reset() { o.d.Reset() }
 type prober interface {
 	probe(f *media.File, ti int) (DecoderConfig, error)
 }
+
+// pcmPackets decodes the packets of a WAV file's PCM track, whose
+// Private is its fmt chunk, as FFmpeg's pcm decoders do.
+type pcmPackets struct {
+	size int
+	conv func([]byte) float32
+	out  [][]float32
+}
+
+func newPCMPackets(t *media.Track) (PacketDecoder, DecoderConfig, error) {
+	f := t.Private
+	if len(f) < 16 || t.Channels < 1 {
+		return nil, DecoderConfig{}, ErrCodec
+	}
+	tag := int(binary.LittleEndian.Uint16(f))
+	if tag == 0xfffe && len(f) >= 26 {
+		tag = int(binary.LittleEndian.Uint16(f[24:]))
+	}
+	size, conv := pcmFormat(tag, int(binary.LittleEndian.Uint16(f[14:])))
+	if conv == nil {
+		return nil, DecoderConfig{}, ErrCodec
+	}
+	d := &pcmPackets{size: size, conv: conv, out: make([][]float32, t.Channels)}
+	return d, DecoderConfig{Rate: t.Rate, Channels: t.Channels}, nil
+}
+
+func (d *pcmPackets) Decode(pkt []byte) ([][]float32, error) {
+	return pcmInto(d.out, pkt, d.size, d.conv), nil
+}
+
+func (d *pcmPackets) Reset() {}

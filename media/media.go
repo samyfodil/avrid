@@ -47,7 +47,7 @@ type Track struct {
 	Delay                Time // samples a decoder drops at the start, Opus's pre-skip
 
 	// Private is the codec's configuration: WebM's CodecPrivate, MP4's
-	// avcC, esds or dOps payload.
+	// avcC, esds or dOps payload, WAV's fmt chunk.
 	Private []byte
 	// Encrypted is whether frames are encrypted, which nothing here
 	// decrypts.

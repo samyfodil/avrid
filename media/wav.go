@@ -23,6 +23,7 @@ func openWAV(b []byte) (*File, error) {
 	}
 	var (
 		fmtOK      bool
+		fmtBody    []byte
 		tag        uint16
 		channels   int
 		rate       int
@@ -51,7 +52,7 @@ func openWAV(b []byte) (*File, error) {
 			if tag == wavExtensible && len(body) >= 26 {
 				tag = binary.LittleEndian.Uint16(body[24:])
 			}
-			fmtOK = true
+			fmtOK, fmtBody = true, body
 		case "data":
 			data = body
 		}
@@ -66,7 +67,7 @@ func openWAV(b []byte) (*File, error) {
 	case tag != wavPCM && tag != wavFloat && tag != wavALaw && tag != wavMuLaw:
 		return nil, ErrFormat
 	}
-	f := &File{Container: "wav", Tracks: []Track{{Number: 1, Kind: Audio, Codec: PCM, Default: true, Lang: "und", Rate: rate, Channels: channels, Bits: bits}}}
+	f := &File{Container: "wav", Tracks: []Track{{Number: 1, Kind: Audio, Codec: PCM, Default: true, Lang: "und", Rate: rate, Channels: channels, Bits: bits, Private: fmtBody}}}
 	at := func(n int64) Time { return Time((n*1e6 + int64(rate)/2) / int64(rate)) }
 	samples := int64(len(data) / blockAlign)
 	for n := int64(0); n < samples; n += wavPacket {
