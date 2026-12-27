@@ -82,6 +82,11 @@ func highLatencyBufferSize(rate, preferred int) int {
 	return max(preferred, int(v+1))
 }
 
+// PlaybackFrames is AudioLatency::GetHighLatencyBufferSize: the buffer
+// of an output for playback at rate, preferred frames or more, where
+// preferred is 0 for none.
+func PlaybackFrames(rate, preferred int) int { return highLatencyBufferSize(rate, preferred) }
+
 // exactBufferSize is AudioLatency::GetExactBufferSize.
 func exactBufferSize(seconds float64, rate, hw, minHW, maxHW, maxAllowed int) int {
 	want := int(math.Round(seconds * float64(rate)))
