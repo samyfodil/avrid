@@ -112,13 +112,13 @@ func Platform(mode HWMode) media.Platform {
 // PlaysOn reports whether track t's frames decode here, in software or on
 // hardware as mode has it.
 func PlaysOn(t *media.Track, mode HWMode) bool {
-	return Plays(t.Codec) || HWDecodes(mode, t.Codec, profileOf(t))
+	return Plays(t.Codec) || HWDecodes(mode, t.Codec, TrackProfile(t))
 }
 
-// profileOf is the profile of a track's decoder configuration: an avcC's
+// TrackProfile is the profile of a track's decoder configuration: an avcC's
 // AVCProfileIndication, an hvcC's general_profile_idc, a vpcC's profile or
 // an av1C's seq_profile; -1 if it has none.
-func profileOf(t *media.Track) int {
+func TrackProfile(t *media.Track) int {
 	switch c := t.Private; {
 	case t.Codec == media.H264 && len(c) > 1:
 		return int(c[1])
