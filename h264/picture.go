@@ -1,6 +1,9 @@
 package h264
 
-import "unsafe"
+import (
+	"math/bits"
+	"unsafe"
+)
 
 // delayedRef marks a picture kept only to be output, FFmpeg's
 // DELAYED_PIC_REF.
@@ -110,8 +113,6 @@ func (p *picture) frame() Frame {
 	if f.bitDepth > 8 {
 		ps = 2
 	}
-	w := f.mbW*16 - f.cropL - f.cropR
-	h := f.mbH*16 - f.cropT - f.cropB
 	cf := f.chroma
 	sx, sy := 1, 1
 	switch cf {
@@ -120,15 +121,18 @@ func (p *picture) frame() Frame {
 	case 2:
 		sx = 2
 	}
+	cl := alignedCropLeft(f.cropL, sx, ps)
+	w := f.mbW*16 - cl - f.cropR
+	h := f.mbH*16 - f.cropT - f.cropB
 	plane := func(c, x, y, w, h int) []byte {
 		o := p.off[c] + y*p.stride[c] + x*ps
 		return p.buf[o : o+(h-1)*p.stride[c]+w*ps]
 	}
 	cw, ch := (w+sx-1)/sx, (h+sy-1)/sy
 	return Frame{
-		Y:            plane(0, f.cropL, f.cropT, w, h),
-		U:            plane(1, f.cropL/sx, f.cropT/sy, cw, ch),
-		V:            plane(2, f.cropL/sx, f.cropT/sy, cw, ch),
+		Y:            plane(0, cl, f.cropT, w, h),
+		U:            plane(1, cl/sx, f.cropT/sy, cw, ch),
+		V:            plane(2, cl/sx, f.cropT/sy, cw, ch),
 		YStride:      p.stride[0],
 		CStride:      p.stride[1],
 		W:            w,
@@ -158,4 +162,26 @@ func (p *picture) duplicateField() {
 			copy(p.buf[dst:dst+s], p.buf[src:src+s])
 		}
 	}
+}
+
+// alignedCropLeft is the left crop FFmpeg's av_frame_apply_cropping keeps
+// when its caller does not allow unaligned planes, as neither Chrome nor
+// the ffmpeg tool does: a crop that would leave a plane less than 32-byte
+// aligned is rounded down, so the leftmost columns stay visible. Chrome's
+// frame buffers and strides are 32-byte aligned, so only the left crop
+// decides the alignment.
+func alignedCropLeft(cl, sx, ps int) int {
+	if cl == 0 {
+		return 0
+	}
+	minLog2 := 5
+	for _, off := range [2]int{cl * ps, cl / sx * ps} {
+		if off != 0 {
+			minLog2 = min(minLog2, bits.TrailingZeros(uint(off)))
+		}
+	}
+	if minLog2 < 5 {
+		cl &^= 1<<(5+bits.TrailingZeros(uint(cl))-minLog2) - 1
+	}
+	return cl
 }

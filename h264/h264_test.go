@@ -11,24 +11,36 @@ import (
 	"testing"
 )
 
-// accessUnits splits an Annex B stream at its access unit delimiters.
+// accessUnits splits an Annex B stream into pictures as FFmpeg's
+// h264_find_frame_end does: one starts at a slice with first_mb_in_slice
+// 0, or at an AUD, SEI or parameter set after a slice.
 func accessUnits(b []byte) [][]byte {
 	var out [][]byte
-	start := -1
+	start, vcl := 0, false
 	for i := 0; i+3 < len(b); i++ {
-		if b[i] != 0 || b[i+1] != 0 || b[i+2] != 1 || b[i+3]&31 != 9 {
+		if b[i] != 0 || b[i+1] != 0 || b[i+2] != 1 {
 			continue
 		}
 		s := i
 		if s > 0 && b[s-1] == 0 {
 			s--
 		}
-		if start >= 0 {
-			out = append(out, b[start:s])
+		switch t := b[i+3] & 31; {
+		case t == 1 || t == 2 || t == 5:
+			if i+4 < len(b) && b[i+4]&0x80 != 0 && vcl {
+				out = append(out, b[start:s])
+				start = s
+			}
+			vcl = true
+		case t == 6 || t >= 7 && t <= 9 || t >= 14 && t <= 18:
+			if vcl {
+				out = append(out, b[start:s])
+				start, vcl = s, false
+			}
 		}
-		start = s
+		i += 2
 	}
-	if start >= 0 {
+	if start < len(b) {
 		out = append(out, b[start:])
 	}
 	return out
