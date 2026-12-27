@@ -612,34 +612,6 @@ func wht(c *[25 * 16]int16) {
 	}
 }
 
-func clip8(x int32) uint8 {
-	if uint32(x) > 255 {
-		if x < 0 {
-			return 0
-		}
-		return 255
-	}
-	return uint8(x)
-}
-
-// block adds the residual of block n, coefficients c, to the 4×4 samples
-// at buf[o], rows stride apart: its inverse DCT, or for a block with only
-// a DC coefficient that over 8, rounded.
-func block(buf []byte, o, stride int, m *mbState, n int, c []int16) {
-	switch {
-	case m.nzAC>>n&1 != 0:
-		kern.VP8IDCT(buf[o:], stride, (*[16]int16)(c))
-	case m.nzDC>>n&1 != 0:
-		dc := (int32(c[0]) + 4) >> 3
-		for j := range 4 {
-			r := buf[o+j*stride : o+j*stride+4 : o+j*stride+4]
-			for i := range r {
-				r[i] = clip8(int32(r[i]) + dc)
-			}
-		}
-	}
-}
-
 // addResiduals adds an inter macroblock's residuals to its prediction.
 func (d *Decoder) addResiduals(p *picture, m *mbState, mbx, mby int) {
 	if m.nzDC == 0 && m.nzAC == 0 {
@@ -647,16 +619,19 @@ func (d *Decoder) addResiduals(p *picture, m *mbState, mbx, mby int) {
 	}
 	c := d.w.coeff[:]
 	yo := p.y.off + 16*mby*p.y.stride + 16*mbx
-	for n := range 16 {
-		block(p.y.buf, yo+4*(n/4)*p.y.stride+4*(n%4), p.y.stride, m, n, c[16*n:16*n+16])
+	kern.VP8AddResiduals(p.y.buf[yo:], p.y.stride, 16, c[:256], m.nzAC&0xffff, m.nzDC&0xffff)
+	d.addChroma(p, m, mbx, mby)
+}
+
+// addChroma adds a macroblock's chroma residuals to its prediction.
+func (d *Decoder) addChroma(p *picture, m *mbState, mbx, mby int) {
+	if (m.nzDC|m.nzAC)>>16 == 0 {
+		return
 	}
+	c := d.w.coeff[:]
 	co := p.u.off + 8*mby*p.u.stride + 8*mbx
-	for i, pl := range [2]*plane{&p.u, &p.v} {
-		for n := range 4 {
-			k := 16 + 4*i + n
-			block(pl.buf, co+4*(n/2)*pl.stride+4*(n%2), pl.stride, m, k, c[16*k:16*k+16])
-		}
-	}
+	kern.VP8AddResiduals(p.u.buf[co:], p.u.stride, 8, c[256:320], m.nzAC>>16&15, m.nzDC>>16&15)
+	kern.VP8AddResiduals(p.v.buf[co:], p.v.stride, 8, c[320:384], m.nzAC>>20&15, m.nzDC>>20&15)
 }
 
 func edgeMode(mbx, mby int, p uint8) uint8 {
@@ -682,8 +657,8 @@ func (d *Decoder) intraRecon(p *picture, m *mbState, mbx, mby int) {
 	yo := p.y.off + 16*mby*ys + 16*mbx
 	if m.y16 {
 		predBig(p.y.buf, yo, ys, 16, edgeMode(mbx, mby, m.predY16))
-		for n := range 16 {
-			block(p.y.buf, yo+4*(n/4)*ys+4*(n%4), ys, m, n, c[16*n:16*n+16])
+		if (m.nzDC|m.nzAC)&0xffff != 0 {
+			kern.VP8AddResiduals(p.y.buf[yo:], ys, 16, c[:256], m.nzAC&0xffff, m.nzDC&0xffff)
 		}
 	} else {
 		// The subblocks of the right column below the first take the
@@ -699,18 +674,16 @@ func (d *Decoder) intraRecon(p *picture, m *mbState, mbx, mby int) {
 				right = p.y.buf[o-ys+4 : o-ys+8]
 			}
 			pred4(p.y.buf, o, ys, right, m.predY4[n])
-			block(p.y.buf, o, ys, m, n, c[16*n:16*n+16])
+			if (m.nzDC|m.nzAC)>>n&1 != 0 {
+				kern.VP8AddResiduals(p.y.buf[o:], ys, 4, c[16*n:16*n+16], m.nzAC>>n&1, m.nzDC>>n&1)
+			}
 		}
 	}
 	mode := edgeMode(mbx, mby, m.predC8)
 	co := p.u.off + 8*mby*p.u.stride + 8*mbx
-	for i, pl := range [2]*plane{&p.u, &p.v} {
-		predBig(pl.buf, co, pl.stride, 8, mode)
-		for n := range 4 {
-			k := 16 + 4*i + n
-			block(pl.buf, co+4*(n/2)*pl.stride+4*(n%2), pl.stride, m, k, c[16*k:16*k+16])
-		}
-	}
+	predBig(p.u.buf, co, p.u.stride, 8, mode)
+	predBig(p.v.buf, co, p.v.stride, 8, mode)
+	d.addChroma(p, m, mbx, mby)
 }
 
 // predBig predicts the n×n block (16 for luma, 8 for chroma) at buf[o],

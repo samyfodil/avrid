@@ -16,6 +16,8 @@ func yuv8(dst, y, u, v *byte, n int) {
 
 func vp8idct(dst *byte, stride int, c *[16]int16) { panic("unreachable") }
 
+func vp8residuals(dst *byte, stride, n int, c *int16, ac, dc uint32) { panic("unreachable") }
+
 func vp8pred(dst *byte, stride, n int, top *[16]byte, left *[16]int16) {
 	vp8predRef(unsafe.Slice(dst, (n-1)*stride+n), stride, n, top, left)
 }

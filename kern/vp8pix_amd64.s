@@ -242,6 +242,95 @@ TEXT ·vp8idct(SB), NOSPLIT, $0-24
 	MOVL  X0, (DI)(R8*1)
 	RET
 
+// func vp8residuals(dst *byte, stride, n int, c *int16, ac, dc uint32)
+TEXT ·vp8residuals(SB), NOSPLIT, $0-40
+	MOVQ dst+0(FP), DI
+	MOVQ stride+8(FP), SI
+	MOVQ n+16(FP), CX
+	MOVQ c+24(FP), AX
+	MOVL ac+32(FP), R9
+	MOVL dc+36(FP), R10
+	MOVL $35468, BX
+	MOVQ BX, X14
+	PSHUFL $0, X14, X14   // c2
+	MOVL $85627, BX
+	MOVQ BX, X15
+	PSHUFL $0, X15, X15   // c1
+	MOVL $4, BX
+	MOVQ BX, X13
+	PSHUFL $0, X13, X13
+	PXOR X9, X9
+	LEAQ (SI)(SI*2), R8
+	SHRQ $2, CX           // blocks a row
+	MOVQ CX, R11          // rows of blocks
+
+res_row:
+	MOVQ DI, DX
+	MOVQ CX, R12
+
+res_block:
+	TESTL $1, R9
+	JNZ   res_idct
+	TESTL $1, R10
+	JZ    res_next
+	MOVWLSX (AX), BX
+	ADDL  $4, BX
+	SARL  $3, BX
+	MOVQ  BX, X0
+	PSHUFLW $0, X0, X0
+	PUNPCKLQDQ X0, X0
+	MOVO  X0, X2
+	JMP   res_add
+
+res_idct:
+	PMOVSXWD (AX), X0
+	PMOVSXWD 8(AX), X1
+	PMOVSXWD 16(AX), X2
+	PMOVSXWD 24(AX), X3
+	IDCT4
+	TRANSPOSE4
+	PADDL X13, X0
+	IDCT4
+	PSRAL $3, X0
+	PSRAL $3, X1
+	PSRAL $3, X2
+	PSRAL $3, X3
+	TRANSPOSE4
+	PACKSSLW X1, X0       // rows 0 and 1, saturated to words
+	PACKSSLW X3, X2       // rows 2 and 3
+
+res_add:
+	MOVL  (DX), X4
+	MOVL  (DX)(SI*1), X5
+	PUNPCKLLQ X5, X4
+	PUNPCKLBW X9, X4
+	MOVL  (DX)(SI*2), X5
+	MOVL  (DX)(R8*1), X6
+	PUNPCKLLQ X6, X5
+	PUNPCKLBW X9, X5
+	PADDSW X4, X0
+	PADDSW X5, X2
+	PACKUSWB X2, X0
+	MOVL  X0, (DX)
+	PSRLO $4, X0
+	MOVL  X0, (DX)(SI*1)
+	PSRLO $4, X0
+	MOVL  X0, (DX)(SI*2)
+	PSRLO $4, X0
+	MOVL  X0, (DX)(R8*1)
+
+res_next:
+	ADDQ $32, AX
+	ADDQ $4, DX
+	SHRL $1, R9
+	SHRL $1, R10
+	DECQ R12
+	JNZ  res_block
+	LEAQ (DI)(SI*4), DI
+	DECQ R11
+	JNZ  res_row
+	RET
+
 // func vp8pred(dst *byte, stride, n int, top *[16]byte, left *[16]int16)
 TEXT ·vp8pred(SB), NOSPLIT, $0-40
 	MOVQ dst+0(FP), DI

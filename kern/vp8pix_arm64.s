@@ -189,6 +189,88 @@ TEXT ·vp8idct(SB), NOSPLIT, $0-24
 	VST1  V20.S[3], (R6)
 	RET
 
+// func vp8residuals(dst *byte, stride, n int, c *int16, ac, dc uint32)
+TEXT ·vp8residuals(SB), NOSPLIT, $0-40
+	MOVD  dst+0(FP), R0
+	MOVD  stride+8(FP), R1
+	MOVD  n+16(FP), R2
+	MOVD  c+24(FP), R3
+	MOVWU ac+32(FP), R4
+	MOVWU dc+36(FP), R5
+	MOVW  $35468, R10
+	VDUP  R10, V30.S4             // c2
+	MOVW  $85627, R10
+	VDUP  R10, V31.S4             // c1
+	MOVW  $4, R10
+	VDUP  R10, V29.S4
+	LSR   $2, R2, R6              // blocks a row
+	MOVD  R6, R7                  // rows of blocks
+
+res_row:
+	MOVD R0, R8
+	MOVD R6, R9
+
+res_block:
+	ADD  R1, R8, R11
+	ADD  R1, R11, R12
+	ADD  R1, R12, R13
+	TBNZ $0, R4, res_idct
+	TBZ  $0, R5, res_next
+	MOVH (R3), R10
+	ADD  $4, R10
+	ASR  $3, R10
+	VDUP R10, V16.H8
+	VMOV V16.B16, V17.B16
+	B    res_add
+
+res_idct:
+	VLD1   (R3), [V16.H8, V17.H8]
+	VSXTL  V16.H4, V0.S4
+	VSXTL2 V16.H8, V1.S4
+	VSXTL  V17.H4, V2.S4
+	VSXTL2 V17.H8, V3.S4
+	IDCT4
+	TRANSPOSE4
+	VADD  V29.S4, V0.S4, V0.S4
+	IDCT4
+	VSSHR $3, V0.S4, V0.S4
+	VSSHR $3, V1.S4, V1.S4
+	VSSHR $3, V2.S4, V2.S4
+	VSSHR $3, V3.S4, V3.S4
+	TRANSPOSE4
+	VSQXTN  V0.S4, V16.H4
+	VSQXTN2 V1.S4, V16.H8
+	VSQXTN  V2.S4, V17.H4
+	VSQXTN2 V3.S4, V17.H8
+
+res_add:
+	FMOVS    (R8), F18
+	VLD1     (R11), V18.S[1]
+	FMOVS    (R12), F19
+	VLD1     (R13), V19.S[1]
+	VUXTL    V18.B8, V18.H8
+	VUXTL    V19.B8, V19.H8
+	VSQADD   V18.H8, V16.H8, V16.H8
+	VSQADD   V19.H8, V17.H8, V17.H8
+	VSQXTUN  V16.H8, V20.B8
+	VSQXTUN2 V17.H8, V20.B16
+	VST1     V20.S[0], (R8)
+	VST1     V20.S[1], (R11)
+	VST1     V20.S[2], (R12)
+	VST1     V20.S[3], (R13)
+
+res_next:
+	ADD  $32, R3
+	ADD  $4, R8
+	LSR  $1, R4
+	LSR  $1, R5
+	SUBS $1, R9
+	BNE  res_block
+	ADD  R1<<2, R0
+	SUBS $1, R7
+	BNE  res_row
+	RET
+
 // func vp8pred(dst *byte, stride, n int, top *[16]byte, left *[16]int16)
 TEXT ·vp8pred(SB), NOSPLIT, $0-40
 	MOVD dst+0(FP), R0

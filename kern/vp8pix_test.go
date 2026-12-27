@@ -233,6 +233,105 @@ func benchVP8IDCT(b *testing.B, ref bool) {
 func BenchmarkVP8IDCT(b *testing.B)    { benchVP8IDCT(b, false) }
 func BenchmarkVP8IDCTRef(b *testing.B) { benchVP8IDCT(b, true) }
 
+// checkVP8AddResiduals runs VP8AddResiduals on random coefficients and
+// samples, with random blocks taking the transform, the DC alone or nothing.
+func checkVP8AddResiduals(t *testing.T, r *rand.Rand, dst []byte, stride, n int) {
+	t.Helper()
+	c := make([]int16, n*n)
+	for k := 0; k < len(c); k += 16 {
+		vp8Coeffs(r, (*[16]int16)(c[k:]))
+	}
+	ac, dc := r.Uint32(), r.Uint32()
+	if r.IntN(4) == 0 {
+		ac = 0
+	}
+	vp8Bytes(r, dst)
+	want := bytes.Clone(dst)
+	VP8AddResiduals(dst, stride, n, c, ac, dc)
+	vp8residualsRef(want, stride, n, c, ac, dc)
+	if !bytes.Equal(dst, want) {
+		t.Fatalf("n %d stride %d ac %#x dc %#x c %v\n got  %v\n want %v", n, stride, ac, dc, c, dst, want)
+	}
+}
+
+func TestVP8AddResiduals(t *testing.T) {
+	for _, on := range []bool{false, true} {
+		withVP8IDCTAsm(on, func() {
+			r := rand.New(rand.NewPCG(11, 12))
+			for _, n := range []int{4, 8, 16} {
+				for _, stride := range []int{n, n + 1, 40} {
+					for _, g := range []func(testing.TB, int) []byte{guarded, guardedFront} {
+						dst := g(t, (n-1)*stride+n)
+						for range 300 {
+							checkVP8AddResiduals(t, r, dst, stride, n)
+						}
+					}
+				}
+			}
+		})
+	}
+}
+
+func TestVP8AddResidualsOutside(t *testing.T) {
+	for _, c := range []struct{ n, stride, size, coeffs int }{
+		{12, 16, 256, 256},
+		{16, 15, 256, 256},
+		{16, 16, 255, 256},
+		{16, 16, 256, 255},
+		{8, 300, 256, 64},
+	} {
+		func() {
+			defer func() {
+				if recover() == nil {
+					t.Errorf("VP8AddResiduals %+v: no panic", c)
+				}
+			}()
+			VP8AddResiduals(make([]byte, c.size), c.stride, c.n, make([]int16, c.coeffs), 1, 1)
+		}()
+	}
+}
+
+func FuzzVP8AddResiduals(f *testing.F) {
+	f.Add([]byte("\x00\x80\xff\x7f\x01\x00\x10\x00 coefficients \xff\x00\x80"), uint8(16), uint32(0x8421), uint32(0xffff))
+	f.Fuzz(func(t *testing.T, data []byte, n uint8, ac, dc uint32) {
+		size := []int{4, 8, 16}[n%3]
+		c := make([]int16, size*size)
+		for i := range c {
+			if 2*i+1 < len(data) {
+				c[i] = int16(data[2*i]) | int16(data[2*i+1])<<8
+			}
+		}
+		stride := size + int(n/3%8)
+		got := make([]byte, (size-1)*stride+size)
+		for i := range got {
+			got[i] = byte(i * 37)
+		}
+		want := bytes.Clone(got)
+		VP8AddResiduals(got, stride, size, c, ac, dc)
+		vp8residualsRef(want, stride, size, c, ac, dc)
+		if !bytes.Equal(got, want) {
+			t.Fatalf("n %d ac %#x dc %#x c %v\n got  %v\n want %v", size, ac, dc, c, got, want)
+		}
+	})
+}
+
+// benchVP8AddResiduals adds a macroblock's luma residuals: four blocks
+// transformed, eight DC only.
+func benchVP8AddResiduals(b *testing.B, f func(dst []byte, stride, n int, c []int16, ac, dc uint32)) {
+	r := rand.New(rand.NewPCG(9, 10))
+	c := make([]int16, 256)
+	for i := range c {
+		c[i] = int16(r.IntN(257) - 128)
+	}
+	dst := make([]byte, 32*16)
+	for b.Loop() {
+		f(dst, 32, 16, c, 0x8421, 0x0ff0)
+	}
+}
+
+func BenchmarkVP8AddResiduals(b *testing.B)    { benchVP8AddResiduals(b, VP8AddResiduals) }
+func BenchmarkVP8AddResidualsRef(b *testing.B) { benchVP8AddResiduals(b, vp8residualsRef) }
+
 // checkVP8Predict runs VP8Predict on random samples in dst and top, tb,
 // and random offsets in lb.
 func checkVP8Predict(t *testing.T, r *rand.Rand, dst, tb, lb []byte, n, stride int) {

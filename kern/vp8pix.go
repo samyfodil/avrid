@@ -120,6 +120,45 @@ func vp8idctRef(dst []byte, stride int, c *[16]int16) {
 	}
 }
 
+// VP8AddResiduals adds to the n×n samples at dst, rows stride apart (n 4,
+// 8 or 16), the residuals of its 4x4 blocks, which c holds in raster order,
+// 16 coefficients a block: a block whose bit in ac is set takes VP8IDCT's
+// transform, one whose bit in dc alone is set only its DC term, (c[0]+4)>>3
+// added to every sample and clamped as libvpx's vp8_dc_only_idct_add_c
+// does, and the others nothing. stride is at least n.
+func VP8AddResiduals(dst []byte, stride, n int, c []int16, ac, dc uint32) {
+	if n != 4 && n != 8 && n != 16 || stride < n || stride > len(dst) || (n-1)*stride+n > len(dst) || len(c) < n*n {
+		panic("kern: VP8AddResiduals outside its buffers")
+	}
+	if vp8idctAsm {
+		vp8residuals(&dst[0], stride, n, &c[0], ac, dc)
+		return
+	}
+	vp8residualsRef(dst, stride, n, c, ac, dc)
+}
+
+func vp8residualsRef(dst []byte, stride, n int, c []int16, ac, dc uint32) {
+	k := 0
+	for y := 0; y < n; y += 4 {
+		for x := 0; x < n; x += 4 {
+			o := y*stride + x
+			switch {
+			case ac>>k&1 != 0:
+				vp8idctRef(dst[o:], stride, (*[16]int16)(c[16*k:]))
+			case dc>>k&1 != 0:
+				d := (int32(c[16*k]) + 4) >> 3
+				for j := range 4 {
+					r := dst[o+j*stride : o+j*stride+4]
+					for i := range r {
+						r[i] = clamp255(int32(r[i]) + d)
+					}
+				}
+			}
+			k++
+		}
+	}
+}
+
 // VP8Predict sets the n×n block at dst, rows stride apart, to
 // clamp(top[i] + left[j]) at column i and row j, n being 4, 8 or 16. That is
 // VP8's TrueMotion prediction when left holds the left column minus the
