@@ -9,15 +9,17 @@ import (
 
 	"github.com/samyfodil/avrid/browser"
 	"github.com/samyfodil/avrid/host"
+	"github.com/samyfodil/avrid/video"
 )
 
 // Options configure a Viewer.
 type Options struct {
 	// Width and Height are the window's size, px (0: 1280 by 800).
 	Width, Height int
-	// GPU and Frames are as browser.Options has them.
-	GPU    browser.GPUMode
-	Frames io.Writer
+	// GPU, HWVideo and Frames are as browser.Options has them.
+	GPU     browser.GPUMode
+	HWVideo video.HWMode
+	Frames  io.Writer
 	// CJKFonts are the fonts for the toolbar's Chinese, Japanese and
 	// Korean text, as browser.ContextOptions has them for pages.
 	CJKFonts [2][]byte
@@ -56,7 +58,7 @@ func open(c *browser.Context, win browser.Window, opt Options) (*Viewer, error) 
 	if err != nil {
 		return nil, err
 	}
-	p, err := c.NewWindowPage(win, browser.WindowOptions{Chrome: bar, GPU: opt.GPU, Frames: opt.Frames})
+	p, err := c.NewWindowPage(win, browser.WindowOptions{Chrome: bar, GPU: opt.GPU, HWVideo: opt.HWVideo, Frames: opt.Frames})
 	if err != nil {
 		bar.p.Close()
 		return nil, err

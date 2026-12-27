@@ -6,6 +6,7 @@ import (
 	"io"
 
 	"github.com/samyfodil/avrid/page"
+	"github.com/samyfodil/avrid/video"
 	"github.com/samyfodil/avrid/window"
 )
 
@@ -65,6 +66,8 @@ type WindowOptions struct {
 	// GPU and Frames are as Options has them.
 	GPU    GPUMode
 	Frames io.Writer
+	// HWVideo is as Options has it.
+	HWVideo video.HWMode
 	// Picker shows the dialogs of the page's file inputs, as Options has
 	// it.
 	Picker FilePicker
@@ -89,7 +92,7 @@ func (c *Context) NewWindowPage(win Window, opt WindowOptions) (*Page, error) {
 	}
 	p := &Page{c: c, ended: make(chan struct{}), dead: make(chan struct{})}
 	o := c.tabOptions(p)
-	o.Chrome, o.GPU, o.Frames, o.Picker = opt.Chrome, opt.GPU, opt.Frames, opt.Picker
+	o.Chrome, o.GPU, o.Frames, o.Picker, o.HWVideo = opt.Chrome, opt.GPU, opt.Frames, opt.Picker, opt.HWVideo
 	// A window's first page takes the place of its blank one, as a
 	// browser's does.
 	o.blankEntry = false

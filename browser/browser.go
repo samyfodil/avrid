@@ -27,6 +27,7 @@ import (
 	"github.com/samyfodil/avrid/js"
 	"github.com/samyfodil/avrid/page"
 	"github.com/samyfodil/avrid/panics"
+	"github.com/samyfodil/avrid/video"
 	"github.com/samyfodil/avrid/window"
 )
 
@@ -106,6 +107,10 @@ type Options struct {
 	// window.Window does on X11, Windows and macOS, else on the CPU and
 	// shown with Show. A GPU that fails is tried again later.
 	GPU GPUMode
+	// HWVideo is when videos decode on hardware, where a host set a
+	// video.Accelerator: by default on it, as Chrome does, for those 360
+	// lines high or more (video.HWAuto).
+	HWVideo video.HWMode
 	// Dark shows pages a system in dark mode, as page.Options.Dark does.
 	Dark bool
 	// Picker shows the dialogs of a page's file inputs, the types their

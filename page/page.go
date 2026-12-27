@@ -24,6 +24,7 @@ import (
 	"github.com/samyfodil/avrid/paint"
 	"github.com/samyfodil/avrid/scan"
 	"github.com/samyfodil/avrid/style"
+	"github.com/samyfodil/avrid/video"
 )
 
 // defaultMaxHeight is the canvas height cap of Options.MaxHeight 0.
@@ -51,6 +52,9 @@ type Options struct {
 	// Dark has the page's media queries and matchMedia see a system in
 	// dark mode, as Chrome does on one, rather than light.
 	Dark bool
+	// HWVideo is when the page's videos decode on hardware, where a host
+	// set a video.Accelerator.
+	HWVideo video.HWMode
 	// Screen is the screen and window the page is shown in, which the
 	// device-width and device-height media features and scripts' screen,
 	// outerWidth and screenX see.

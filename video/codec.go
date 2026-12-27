@@ -35,6 +35,7 @@ type frame struct {
 	depth            int
 	tag              int
 	matrix           *kern.YUVMatrix
+	uv, msb          bool // as hw.go's copyHW takes them
 }
 
 func newCodec(f *media.File, t *media.Track, mem *pagemem.Memory) codec {

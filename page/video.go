@@ -55,8 +55,11 @@ func (n Node) video() *videoPic {
 // VideoPlayer is a player of track ti of f that keeps its pictures in the
 // page's memory, or nil if its frames do not decode here.
 func (p *Page) VideoPlayer(f *media.File, ti int) *video.Player {
-	return video.NewPlayer(f, ti, p.mem)
+	return video.NewPlayerOn(f, ti, p.mem, p.opt.HWVideo)
 }
+
+// HWVideo is when the page's videos decode on hardware.
+func (p *Page) HWVideo() video.HWMode { return p.opt.HWVideo }
 
 // SetVideoState tells video element n's state: its video's natural size
 // once it has metadata (0×0 before), its show poster flag, and whether a

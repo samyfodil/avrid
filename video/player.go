@@ -72,17 +72,23 @@ type held struct {
 }
 
 // NewPlayer is a player of track ti of f, keeping its pictures in mem,
-// or nil if its frames do not decode here.
+// or nil if its frames do not decode here. It decodes in software.
 func NewPlayer(f *media.File, ti int, mem *pagemem.Memory) *Player {
+	return NewPlayerOn(f, ti, mem, HWOff)
+}
+
+// NewPlayerOn is NewPlayer decoding on hardware as mode has it.
+func NewPlayerOn(f *media.File, ti int, mem *pagemem.Memory, mode HWMode) *Player {
 	t := &f.Tracks[ti]
 	if t.Kind != media.Video || !Plays(t.Codec) {
 		return nil
 	}
-	dec := newCodec(f, t, mem)
+	dec := newDecoder(f, t, mem, mode)
 	if dec == nil {
 		return nil
 	}
 	p := &Player{dec: dec, key: -1, last: -1}
+	p.attach()
 	p.drop()
 	p.add(f.Frames, ti, t.Codec)
 	p.arena.Init(mem)
@@ -309,12 +315,18 @@ func (p *Player) decode(i, from int) {
 		if p.next == len(p.frames) {
 			p.dec.flush()
 			p.ended = true
+			if p.fallBack() {
+				continue
+			}
 		} else {
 			data := p.frames[p.next].Data
 			p.next++
 			err := p.dec.decode(data, p.next-1)
 			p.Decoded++
 			if err != nil {
+				if p.fallBack() {
+					continue
+				}
 				p.err = ErrDecode
 				return
 			}
@@ -360,6 +372,10 @@ func (p *Player) hold(k int, fr *frame) {
 	h.v = h.buf[ys*fr.h+cs*ch : n]
 	h.i, h.w, h.h, h.yStride, h.cStride = k, fr.w, fr.h, ys, cs
 	h.chroma, h.depth, h.matrix = fr.chroma, fr.depth, fr.matrix
+	if fr.uv || fr.msb {
+		copyHW(h, fr, cw, ch)
+		return
+	}
 	for y := range fr.h {
 		copy(h.y[y*ys:(y+1)*ys], fr.y[y*fr.yStride:])
 	}
