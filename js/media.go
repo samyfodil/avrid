@@ -99,7 +99,8 @@ func (r *Runtime) mseFile(id int) *mediaFile {
 }
 
 // videoTexture is the picture video element n shows as Chrome uploads it
-// to a texture, opaque RGBA w×h; nil if it shows none.
+// to a texture, opaque RGBA w×h; nil if it shows none. The pixels stay
+// valid until the next call.
 func (r *Runtime) videoTexture(n page.Node) (pix []byte, w, h int) {
 	mf := r.videoOf[n.Handle()]
 	if mf == nil || mf.player == nil || mf.shown < 0 {
@@ -109,7 +110,11 @@ func (r *Runtime) videoTexture(n page.Node) (pix []byte, w, h int) {
 	if !ok {
 		return nil, 0, 0
 	}
-	pix = make([]byte, 4*pic.W*pic.H)
+	size := 4 * pic.W * pic.H
+	if cap(r.videoPix) < size {
+		r.videoPix = make([]byte, size)
+	}
+	pix = r.videoPix[:size]
 	video.Smooth(pic, pix, 4*pic.W)
 	return pix, pic.W, pic.H
 }

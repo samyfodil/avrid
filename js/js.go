@@ -642,6 +642,9 @@ type Runtime struct {
 	videoFrames, videoCallbacks wjs.Value
 	// videoOf is the file each video element shows, by its Handle.
 	videoOf map[uint32]*mediaFile
+	// videoPix holds the last picture videoTexture converted, for the
+	// next to reuse.
+	videoPix []byte
 	// mseVideo is the video each MediaSource's buffers hold, by its id.
 	mseVideo map[int]*mediaFile
 	// mse are the demuxers of the page's MediaSources and their source
