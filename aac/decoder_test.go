@@ -93,3 +93,25 @@ func FuzzDecode(f *testing.F) {
 		d.Decode(c.packets[4])
 	})
 }
+
+// BenchmarkDecode decodes clips packet by packet; the metric is seconds
+// of audio decoded per second.
+func BenchmarkDecode(b *testing.B) {
+	for _, name := range []string{"lc_st_48.m4a", "lc_51.m4a", "main_st.m4a", "ltp_st.m4a", "eld_st_48.m4a", "he_st_44.m4a", "hev2_44.m4a"} {
+		b.Run(name, func(b *testing.B) {
+			c := readClip(b, name)
+			d, err := New(c.asc, c.rate, c.channels)
+			if err != nil {
+				b.Fatal(err)
+			}
+			samples := 0
+			for i := 0; i < b.N; i++ {
+				out, _ := d.Decode(c.packets[i%len(c.packets)])
+				if len(out) > 0 {
+					samples += len(out[0])
+				}
+			}
+			b.ReportMetric(float64(samples)/float64(d.Rate())/b.Elapsed().Seconds(), "x-realtime")
+		})
+	}
+}
