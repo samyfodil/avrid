@@ -36,6 +36,7 @@ import (
 	"github.com/samyfodil/avrid/host"
 	"github.com/samyfodil/avrid/js"
 	"github.com/samyfodil/avrid/page"
+	"github.com/samyfodil/avrid/video"
 	wjs "github.com/samyfodil/warp/js"
 )
 
@@ -119,7 +120,8 @@ type Options struct {
 	// frontend, but for its Fetch, which is the app's. Its bindings,
 	// init scripts and Parsed hook come after the app's own. Without a
 	// Navigation hook, the window stays at Origin: a navigation to
-	// anywhere else is refused.
+	// anywhere else is refused. Its HWVideo has videos decode on the
+	// system's hardware where it has a decoder, unless it is HWOff.
 	Browser browser.Options
 }
 
@@ -271,6 +273,9 @@ func (a *App) run(win browser.Window, own bool) error {
 	ctx, cancel := context.WithCancel(a.ctx)
 	defer cancel()
 	a.ctx, a.native = ctx, own
+	if own && a.opt.Browser.HWVideo != video.HWOff {
+		video.SetAccelerator(host.VideoAccelerator())
+	}
 	w := a.main
 	w.ctx = context.WithValue(ctx, windowKey{}, w)
 	a.showIcon(win)

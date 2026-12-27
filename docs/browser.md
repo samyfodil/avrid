@@ -149,7 +149,8 @@ Video decodes on the GPU's decoder where `host.VideoAccelerator` finds one (Vide
 VA-API on Linux, Media Foundation on Windows), loaded with no cgo; with none, software decodes it.
 `video.SetAccelerator` makes it the process's, and `Options.HWVideo` (avrid's `-hwvideo`) chooses
 `auto` (hardware for a video 360 lines high or more, as Chrome chooses), `on` or `off`, the zero
-value being `auto`. A program that sets none, as tests do, decodes in software alone. A hardware
+value being `auto`. avrid and desktop apps in their native windows set it; a program that sets
+none, as tests do, decodes in software alone. A hardware
 decoder that fails hands the video to software.
 
 ## Windows
