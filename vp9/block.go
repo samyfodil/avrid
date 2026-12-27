@@ -501,7 +501,7 @@ func (t *tileDec[T]) inverse(dst []T, stride, tx, txType, eob int) {
 	case eob == 1 && (txType == 0 || tx == 3):
 		inverseDC(dst, stride, t.coef[0], tx, d.h.depth)
 	default:
-		inverseTransform(dst, stride, t.coef[:16<<(2*tx)], tx, txType, d.h.depth, &t.txTmp)
+		inverseTransform(dst, stride, t.coef[:16<<(2*tx)], tx, txType, txRows(tx, txType, eob), d.h.depth, &t.txTmp)
 	}
 	scan, _ := scanOf(tx, txType)
 	for _, s := range scan[:eob] {

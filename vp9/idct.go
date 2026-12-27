@@ -65,8 +65,9 @@ type txScratch struct {
 }
 
 // inverseTransform adds the inverse transform of coef, n×n coefficients
-// in raster order, to dst, as vp9_iht*_add and vpx_idct*_add do.
-func inverseTransform[T pixel](dst []T, stride int, coef []int32, txSize, txType, bd int, tmp *txScratch) {
+// in raster order, to dst, as vp9_iht*_add and vpx_idct*_add do. Only
+// coef's first k rows may be nonzero.
+func inverseTransform[T pixel](dst []T, stride int, coef []int32, txSize, txType, k, bd int, tmp *txScratch) {
 	n := 4 << txSize
 	var cols, rows tx1d
 	if txSize == 3 {
@@ -76,7 +77,7 @@ func inverseTransform[T pixel](dst []T, stride int, coef []int32, txSize, txType
 		cols, rows = f[0], f[1]
 	}
 	out := tmp.out[:n*n]
-	for i := 0; i < n; i++ {
+	for i := 0; i < k; i++ {
 		in := coef[i*n : i*n+n]
 		var nz int32
 		for _, c := range in {
@@ -90,18 +91,36 @@ func inverseTransform[T pixel](dst []T, stride int, coef []int32, txSize, txType
 	}
 	shift := uint(4 + min(txSize, 2))
 	hi := 1<<bd - 1
-	colIn, colOut := &tmp.in, &tmp.colDone
+	colIn, colOut := tmp.in[:n], tmp.colDone[:n]
+	clear(colIn[k:])
 	for i := 0; i < n; i++ {
-		for j := 0; j < n; j++ {
+		for j := range colIn[:k] {
 			colIn[j] = out[j*n+i]
 		}
-		cols(colIn[:n], colOut[:n])
-		for j := 0; j < n; j++ {
+		cols(colIn, colOut)
+		for j, c := range colOut {
 			p := &dst[j*stride+i]
-			v := int(*p) + (int(colOut[j])+1<<(shift-1))>>shift
+			v := int(*p) + (int(c)+1<<(shift-1))>>shift
 			*p = T(min(max(v, 0), hi))
 		}
 	}
+}
+
+// txRows is how many of a transform block's first rows may have nonzero
+// coefficients, eob coefficients into its scan: vp9_idct*_add take the
+// first 4, 8 or 16 for DCT_DCT blocks with few coefficients.
+func txRows(tx, txType, eob int) int {
+	if txType == 0 || tx == 3 {
+		switch {
+		case tx == 1 && eob <= 12, tx == 2 && eob <= 10:
+			return 4
+		case tx == 2 && eob <= 38, tx == 3 && eob <= 34:
+			return 8
+		case tx == 3 && eob <= 135:
+			return 16
+		}
+	}
+	return 4 << tx
 }
 
 // inverseDC adds the inverse DCT of a block whose only coefficient is
