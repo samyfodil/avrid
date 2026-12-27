@@ -68,6 +68,9 @@ func (p *Page) Memory() *pagemem.Memory { return p.mem }
 // HWVideo is when the page's videos decode on hardware.
 func (p *Page) HWVideo() video.HWMode { return p.opt.HWVideo }
 
+// MuteAudio is whether the page's audio plays to nothing.
+func (p *Page) MuteAudio() bool { return p.opt.MuteAudio }
+
 // SetVideoState tells video element n's state: its video's natural size
 // once it has metadata (0×0 before), its show poster flag, and whether a
 // frame is available to show.

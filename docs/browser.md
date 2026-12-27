@@ -12,7 +12,7 @@ it in a native window from package `host`, in a module of its own.
 ```sh
 cd host
 go run ./cmd/avrid https://example.com/
-go run ./cmd/avrid -h        # flags: window size, page memory limit, user agent, GPU, color scheme, video decoding
+go run ./cmd/avrid -h        # flags: window size, page memory limit, user agent, GPU, color scheme, video decoding, audio
 ```
 
 A `Tab` is a page in a window, with the pages visited before and after it. With no
@@ -155,6 +155,15 @@ hands the video to the next, hardware to software or software to hardware, as Ch
 DecoderStream falls back; one that fails after is the video's decode error. On VA-API, packages
 h264, h265 and vp9 parse the stream and keep its pictures, as Chrome's accelerated decoders do,
 leaving the hardware the slices and frames.
+
+Audio plays on the system's default output where `host.AudioDevice` finds one (PulseAudio's
+native protocol on Linux, which PipeWire serves too, CoreAudio on macOS, WASAPI on Windows), with
+no cgo. `audio.SetDevice` makes it the process's; avrid and desktop apps in their native windows
+set it, tests do not. Each AudioContext opens a stream of its own, at its sample rate and the buffer
+size its latency hint asks, rendered on the stream's thread. With no device, with
+`Options.MuteAudio` (avrid's `-mute-audio`, Chrome's `--mute-audio`), or once a device fails, a
+page's audio plays to Chrome's fake output instead, driven by the page's clock: what Chrome does
+with no device, at the device's format where there is one.
 
 ## Windows
 

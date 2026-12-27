@@ -66,8 +66,9 @@ type WindowOptions struct {
 	// GPU and Frames are as Options has them.
 	GPU    GPUMode
 	Frames io.Writer
-	// HWVideo is as Options has it.
-	HWVideo video.HWMode
+	// HWVideo and MuteAudio are as Options has them.
+	HWVideo   video.HWMode
+	MuteAudio bool
 	// Picker shows the dialogs of the page's file inputs, as Options has
 	// it.
 	Picker FilePicker
@@ -92,7 +93,7 @@ func (c *Context) NewWindowPage(win Window, opt WindowOptions) (*Page, error) {
 	}
 	p := &Page{c: c, ended: make(chan struct{}), dead: make(chan struct{})}
 	o := c.tabOptions(p)
-	o.Chrome, o.GPU, o.Frames, o.Picker, o.HWVideo = opt.Chrome, opt.GPU, opt.Frames, opt.Picker, opt.HWVideo
+	o.Chrome, o.GPU, o.Frames, o.Picker, o.HWVideo, o.MuteAudio = opt.Chrome, opt.GPU, opt.Frames, opt.Picker, opt.HWVideo, opt.MuteAudio
 	// A window's first page takes the place of its blank one, as a
 	// browser's does.
 	o.blankEntry = false

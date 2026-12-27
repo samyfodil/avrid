@@ -162,3 +162,8 @@ func servedPages(t *testing.T, group string, names ...string) {
 		})
 	}
 }
+
+// TestAudioContextChrome runs AudioContexts on the fake output Chrome has
+// with no device, as the page's clock drives it: their autoplay, states,
+// events, latencies, clock and output timestamps, and samples.
+func TestAudioContextChrome(t *testing.T) { chromeDrive(t, "audiocontext") }

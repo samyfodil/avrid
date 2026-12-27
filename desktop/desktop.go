@@ -31,6 +31,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/samyfodil/avrid/audio"
 	"github.com/samyfodil/avrid/browser"
 	"github.com/samyfodil/avrid/desktop/glue"
 	"github.com/samyfodil/avrid/host"
@@ -121,7 +122,8 @@ type Options struct {
 	// init scripts and Parsed hook come after the app's own. Without a
 	// Navigation hook, the window stays at Origin: a navigation to
 	// anywhere else is refused. Its HWVideo has videos decode on the
-	// system's hardware where it has a decoder, unless it is HWOff.
+	// system's hardware where it has a decoder, unless it is HWOff, and
+	// pages play audio on the system's output unless MuteAudio is set.
 	Browser browser.Options
 }
 
@@ -275,6 +277,9 @@ func (a *App) run(win browser.Window, own bool) error {
 	a.ctx, a.native = ctx, own
 	if own && a.opt.Browser.HWVideo != video.HWOff {
 		video.SetAccelerator(host.VideoAccelerator())
+	}
+	if own {
+		audio.SetDevice(host.AudioDevice())
 	}
 	w := a.main
 	w.ctx = context.WithValue(ctx, windowKey{}, w)

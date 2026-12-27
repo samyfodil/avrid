@@ -2,9 +2,11 @@ package js
 
 import (
 	"encoding/binary"
-	"github.com/samyfodil/avrid/panics"
 	"math"
+	"sync"
 	"unsafe"
+
+	"github.com/samyfodil/avrid/panics"
 
 	wjs "github.com/samyfodil/warp/js"
 
@@ -12,15 +14,24 @@ import (
 )
 
 // renderQuanta is how many render quanta an OfflineAudioContext renders
-// per task, so that a long render leaves the page room to run.
-const renderQuanta = 2048
+// per task, so that a long render leaves the page room to run, and
+// lockQuanta how many of them it renders holding the graphs' lock, so
+// that a device rendering a realtime context waits no longer.
+const (
+	renderQuanta = 2048
+	lockQuanta   = 16
+)
 
 // audioHandles are what js/web/webaudio.js holds by id: contexts, nodes,
-// params, buffers and periodic waves.
+// params, buffers and periodic waves, and the outputs of AudioContexts.
+// mu guards them and the graphs, which outputs render on goroutines of
+// their own.
 type audioHandles struct {
-	objs  map[int]any
-	nodes map[*audio.Node]int
-	next  int
+	mu      sync.Mutex
+	objs    map[int]any
+	nodes   map[*audio.Node]int
+	next    int
+	outputs map[int]*realtime
 }
 
 func (h *audioHandles) keep(x any) int {
@@ -60,8 +71,16 @@ func writeFloats(b []byte, f []float32) {
 
 // webAudioHost gives js/web/webaudio.js the audio package's graphs. A call
 // that fails returns ["!", name, message].
-func (r *Runtime) webAudioHost(set func(string, func(c wjs.FunctionCall) (wjs.Value, error))) {
+func (r *Runtime) webAudioHost(hostSet func(string, func(c wjs.FunctionCall) (wjs.Value, error))) {
 	h := &r.audio
+	r.realtimeHost(hostSet)
+	set := func(name string, fn func(c wjs.FunctionCall) (wjs.Value, error)) {
+		hostSet(name, func(c wjs.FunctionCall) (wjs.Value, error) {
+			h.mu.Lock()
+			defer h.mu.Unlock()
+			return fn(c)
+		})
+	}
 	none := wjs.Value{}
 	num := func(c wjs.FunctionCall, i int) float64 {
 		f, _ := c.Argument(i).ToNumber()
@@ -131,7 +150,14 @@ func (r *Runtime) webAudioHost(set func(string, func(c wjs.FunctionCall) (wjs.Va
 		if ctx == nil {
 			return none, nil
 		}
-		stop := ctx.Render(renderQuanta)
+		stop := audio.RenderPaused
+		for left := renderQuanta; left > 0 && stop == audio.RenderPaused; left -= lockQuanta {
+			stop = ctx.Render(min(left, lockQuanta))
+			if stop == audio.RenderPaused && left > lockQuanta {
+				h.mu.Unlock()
+				h.mu.Lock()
+			}
+		}
 		var ended []any
 		for _, n := range ctx.Ended() {
 			if id, ok := h.nodes[n]; ok {

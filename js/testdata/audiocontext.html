@@ -1,0 +1,114 @@
+<!doctype html>
+<title>AudioContext on Chrome's fake output</title>
+<body style="height:100vh;margin:0">
+<script>
+// An AudioContext runs on the output Chrome has with no device: 441-frame
+// buffers at 44.1 kHz, every 10 ms. What is logged does not depend on
+// how late the page or the output runs.
+const out = [];
+const log = s => out.push(s);
+const wait = ms => new Promise(r => setTimeout(r, ms));
+const frames = c => Math.round(c.currentTime * c.sampleRate);
+// fakeStep is whether n frames are what the destination renders after
+// whole buffers of 441: 128 * ceil(441k / 128).
+const fakeStep = n => { for (let k = 0; 441 * k <= n + 441; k++) if (128 * Math.ceil(441 * k / 128) === n) return true; return false; };
+const early = new AudioContext();
+log(`early ${early.state} ${early.currentTime} ${early.outputLatency}`);
+let earlyResumed = 'pending';
+early.resume().then(() => { earlyResumed = 'resumed ' + early.state; });
+const early2 = new AudioContext();
+document.addEventListener('mousedown', async () => {
+  await wait(50);
+  log(`early after ${earlyResumed} ${early.state}`);
+  const p = early.resume().then(() => log(`early resumed ${early.state}`));
+  log(`early resuming ${early.state}`);
+  await p;
+  // A source that starts lets a context the page may play start.
+  const o2 = early2.createOscillator();
+  o2.connect(early2.destination);
+  log(`early2 ${early2.state}`);
+  o2.start();
+  log(`early2 started ${early2.state}`);
+  early.close();
+  early2.close();
+
+  for (const o of [{}, { latencyHint: 'balanced' }, { latencyHint: 'playback' }, { latencyHint: 0.05 }, { latencyHint: 0.001 }, { latencyHint: 2 }, { sampleRate: 22050 }, { sampleRate: 96000 }, { sampleRate: 8000, latencyHint: 'playback' }]) {
+    const c = new AudioContext(o);
+    log(`${JSON.stringify(o)} ${c.state} ${c.sampleRate} ${c.baseLatency} ${c.destination.maxChannelCount}`);
+    c.close();
+  }
+
+  const ac = new AudioContext();
+  const ev = [];
+  ac.onstatechange = () => ev.push('statechange ' + ac.state);
+  log(`made ${ac.state} ${ac.currentTime} ${JSON.stringify(ac.getOutputTimestamp())}`);
+  await ac.resume().then(() => ev.push('resumed ' + ac.state));
+  await wait(20);
+  log(ev.splice(0).join(', '));
+
+  // The graph renders as an OfflineAudioContext renders it.
+  const osc = ac.createOscillator();
+  osc.frequency.value = 440;
+  const g = ac.createGain();
+  g.gain.value = 0.5;
+  const an = ac.createAnalyser();
+  an.fftSize = 2048;
+  osc.connect(g).connect(an).connect(ac.destination);
+  osc.start(0);
+  await wait(300);
+  const n = frames(ac);
+  log(`running ${n > 4096} ${n % 128} ${fakeStep(n)} ${ac.outputLatency}`);
+  const ts = ac.getOutputTimestamp();
+  const lag = ac.currentTime - ts.contextTime;
+  log(`ts ${ts.contextTime > 0} ${lag > 0.0399 && lag < 0.0435} ${ts.performanceTime <= performance.now()} ${performance.now() - ts.performanceTime < 60}`);
+  let match = 'no window';
+  for (let tries = 0; tries < 5 && match !== true; tries++) {
+    const end = frames(ac);
+    const got = new Float32Array(2048);
+    an.getFloatTimeDomainData(got);
+    if (frames(ac) !== end) continue;
+    const oc = new OfflineAudioContext(1, end, ac.sampleRate);
+    const o = oc.createOscillator();
+    o.frequency.value = 440;
+    const og = oc.createGain();
+    og.gain.value = 0.5;
+    o.connect(og).connect(oc.destination);
+    o.start(0);
+    const all = (await oc.startRendering()).getChannelData(0);
+    // The oscillator started at the quantum after start(0) was called.
+    match = false;
+    for (let at = 0; at + 2048 <= end && !match; at += 128) {
+      const want = all.subarray(end - 2048 - at, end - at);
+      match = got.every((v, i) => v === want[i]);
+    }
+  }
+  log(`analyser ${match}`);
+
+  // Suspending stops the clock; resuming settles as it renders again.
+  await ac.suspend();
+  const a = ac.currentTime;
+  log(`suspended ${ac.state} ${frames(ac) % 128}`);
+  await wait(100);
+  log(`still ${ac.currentTime === a} ${ev.splice(0).join(', ')}`);
+  const r = ac.resume().then(() => ev.push('resumed ' + ac.state));
+  log(`resuming ${ac.state}`);
+  await r;
+  await wait(20);
+  log(`${ev.splice(0).join(', ')} ${ac.currentTime > a}`);
+
+  // A source that stops fires ended.
+  const end = new Promise(res => {
+    const s = ac.createConstantSource();
+    s.connect(ac.destination);
+    s.onended = () => res(`ended ${frames(ac) % 128}`);
+    s.start();
+    s.stop(ac.currentTime + 0.05);
+  });
+  log(await end);
+
+  await ac.close();
+  log(`closed ${ac.state} ${await ac.resume().catch(e => e.name)} ${ev.splice(0).join(', ')}`);
+  window.result = out.join('\n');
+  window.done = true;
+}, { once: true });
+</script>

@@ -111,6 +111,10 @@ type Options struct {
 	// video.Accelerator: by default on it, as Chrome does, for those 360
 	// lines high or more (video.HWAuto).
 	HWVideo video.HWMode
+	// MuteAudio plays pages' audio to nothing, as Chrome's --mute-audio
+	// does; without it, pages play on the output device a host set with
+	// audio.SetDevice, and to nothing where it set none.
+	MuteAudio bool
 	// Dark shows pages a system in dark mode, as page.Options.Dark does.
 	Dark bool
 	// Picker shows the dialogs of a page's file inputs, the types their

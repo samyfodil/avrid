@@ -145,6 +145,7 @@ class BaseAudioContext extends g.EventTarget {
 			started: false, suspends: new Map(), complete: null, frame: 0, sinkId: '' };
 		contexts.set(this, c);
 		handles.register(this, id[0]);
+		if (!init.offline) h.waRealtime(c.id, init.frames, (ended, unpaused) => report(c, ended, unpaused));
 		c.destination = node(AudioDestinationNode, c, id[1], []);
 		c.maxChannels = init.offline ? init.channels : 2;
 		const l = Object.create(AudioListener.prototype);
@@ -154,7 +155,7 @@ class BaseAudioContext extends g.EventTarget {
 	get destination() { return ctx(this).destination; }
 	get currentTime() {
 		const c = ctx(this);
-		return c.offline ? h.waFrame(c.id) / c.rate : 0;
+		return h.waFrame(c.id) / c.rate;
 	}
 	get sampleRate() { return ctx(this).rate; }
 	get listener() { return ctx(this).listener; }
@@ -270,33 +271,55 @@ class AudioContext extends BaseAudioContext {
 			['sampleRate', asFloat, undefined],
 			['sinkId', v => v, ''],
 		]);
-		const rate = o.sampleRate ?? 48000;
-		if (!(rate >= minRate && rate <= maxRate))
-			throw new DOMException(pre + `The hardware sample rate provided (${rate}) is outside the range [${minRate}, ${maxRate}].`, 'NotSupportedError');
-		super(made, { channels: 2, length: 0, rate, offline: false });
+		if (o.sampleRate !== undefined && !(o.sampleRate >= minRate && o.sampleRate <= maxRate))
+			throw new DOMException(pre + `The hardware sample rate provided (${o.sampleRate}) is outside the range [${minRate}, ${maxRate}].`, 'NotSupportedError');
+		const hint = o.latencyHint;
+		const [rate, frames, channels] = h.waOutput(typeof hint === 'number' ? 3 : ['interactive', 'balanced', 'playback'].indexOf(hint), typeof hint === 'number' ? hint : 0, o.sampleRate ?? 0);
+		super(made, { channels: 2, length: 0, rate, offline: false, frames });
 		const c = ctx(this);
-		c.latency = 512 / rate;
+		// AudioContext::AudioContext: the document's user activation lets
+		// it start, as Chrome's autoplay policy has it.
+		Object.assign(c, { latency: frames / rate, maxChannels: channels, pending: [], gesture: !h.activation()[0], byUser: false, rendering: false });
+		if (!c.gesture) {
+			startRendering(c);
+			setState(c, 'running');
+		}
 	}
 	get baseLatency() { return ctx(this).latency; }
-	get outputLatency() { ctx(this); return 0; }
+	get outputLatency() { return h.waLatency(ctx(this).id); }
 	get sinkId() { return ctx(this).sinkId; }
-	getOutputTimestamp() { ctx(this); return { contextTime: 0, performanceTime: 0 }; }
+	getOutputTimestamp() {
+		const [contextTime, performanceTime] = h.waStamp(ctx(this).id);
+		return { contextTime, performanceTime };
+	}
 	resume() {
 		const c = ctx(this);
 		if (c.state === 'closed') return Promise.reject(new DOMException('Cannot resume a closed AudioContext.', 'InvalidStateError'));
-		// No output device plays here, so the context stays suspended, as
-		// Chrome's does until the page may play audio.
-		return new Promise(() => {});
+		if (c.state === 'running') return Promise.resolve();
+		c.byUser = false;
+		if (allowedToStart(c)) startRendering(c);
+		// The promise settles as the destination next renders, as
+		// AudioContext::ResolvePromisesForUnpause has it.
+		return new Promise((resolve, reject) => {
+			c.pending.push({ resolve, reject });
+			h.waPending(c.id);
+		});
 	}
 	suspend() {
 		const c = ctx(this);
 		if (c.state === 'closed') return Promise.reject(new DOMException('Cannot suspend a closed AudioContext.', 'InvalidStateError'));
-		setState(c, 'suspended');
+		c.byUser = true;
+		if (c.state === 'running') {
+			stopRendering(c);
+			setState(c, 'suspended');
+		}
 		return Promise.resolve();
 	}
 	close() {
 		const c = ctx(this);
 		if (c.state === 'closed') return Promise.reject(new DOMException('Cannot close a closed AudioContext.', 'InvalidStateError'));
+		c.rendering = false;
+		h.waClose(c.id);
 		setState(c, 'closed');
 		return Promise.resolve();
 	}
@@ -332,6 +355,53 @@ class AudioContext extends BaseAudioContext {
 	createMediaStreamDestination() { return new MediaStreamAudioDestinationNode(this); }
 }
 api.eventHandlers(AudioContext.prototype, ['sinkchange', 'error']);
+
+// allowedToStart is AudioContext::MaybeAllowAutoplayWithUnlockType and
+// IsAllowedToStart under Chrome's default policy, which needs the
+// document's user activation.
+function allowedToStart(c) {
+	if (c.gesture && h.activation()[0]) c.gesture = false;
+	return !c.gesture;
+}
+function startRendering(c) {
+	if (c.rendering) return;
+	c.rendering = true;
+	h.waStart(c.id);
+}
+function stopRendering(c) {
+	if (!c.rendering) return;
+	c.rendering = false;
+	h.waStop(c.id);
+}
+// report is what a realtime context's renders did: the sources that
+// ended, and whether a render answered a resume, which
+// BaseAudioContext::PerformCleanupOnMainThread settles.
+function report(c, ended, unpaused) {
+	for (const id of ended) {
+		const n = c.sources?.get(id);
+		c.sources?.delete(id);
+		if (n) api.fireNative(n, new g.Event('ended'));
+	}
+	if (!unpaused || !c.pending.length) return;
+	const list = c.pending;
+	c.pending = [];
+	for (const p of list) {
+		if (c.state === 'closed') p.reject(new DOMException('Cannot resume a context that has been closed', 'InvalidStateError'));
+		else {
+			setState(c, 'running');
+			p.resolve();
+		}
+	}
+}
+// sourceStarted is AudioContext::NotifySourceNodeStart: a source that
+// starts lets a context the page may now play start.
+function sourceStarted(c) {
+	if (c.offline || c.state === 'closed' || !c.gesture) return;
+	if (allowedToStart(c) && c.state === 'suspended' && !c.byUser) {
+		startRendering(c);
+		setState(c, 'running');
+	}
+}
 
 class OfflineAudioContext extends BaseAudioContext {
 	constructor(numberOfChannels, numberOfFrames, sampleRate) {
@@ -901,6 +971,7 @@ class AudioScheduledSourceNode extends AudioNode {
 		const pre = exec('start', 'AudioScheduledSourceNode');
 		call(pre, h.waOp(s.id, 'start', double(when, pre)));
 		source(s, this);
+		sourceStarted(s.c);
 	}
 	stop(when = 0) {
 		const s = nodeOf(this);
@@ -1069,6 +1140,7 @@ class AudioBufferSourceNode extends AudioScheduledSourceNode {
 		const d = given ? double(grainDuration, pre) : 0;
 		call(pre, h.waOp(s.id, 'startGrain', w, off, d, given));
 		source(s, this);
+		sourceStarted(s.c);
 	}
 }
 paramAttr(AudioBufferSourceNode, ['playbackRate', 'detune']);

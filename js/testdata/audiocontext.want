@@ -1,0 +1,26 @@
+early suspended 0 0
+early after pending suspended
+early resuming suspended
+early resumed running
+early2 suspended
+early2 started running
+{} running 44100 0.01 2
+{"latencyHint":"balanced"} running 44100 0.01 2
+{"latencyHint":"playback"} running 44100 0.023219954648526078 2
+{"latencyHint":0.05} running 44100 0.052244897959183675 2
+{"latencyHint":0.001} running 44100 0.0029024943310657597 2
+{"latencyHint":2} running 44100 0.18575963718820862 2
+{"sampleRate":22050} running 22050 0.010022675736961452 2
+{"sampleRate":96000} running 96000 0.010010416666666667 2
+{"sampleRate":8000,"latencyHint":"playback"} running 8000 0.032 2
+made running 0 {"contextTime":0,"performanceTime":0}
+resumed running, statechange running
+running true 0 true 0.032
+ts true true true true
+analyser true
+suspended suspended 0
+still true statechange suspended
+resuming suspended
+resumed running, statechange running true
+ended 0
+closed closed InvalidStateError 

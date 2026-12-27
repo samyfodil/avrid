@@ -38,7 +38,7 @@ AudioPlayoutStats undefined
 webkitAudioContext undefined
 webkitOfflineAudioContext undefined
 ## context
-ac suspended 48000 0.010666666666666666 0 0 true string
+ac suspended 44100 0.01 0 0 true string
 dest 2 2 explicit speakers 1 0 true
 listener 0,0,0,0,0,-1,0,1,0
 ts ["contextTime","performanceTime"]

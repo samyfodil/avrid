@@ -16,10 +16,11 @@ import (
 type Options struct {
 	// Width and Height are the window's size, px (0: 1280 by 800).
 	Width, Height int
-	// GPU, HWVideo and Frames are as browser.Options has them.
-	GPU     browser.GPUMode
-	HWVideo video.HWMode
-	Frames  io.Writer
+	// GPU, HWVideo, MuteAudio and Frames are as browser.Options has them.
+	GPU       browser.GPUMode
+	HWVideo   video.HWMode
+	MuteAudio bool
+	Frames    io.Writer
 	// CJKFonts are the fonts for the toolbar's Chinese, Japanese and
 	// Korean text, as browser.ContextOptions has them for pages.
 	CJKFonts [2][]byte
@@ -58,7 +59,7 @@ func open(c *browser.Context, win browser.Window, opt Options) (*Viewer, error) 
 	if err != nil {
 		return nil, err
 	}
-	p, err := c.NewWindowPage(win, browser.WindowOptions{Chrome: bar, GPU: opt.GPU, HWVideo: opt.HWVideo, Frames: opt.Frames})
+	p, err := c.NewWindowPage(win, browser.WindowOptions{Chrome: bar, GPU: opt.GPU, HWVideo: opt.HWVideo, MuteAudio: opt.MuteAudio, Frames: opt.Frames})
 	if err != nil {
 		bar.p.Close()
 		return nil, err

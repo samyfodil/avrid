@@ -24,7 +24,7 @@ TypeError: Failed to execute 'addTrack' on 'MediaStream': 1 argument required, b
 TypeError: Failed to execute 'removeTrack' on 'MediaStream': parameter 1 is not of type 'MediaStreamTrack'.
 empty active=false
 dest true 1 true MediaStreamTrack "MediaStreamAudioDestinationNode" 36 false live true
-asettings {"channelCount":2,"deviceId":"WA","latency":0.01,"sampleRate":48000,"sampleSize":16} true
+asettings {"channelCount":2,"deviceId":"WA","latency":0.01,"sampleRate":44100,"sampleSize":16} true
 acaps {"autoGainControl":[false],"deviceId":"WA","echoCancellation":[false],"noiseSuppression":[false],"sampleSize":{"max":16,"min":16},"voiceIsolation":[false]}
 true
 {"deliveredFrames":0,"deliveredFramesDuration":0,"totalFrames":0,"totalFramesDuration":0,"latency":0,"averageLatency":0,"minimumLatency":0,"maximumLatency":0}
@@ -42,7 +42,7 @@ ahint "music"
 vhint ""
 vhint "text"
 cloneen false "text" function
-aended {"channelCount":2,"deviceId":"WA","latency":0.01,"sampleRate":48000,"sampleSize":16}
+aended {"channelCount":2,"deviceId":"WA","latency":0.01,"sampleRate":44100,"sampleSize":16}
 undefined
 TypeError: Illegal invocation
 TypeError: Failed to construct 'CanvasCaptureMediaStreamTrack': Illegal constructor

@@ -55,6 +55,10 @@ type Options struct {
 	// HWVideo is when the page's videos decode on hardware, where a host
 	// set a video.Accelerator.
 	HWVideo video.HWMode
+	// MuteAudio plays the page's audio to nothing, as Chrome's
+	// --mute-audio does: it runs as it would on the output device a host
+	// set with audio.SetDevice, which is never opened.
+	MuteAudio bool
 	// Screen is the screen and window the page is shown in, which the
 	// device-width and device-height media features and scripts' screen,
 	// outerWidth and screenX see.

@@ -297,9 +297,16 @@ Web Audio renders as Chrome's does on x86-64 with AVX and FMA, sample for sample
 and IIR filters, wave shaper with its oversampling, dynamics compressor, convolver, stereo and
 equal-power panners, splitter, merger and analyser; the `AudioParam` timelines, sample-accurate
 or by quantum; channel counts, modes and mixing; `suspend` and `resume` with Chrome's events and
-their order; and Chrome's exceptions. What it lacks:
-- An `AudioContext` never runs, as no device plays its output: it stays suspended and `resume()`
-  never settles.
+their order; and Chrome's exceptions. An `AudioContext` runs as Chrome's does: on the output device
+a host sets (PulseAudio or PipeWire, CoreAudio, WASAPI), or, with none or muted, on Chrome's fake
+output, 441-frame buffers at 44.1 kHz on the page's clock; its sample rate, its buffers as the
+latency hint and the output have them, `baseLatency`, `outputLatency` and `getOutputTimestamp`,
+`currentTime` in the quanta Chrome's destination renders a buffer ahead, the autoplay policy, which
+starts it with the document's user activation or a source's start, and its states, promises and
+events. What it lacks:
+- A context renders on the output's thread under one lock with the page's other graphs, so an
+  `OfflineAudioContext` rendering, or a convolver taking its buffer, holds it up for a while, where
+  Chrome's audio thread skips the node that is busy.
 - `decodeAudioData` decodes WAV (PCM of 8 to 32 bits, 32-bit float, A-law and μ-law), FLAC, MP3
   (layers I to III, as Chrome's fixed-point FFmpeg decoder takes them), AAC (LC, Main, LTP, LD and
   ELD, with spectral band replication and parametric stereo, so HE-AAC and HE-AACv2, in MP4 and

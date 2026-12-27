@@ -1,7 +1,7 @@
 // Command avrid is a web browser: a page and its scripts in a window, with
 // a toolbar to go back, forward and to other addresses.
 //
-//	avrid [-w 1280 -h 800] [-ua agent] [-gpu auto|on|off] [-hwvideo auto|on|off] [file.html|https://example.com/]
+//	avrid [-w 1280 -h 800] [-ua agent] [-gpu auto|on|off] [-hwvideo auto|on|off] [-mute-audio] [file.html|https://example.com/]
 //
 // It drives the page through the browser's Page API, as package viewer
 // does for any program. It composites frames on a GPU where there is one
@@ -16,6 +16,10 @@
 // --disable-accelerated-video-decode, decodes in software. A video the
 // hardware fails goes on in software.
 //
+// It plays pages' audio on the system's default output (PulseAudio or
+// PipeWire, CoreAudio or WASAPI), as browser.Options.MuteAudio has it;
+// -mute-audio, Chrome's switch, plays it to nothing.
+//
 // With AVRID_FRAMES set to a file's path, it writes a line of timings for
 // each frame shown there, as browser.Options.Frames has them.
 package main
@@ -26,6 +30,7 @@ import (
 	"fmt"
 	"os"
 
+	"github.com/samyfodil/avrid/audio"
 	"github.com/samyfodil/avrid/browser"
 	"github.com/samyfodil/avrid/host"
 	"github.com/samyfodil/avrid/host/viewer"
@@ -46,6 +51,7 @@ func main() {
 	scheme := flag.String("scheme", "auto", "color scheme pages see: auto (the system's), light or dark")
 	hwFlag := flag.String("hwvideo", "auto", "where to decode video: auto (on hardware where there is a decoder, for videos 360 lines high or more, as Chrome does), on (hardware for every video it decodes) or off (software)")
 	noHW := flag.Bool("disable-accelerated-video-decode", false, "Chrome's switch: -hwvideo off")
+	mute := flag.Bool("mute-audio", false, "play pages' audio to nothing, as Chrome's switch does")
 	flag.Usage = func() {
 		fmt.Fprintln(os.Stderr, "usage: avrid [flags] [file.html|url]")
 		flag.PrintDefaults()
@@ -70,13 +76,14 @@ func main() {
 	if hw != video.HWOff {
 		video.SetAccelerator(host.VideoAccelerator())
 	}
-	if err := run(*width, *height, *mem<<20, *verbose, *ua, useGPU, hw, dark); err != nil {
+	audio.SetDevice(host.AudioDevice())
+	if err := run(*width, *height, *mem<<20, *verbose, *ua, useGPU, hw, *mute, dark); err != nil {
 		fmt.Fprintln(os.Stderr, "avrid:", err)
 		os.Exit(1)
 	}
 }
 
-func run(width, height, mem int, verbose bool, ua string, useGPU browser.GPUMode, hw video.HWMode, dark bool) error {
+func run(width, height, mem int, verbose bool, ua string, useGPU browser.GPUMode, hw video.HWMode, mute, dark bool) error {
 	b, err := browser.Launch(browser.LaunchOptions{})
 	if err != nil {
 		return err
@@ -92,7 +99,7 @@ func run(width, height, mem int, verbose bool, ua string, useGPU browser.GPUMode
 	if err != nil {
 		return err
 	}
-	opt := viewer.Options{Width: width, Height: height, GPU: useGPU, HWVideo: hw, CJKFonts: copt.CJKFonts}
+	opt := viewer.Options{Width: width, Height: height, GPU: useGPU, HWVideo: hw, MuteAudio: mute, CJKFonts: copt.CJKFonts}
 	if path := os.Getenv("AVRID_FRAMES"); path != "" {
 		f, err := os.Create(path)
 		if err != nil {

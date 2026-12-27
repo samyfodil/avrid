@@ -1286,6 +1286,7 @@ func (r *Runtime) close() error {
 	r.streamClose()
 	r.mediaNetClose()
 	r.rtc.close()
+	r.audio.close()
 	for _, fd := range r.frames {
 		fd.stop(r)
 	}
