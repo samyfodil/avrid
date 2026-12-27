@@ -400,9 +400,11 @@ func (d *Decoder) cabacPCM() bool {
 	var r bitReader
 	r.init(c.b[start : start+n])
 	d.pcm(&r)
+	end := c.end - start - n
 	if !c.init(c.b[start+n:]) {
 		return false
 	}
+	c.end = end
 	for p := range 3 {
 		for i := range s.nzCache[p] {
 			s.nzCache[p][i] = 16
