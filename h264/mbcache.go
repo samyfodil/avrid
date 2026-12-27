@@ -277,25 +277,31 @@ func (d *Decoder) clearNZ() {
 }
 
 func (s *slice) fillRef(l, idx, w, h, v int) {
+	c := &s.refCache[l]
 	for y := range h {
-		for x := range w {
-			s.refCache[l][idx+y*8+x] = int8(v)
+		row := c[idx+y*8 : idx+y*8+w]
+		for x := range row {
+			row[x] = int8(v)
 		}
 	}
 }
 
 func (s *slice) fillMV(l, idx, w, h int, v mvec) {
+	c := &s.mvCache[l]
 	for y := range h {
-		for x := range w {
-			s.mvCache[l][idx+y*8+x] = v
+		row := c[idx+y*8 : idx+y*8+w]
+		for x := range row {
+			row[x] = v
 		}
 	}
 }
 
 func (s *slice) fillMVD(l, idx, w, h int, v [2]uint8) {
+	c := &s.mvdCache[l]
 	for y := range h {
-		for x := range w {
-			s.mvdCache[l][idx+y*8+x] = v
+		row := c[idx+y*8 : idx+y*8+w]
+		for x := range row {
+			row[x] = v
 		}
 	}
 }

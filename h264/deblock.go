@@ -96,10 +96,11 @@ func (d *Decoder) fillDeblock(c *dbCache, a, x, y int, typ uint32, field bool) {
 		rc, mc := &c.ref[l], &c.mv[l]
 		if listUsed(c.topType, l) {
 			t2f := &d.ref2frm[d.sliceTable[top]&31][l]
-			for i := range 4 {
-				mc[c8(i, -1)] = cur.mv[l][top*16+12+i]
-				rc[c8(i, -1)] = t2f[base+int(cur.ref[l][top*4+2+i/2])]
-			}
+			copy(mc[c8(0, -1):c8(4, -1)], cur.mv[l][top*16+12:top*16+16])
+			r0 := t2f[base+int(cur.ref[l][top*4+2])]
+			r1 := t2f[base+int(cur.ref[l][top*4+3])]
+			row := rc[c8(0, -1):c8(4, -1)]
+			row[0], row[1], row[2], row[3] = r0, r0, r1, r1
 		} else {
 			for i := range 4 {
 				mc[c8(i, -1)] = mvec{}
@@ -130,24 +131,23 @@ func (d *Decoder) fillDeblock(c *dbCache, a, x, y int, typ uint32, field bool) {
 			}
 			continue
 		}
+		mvs := cur.mv[l][a*16 : a*16+16]
+		refs := cur.ref[l][a*4 : a*4+4]
 		for j := range 4 {
-			for i := range 4 {
-				mc[c8(i, j)] = cur.mv[l][a*16+j*4+i]
-				rc[c8(i, j)] = r2f[base+int(cur.ref[l][a*4+j/2*2+i/2])]
-			}
+			copy(mc[c8(0, j):c8(4, j)], mvs[j*4:j*4+4])
+			r0 := r2f[base+int(refs[j/2*2])]
+			r1 := r2f[base+int(refs[j/2*2+1])]
+			row := rc[c8(0, j):c8(4, j)]
+			row[0], row[1], row[2], row[3] = r0, r0, r1, r1
 		}
 	}
 	nz := d.nzTab[a*48:]
 	for j := range 4 {
-		for i := range 4 {
-			c.nz[c8(i, j)] = nz[j*4+i]
-		}
+		copy(c.nz[c8(0, j):c8(4, j)], nz[j*4:j*4+4])
 	}
 	c.cbp = int(d.cbpTab[a])
 	if c.topType != 0 {
-		for i := range 4 {
-			c.nz[c8(i, -1)] = d.nzTab[top*48+12+i]
-		}
+		copy(c.nz[c8(0, -1):c8(4, -1)], d.nzTab[top*48+12:top*48+16])
 	}
 	if c.leftType[0] != 0 {
 		for i := range 4 {
