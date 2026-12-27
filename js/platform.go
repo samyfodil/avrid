@@ -209,7 +209,7 @@ var platform = []struct {
 		"SVGAnimatedLengthList", "SVGAnimatedNumber", "SVGAnimatedNumberList", "SVGAnimatedPreserveAspectRatio", "SVGAnimatedRect",
 		"SVGAnimatedString", "SVGAnimatedTransformList"}},
 	{"cookiestore", []string{"CookieStore"}},
-	{"playback", []string{"MediaError"}},
+	{"playback", []string{"MediaError", "VideoPlaybackQuality"}},
 	{"tracks", []string{"TextTrack", "TextTrackList", "TextTrackCue", "TextTrackCueList", "VTTCue"}},
 	{"mse", []string{"MediaSource", "SourceBuffer", "SourceBufferList"}},
 	{"webaudio", []string{"BaseAudioContext", "AudioContext", "OfflineAudioContext", "AudioNode", "AudioScheduledSourceNode",
@@ -268,6 +268,9 @@ func (r *Runtime) web(g, api wjs.Value) error {
 		return err
 	}
 	if r.videoFrames, err = out.Get("videoFrames"); err != nil {
+		return err
+	}
+	if r.videoCallbacks, err = out.Get("videoCallbacks"); err != nil {
 		return err
 	}
 	clockDate, err := out.Get("clockDate")

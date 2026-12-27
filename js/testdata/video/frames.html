@@ -1,0 +1,31 @@
+<!doctype html><video src="v.webm" muted></video>
+<script>
+const v = document.querySelector('video');
+const out = [];
+const q = () => { const p = v.getVideoPlaybackQuality(); return [p.totalVideoFrames, p.droppedVideoFrames, p.corruptedVideoFrames, typeof p.creationTime].join(' '); };
+out.push('proto ' + ['requestVideoFrameCallback', 'cancelVideoFrameCallback', 'getVideoPlaybackQuality'].map(k => typeof HTMLVideoElement.prototype[k]).join(' '));
+out.push('q0 ' + q());
+const id1 = v.requestVideoFrameCallback((now, m) => {
+  out.push('cb1 ' + Object.keys(m).sort().join(',') + ' | ' + [m.mediaTime, m.presentedFrames, m.width, m.height, typeof m.presentationTime, m.expectedDisplayTime > m.presentationTime, now === m.expectedDisplayTime, typeof m.processingDuration, typeof now].join(' '));
+  out.push('q1 ' + q());
+});
+out.push('id ' + typeof id1 + ' ' + id1);
+const id2 = v.requestVideoFrameCallback(() => out.push('cancelled ran'));
+v.cancelVideoFrameCallback(id2);
+v.addEventListener('loadeddata', () => {
+  out.push('ld ' + q());
+  v.currentTime = 0.55;
+  v.requestVideoFrameCallback((now, m) => {
+    out.push('cb2 ' + [m.mediaTime, m.presentedFrames, m.width, m.height].join(' '));
+    out.push('q2 ' + q());
+    v.play();
+    let n = 0;
+    const f = (now, m) => {
+      out.push('play ' + [m.mediaTime, m.presentedFrames].join(' '));
+      if (++n < 3) v.requestVideoFrameCallback(f);
+      else { v.pause(); out.push('q3 ' + q()); setTimeout(() => console.log(out.join('\n')), 50); }
+    };
+    v.requestVideoFrameCallback(f);
+  });
+}, { once: true });
+</script>

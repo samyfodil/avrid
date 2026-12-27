@@ -28,7 +28,15 @@ type mediaFile struct {
 	shown   int
 	at      media.Time
 	playing bool
+	// presented counts the frames shown, decoded those Chrome's renderer
+	// would have decoded, dropped those it would have dropped; ahead is
+	// the last frame it would have decoded.
+	presented, decoded, dropped, ahead int
 }
+
+// maxAhead is how many frames VideoRendererImpl keeps decoded past the
+// one it shows (limits::kMaxVideoFrames, less that one).
+const maxAhead = 3
 
 // videoPlayer is mf's player, made the first time it is asked for; nil if
 // its video does not decode here.
@@ -94,7 +102,20 @@ func (r *Runtime) showVideo(n page.Node, mf *mediaFile, t, a, b media.Time, play
 		return
 	}
 	n.ShowVideoFrame(&page.VideoFrame{Y: pic.Y, U: pic.U, V: pic.V, YStride: pic.YStride, CStride: pic.CStride, W: pic.W, H: pic.H, Matrix: pic.Matrix})
+	// A seek, or the first frame, decodes from the key frame before; a
+	// video that plays on keeps maxAhead frames decoded, and drops those
+	// it passes by.
+	end := min(i+maxAhead, p.Frames()-1)
+	if !playing || mf.shown < 0 || i < mf.shown {
+		mf.decoded += end - p.KeyStart(i) + 1
+	} else {
+		mf.dropped += max(i-mf.shown-1, 0)
+		mf.decoded += max(end-mf.ahead, 0)
+	}
+	mf.ahead = end
 	mf.shown = i
+	mf.presented++
+	p.Ahead(end)
 }
 
 // mediaHost gives web.js what media elements load and play with.
@@ -141,7 +162,9 @@ func (r *Runtime) mediaHost(set func(string, func(c wjs.FunctionCall) (wjs.Value
 	})
 	// videoAt(el, file, t, a, b, frame available, poster flag) has video
 	// element el show file's picture, as web.js's videoFrames reports, and
-	// is the picture's size, if it has one.
+	// is, if it shows one, the picture's size, the frames presented, the
+	// picture's time, and the frames decoded and dropped; "decode" once a
+	// frame fails to decode.
 	set("videoAt", func(c wjs.FunctionCall) (wjs.Value, error) {
 		f := func(i int) float64 {
 			v, err := c.Argument(i).ToNumber()
@@ -168,8 +191,11 @@ func (r *Runtime) mediaHost(set func(string, func(c wjs.FunctionCall) (wjs.Value
 		}
 		a, b := secs(f(3)), secs(f(4))
 		r.showVideo(n, mf, secs(f(2)), a, b, a != b)
-		if pix, w, h, _ := n.VideoPixels(); pix != nil {
-			return r.val([]any{w, h}), nil
+		if mf.player != nil && mf.player.Err() != nil {
+			return r.val("decode"), nil
+		}
+		if pix, w, h, _ := n.VideoPixels(); pix != nil && mf.shown >= 0 {
+			return r.val([]any{w, h, mf.presented, mf.player.PTS(mf.shown).Seconds(), mf.decoded, mf.dropped}), nil
 		}
 		return wjs.Value{}, nil
 	})

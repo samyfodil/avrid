@@ -58,7 +58,7 @@ function state(el, byParser = false) {
 			// show poster flag, which keeps cues from changing, the tracks
 			// not disabled as resource selection began, and the pipeline's
 			// ready state the tracks' readiness holds readyState below.
-			textTracks: null, pendingTracks: false, pendingMedia: false, poster: true, selecting: [], playerReady: NOTHING, tracksReady: true,
+			textTracks: null, pendingTracks: false, pendingMedia: false, poster: true, vfc: new Map(), vfcNext: 0, vfcFrom: 0, vfcCancelled: new Set(), meta: null, decoded: 0, dropped: 0, selecting: [], playerReady: NOTHING, tracksReady: true,
 			// srcObject is the media provider object assigned, and stream
 			// the player of a MediaStream loaded.
 			srcObject: null, stream: null,
@@ -397,6 +397,8 @@ function setReadyState(el, s) {
 	st.tracksReady = ready;
 	st.readyState = ready || s <= METADATA ? s : CURRENT;
 	if (s > st.readyMax) st.readyMax = s;
+	// The pipeline has the frame at its time decoded by then.
+	if (s >= CURRENT && st.file && st.hasVideo) showFrame(el, st);
 	if (st.networkState === EMPTY) return;
 	s = st.readyState;
 	if (st.seeking) {
@@ -569,6 +571,8 @@ function resetPlayer(el) {
 	st.anchor = null;
 	st.pos = 0;
 	st.ended = st.pipeSeeking = false;
+	st.meta = null;
+	st.decoded = st.dropped = 0;
 	clearTimer(st.endTimer);
 	st.endTimer = 0;
 	st.width = st.height = 0;
@@ -965,8 +969,48 @@ function showFrame(el, st) {
 	const t = mediaTime(st);
 	const playing = st.anchor !== null && !st.ended && st.rate > 0;
 	const a = playing ? t + vsync * st.rate : t, b = playing ? t + 2 * vsync * st.rate : t;
-	return h.videoAt(ref(el), st.file, t, a, b, st.readyMax >= CURRENT, st.poster);
+	const r = h.videoAt(ref(el), st.file, t, a, b, st.readyMax >= CURRENT, st.poster);
+	if (r === 'decode') {
+		// WebMediaPlayerImpl::OnError stops the pipeline, and the player
+		// pauses.
+		if (!st.error) {
+			engineError(el, 3, 'PipelineStatus::PIPELINE_ERROR_DECODE: video decode error!');
+			pauseInternal(el, 'pause');
+		}
+		return null;
+	}
+	if (!r) return r;
+	if (r[2] !== st.meta?.presentedFrames) {
+		const at = now();
+		st.meta = { presentationTime: at, expectedDisplayTime: at, width: r[0], height: r[1], mediaTime: r[3], presentedFrames: r[2], processingDuration: 0 };
+	}
+	st.decoded = r[4];
+	st.dropped = r[5];
+	return r;
 }
+// frameCallbacks are the video elements with video frame callbacks.
+const frameCallbacks = new Set();
+// videoCallbacks runs, as a frame begins, the video frame callbacks of the
+// videos that presented a frame since they were asked for, as
+// VideoFrameCallbackRequesterImpl::OnExecuteVideoFrameCallbacks does,
+// with the metadata of the last.
+shared.videoCallbacks = at => {
+	for (const el of [...frameCallbacks]) {
+		const st = state(el);
+		if (!st.meta || st.meta.presentedFrames <= st.vfcFrom) continue;
+		const cbs = st.vfc;
+		st.vfc = new Map();
+		frameCallbacks.delete(el);
+		for (const cb of cbs.values()) {
+			if (st.vfcCancelled.has(cb)) continue;
+			try {
+				cb.call(el, at, { ...st.meta });
+			} catch (e) {
+				api.reportError(e);
+			}
+		}
+	}
+};
 // videoImage is video el as an image source: the size of the frame it
 // shows and whether it is from another origin without CORS, or null
 // before it has one, as HTMLVideoElement::GetSourceImageForCanvas has
@@ -1282,6 +1326,27 @@ const members = {
 		st.defaultRate = v;
 		schedule(el, 'ratechange');
 	},
+	requestFrame(el, cb) {
+		const st = state(el);
+		if (!st.vfc.size) {
+			st.vfcFrom = st.meta?.presentedFrames ?? 0;
+			st.vfcCancelled = new Set();
+		}
+		const id = ++st.vfcNext;
+		st.vfc.set(id, cb);
+		frameCallbacks.add(el);
+		return id;
+	},
+	cancelFrame(el, id) {
+		const st = state(el), cb = st.vfc.get(id);
+		if (!cb) return;
+		st.vfc.delete(id);
+		st.vfcCancelled?.add(cb);
+	},
+	quality: el => {
+		const st = state(el);
+		return new VideoPlaybackQuality(made, g.performance.now(), st.decoded, st.dropped);
+	},
 	videoWidth: el => state(el).width,
 	videoHeight: el => state(el).height,
 	load(el) {
@@ -1330,5 +1395,21 @@ const members = {
 	},
 };
 
-return { MediaError, members };
+// VideoPlaybackQuality is what getVideoPlaybackQuality tells of a video's
+// frames: none is ever corrupted.
+class VideoPlaybackQuality {
+	#time; #total; #dropped;
+	constructor(key, time, total, dropped) {
+		if (key !== made) api.illegal('VideoPlaybackQuality');
+		this.#time = time;
+		this.#total = total;
+		this.#dropped = dropped;
+	}
+	get creationTime() { return this.#time; }
+	get totalVideoFrames() { return this.#total; }
+	get droppedVideoFrames() { return this.#dropped; }
+	get corruptedVideoFrames() { return 0; }
+}
+
+return { MediaError, VideoPlaybackQuality, members };
 })

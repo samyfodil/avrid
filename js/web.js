@@ -1901,6 +1901,19 @@ function mediaElementMembers() {
 	Object.defineProperties(g.HTMLVideoElement.prototype, {
 		videoWidth: accessors({ get videoWidth() { return media().videoWidth(own(this)); } }),
 		videoHeight: accessors({ get videoHeight() { return media().videoHeight(own(this)); } }),
+		webkitDecodedFrameCount: accessors({ get webkitDecodedFrameCount() { return media().quality(own(this)).totalVideoFrames; } }),
+		webkitDroppedFrameCount: accessors({ get webkitDroppedFrameCount() { return media().quality(own(this)).droppedVideoFrames; } }),
+		getVideoPlaybackQuality: method({ getVideoPlaybackQuality() { return media().quality(own(this)); } }.getVideoPlaybackQuality),
+		requestVideoFrameCallback: method({ requestVideoFrameCallback(callback) {
+			needs("'requestVideoFrameCallback' on 'HTMLVideoElement'", 1, arguments.length, true);
+			if (typeof callback !== 'function')
+				throw new TypeError("Failed to execute 'requestVideoFrameCallback' on 'HTMLVideoElement': The callback provided as parameter 1 is not a function.");
+			return media().requestFrame(own(this), callback);
+		} }.requestVideoFrameCallback),
+		cancelVideoFrameCallback: method({ cancelVideoFrameCallback(handle) {
+			needs("'cancelVideoFrameCallback' on 'HTMLVideoElement'", 1, arguments.length, true);
+			media().cancelFrame(own(this), handle >>> 0);
+		} }.cancelVideoFrameCallback),
 	});
 	Object.defineProperties(M.prototype, {
 		preservesPitch: accessors({ get preservesPitch() { return pitch.get(this) ?? true; }, set preservesPitch(v) { pitch.set(this, !!v); } }),
@@ -6315,6 +6328,7 @@ if (scope === null) {
 
 const captureFrames = () => shared.captureFrames?.();
 const videoFrames = () => shared.videoFrames?.();
-return { closeWatcherEvent, clockDate, tick, captureFrames, videoFrames, resized, visibility, resourced, painted, contentful, elementPainted, shifted, fontsChanged, fontsLaidOut, resourcesArrived, eventTimed, eventsPainted, longTask, longFrame, scriptTimed, receive, workerFailed, goKind, goEntries, goUnbox, goBytes, goMap, arrive: arrived, serialize, revive, cloneError, objectPrototype: Object.prototype, renamed, timing, relocate, trustedText, classCall, formdata, animations, navigate: follow, post,
+const videoCallbacks = at => shared.videoCallbacks?.(at);
+return { closeWatcherEvent, clockDate, tick, captureFrames, videoFrames, videoCallbacks, resized, visibility, resourced, painted, contentful, elementPainted, shifted, fontsChanged, fontsLaidOut, resourcesArrived, eventTimed, eventsPainted, longTask, longFrame, scriptTimed, receive, workerFailed, goKind, goEntries, goUnbox, goBytes, goMap, arrive: arrived, serialize, revive, cloneError, objectPrototype: Object.prototype, renamed, timing, relocate, trustedText, classCall, formdata, animations, navigate: follow, post,
 	historyAt, go, prune, indicate, refresh, loaded };
 })

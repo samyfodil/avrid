@@ -6,6 +6,7 @@ package video
 import (
 	"errors"
 	"sort"
+	"unsafe"
 
 	"github.com/samyfodil/avrid/kern"
 	"github.com/samyfodil/avrid/media"
@@ -42,21 +43,34 @@ type Player struct {
 	dec    vp8.Decoder
 	mbs    int // the decoder's size in macroblocks, 0 before a key frame
 	next   int // the next frame to decode
-	at     int // the shown frame whose picture pic is, -1 for none
-	pic    vp8.Frame
-	err    error
+	last   int // the last shown frame decoded, -1 for none
+	// held are the pictures of the shown frames last decoded and asked
+	// for, shown frame i's at i%len(held).
+	held [maxHeld]held
+	err  error
 	// Decoded counts the frames decoded.
 	Decoded int
 }
 
 // NewPlayer is a player of track ti of f, keeping its pictures in mem,
 // or nil if its frames do not decode here.
+// maxHeld is how many decoded pictures a Player keeps: VideoRendererImpl
+// keeps limits::kMaxVideoFrames.
+const maxHeld = 4
+
+type held struct {
+	i       int // the shown frame's index, -1 for none
+	y, u, v []byte
+	w, h    int
+}
+
 func NewPlayer(f *media.File, ti int, mem *pagemem.Memory) *Player {
 	t := &f.Tracks[ti]
 	if t.Kind != media.Video || !Plays(t.Codec) {
 		return nil
 	}
-	p := &Player{at: -1, matrix: Matrix(t.Color)}
+	p := &Player{last: -1, matrix: Matrix(t.Color)}
+	p.drop()
 	for _, fr := range f.Frames {
 		if fr.Track == ti {
 			p.frames = append(p.frames, fr)
@@ -106,7 +120,14 @@ func Matrix(c media.Color) *kern.YUVMatrix {
 func (p *Player) Close() {
 	p.arena.Reset()
 	p.dec = vp8.Decoder{Arena: &p.arena}
-	p.mbs, p.next, p.at = 0, 0, -1
+	p.mbs, p.next, p.last = 0, 0, -1
+	p.drop()
+}
+
+func (p *Player) drop() {
+	for k := range p.held {
+		p.held[k] = held{i: -1}
+	}
 }
 
 // Frames is how many frames the track shows.
@@ -145,6 +166,16 @@ func (p *Player) Covering(a, b media.Time) int {
 	return best
 }
 
+// KeyStart is the first shown frame of those decoded from the key frame
+// shown frame i is decoded from.
+func (p *Player) KeyStart(i int) int {
+	key := int(p.shown[i])
+	for key > 0 && !p.frames[key].Key {
+		key--
+	}
+	return sort.Search(len(p.shown), func(j int) bool { return int(p.shown[j]) >= key })
+}
+
 // Err is the decode error that stopped the player, if any.
 func (p *Player) Err() error { return p.err }
 
@@ -155,8 +186,8 @@ func (p *Player) Picture(i int) (Picture, bool) {
 	if i < 0 || i >= len(p.shown) {
 		return Picture{}, false
 	}
-	if i == p.at {
-		return p.picture(), true
+	if h := &p.held[i%maxHeld]; h.i == i {
+		return p.picture(h), true
 	}
 	if p.err != nil {
 		return Picture{}, false
@@ -167,9 +198,30 @@ func (p *Player) Picture(i int) (Picture, bool) {
 		key--
 	}
 	if target < p.next || p.next <= key || p.mbs == 0 {
-		p.next = key
+		p.next, p.last = key, -1
 	}
-	p.at = -1
+	p.decode(i, i)
+	if h := &p.held[i%maxHeld]; h.i == i {
+		return p.picture(h), true
+	}
+	return Picture{}, false
+}
+
+// Ahead decodes the shown frames up to j that follow those decoded, as
+// VideoRendererImpl reads ahead of the frame it shows, and keeps their
+// pictures; it is false if one fails to decode.
+func (p *Player) Ahead(j int) bool {
+	j = min(j, len(p.shown)-1)
+	if p.err == nil && p.last >= 0 && j > p.last {
+		p.decode(j, p.last+1)
+	}
+	return p.err == nil
+}
+
+// decode decodes the frames from p.next up to shown frame i, keeping the
+// pictures of the shown frames from from on.
+func (p *Player) decode(i, from int) {
+	target := int(p.shown[i])
 	for p.next <= target {
 		data := p.frames[p.next].Data
 		p.next++
@@ -180,6 +232,7 @@ func (p *Player) Picture(i int) (Picture, bool) {
 					p.arena.Reset()
 					p.dec = vp8.Decoder{Arena: &p.arena}
 					p.mbs = mbs
+					p.drop()
 				}
 			}
 		}
@@ -187,19 +240,43 @@ func (p *Player) Picture(i int) (Picture, bool) {
 		p.Decoded++
 		if err != nil {
 			p.err = ErrDecode
-			return Picture{}, false
+			return
 		}
-		if show && p.next-1 == target {
-			p.pic, p.at = fr, i
+		if !show {
+			continue
+		}
+		k := sort.Search(len(p.shown), func(k int) bool { return int(p.shown[k]) >= p.next-1 })
+		if k == len(p.shown) || int(p.shown[k]) != p.next-1 {
+			continue
+		}
+		p.last = k
+		if k >= from {
+			p.hold(k, &fr)
 		}
 	}
-	if p.at != i {
-		return Picture{}, false
-	}
-	return p.picture(), true
 }
 
-func (p *Player) picture() Picture {
-	f := &p.pic
-	return Picture{Y: f.Y, U: f.U, V: f.V, YStride: f.YStride, CStride: f.CStride, W: f.W, H: f.H, Matrix: p.matrix, Index: p.at, PTS: p.PTS(p.at)}
+// hold copies the picture of shown frame k out of the decoder's buffers.
+func (p *Player) hold(k int, fr *vp8.Frame) {
+	h := &p.held[k%maxHeld]
+	cw, ch := (fr.W+1)/2, (fr.H+1)/2
+	if h.y == nil || h.w != fr.W || h.h != fr.H {
+		m := p.arena.Memory()
+		h.y = unsafe.Slice((*byte)(m.Ptr(p.arena.AllocUninit(uint32(fr.W*fr.H), 1))), fr.W*fr.H)
+		h.u = unsafe.Slice((*byte)(m.Ptr(p.arena.AllocUninit(uint32(cw*ch), 1))), cw*ch)
+		h.v = unsafe.Slice((*byte)(m.Ptr(p.arena.AllocUninit(uint32(cw*ch), 1))), cw*ch)
+		h.w, h.h = fr.W, fr.H
+	}
+	h.i = k
+	for y := range fr.H {
+		copy(h.y[y*fr.W:(y+1)*fr.W], fr.Y[y*fr.YStride:])
+	}
+	for y := range ch {
+		copy(h.u[y*cw:(y+1)*cw], fr.U[y*fr.CStride:])
+		copy(h.v[y*cw:(y+1)*cw], fr.V[y*fr.CStride:])
+	}
+}
+
+func (p *Player) picture(h *held) Picture {
+	return Picture{Y: h.y, U: h.u, V: h.v, YStride: h.w, CStride: (h.w + 1) / 2, W: h.w, H: h.h, Matrix: p.matrix, Index: h.i, PTS: p.PTS(h.i)}
 }

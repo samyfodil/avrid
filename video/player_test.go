@@ -90,12 +90,23 @@ func TestPicture(t *testing.T) {
 	for range 50 {
 		check(rng.IntN(len(want)))
 	}
+	p.Close()
 	check(0)
 	decoded := p.Decoded
 	check(0)
 	check(1)
-	if p.Decoded != decoded+1 {
-		t.Errorf("decoded %d frames for the frame after", p.Decoded-decoded)
+	if d := p.Decoded - decoded; d != int(p.shown[1]-p.shown[0]) {
+		t.Errorf("decoded %d frames for the frame after", d)
+	}
+	if !p.Ahead(4) {
+		t.Fatal(p.Err())
+	}
+	decoded = p.Decoded
+	for i := 1; i <= 4; i++ {
+		check(i)
+	}
+	if p.Decoded != decoded {
+		t.Errorf("decoded %d frames held", p.Decoded-decoded)
 	}
 }
 

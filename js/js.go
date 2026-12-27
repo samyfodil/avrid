@@ -638,8 +638,8 @@ type Runtime struct {
 	mediaID int
 	// hadVideo is set once a file with video loaded, whose pictures
 	// videoFrames shows before each frame.
-	hadVideo    bool
-	videoFrames wjs.Value
+	hadVideo                    bool
+	videoFrames, videoCallbacks wjs.Value
 	// videoOf is the file each video element shows, by its Handle.
 	videoOf map[uint32]*mediaFile
 	// mse are the demuxers of the page's MediaSources and their source
@@ -2795,6 +2795,9 @@ func (r *Runtime) render() error {
 	if r.wantAnim {
 		r.wantAnim = false
 		r.call(r.animations, r.val(float64(r.timeline())/float64(time.Millisecond)))
+	}
+	if r.hadVideo && !r.clock.held {
+		r.call(r.videoCallbacks, r.val(float64(r.now)/float64(time.Millisecond)))
 	}
 	if r.wantRAF && !r.clock.held {
 		r.wantRAF = false

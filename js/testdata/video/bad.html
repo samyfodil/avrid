@@ -1,0 +1,9 @@
+<!doctype html><video src="bad.webm" muted style="display:block"></video>
+<script>
+const v = document.querySelector('video');
+const out = [];
+for (const e of ['loadeddata', 'seeked', 'error', 'playing', 'pause', 'ended', 'waiting', 'stalled', 'emptied'])
+  v.addEventListener(e, () => out.push(e + ' ' + (v.currentTime > 0.1 && v.currentTime < 0.3) + ' ' + v.readyState + ' ' + v.networkState + ' ' + (v.error ? v.error.code + ' ' + JSON.stringify(v.error.message) : '')));
+v.addEventListener('loadeddata', () => { v.play().then(() => out.push('play resolved'), e => out.push('play rejected ' + e.name)); }, { once: true });
+setTimeout(() => { const q = v.getVideoPlaybackQuality(); out.push('end ' + (v.currentTime > 0.1 && v.currentTime < 0.3) + ' ' + v.paused + ' ' + q.totalVideoFrames + ' ' + q.droppedVideoFrames + ' ' + q.corruptedVideoFrames); console.log(out.join('\n')); }, 2500);
+</script>

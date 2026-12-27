@@ -20,9 +20,11 @@ import (
 // color space, drawn into the rectangle object-fit and object-position
 // give it, scaled as Chrome's compositor scales it. In canvas.html a
 // video is drawn on 2D canvases, made an image bitmap and loaded into a
-// WebGL texture.
+// WebGL texture. frames.html logs video frame callbacks and playback
+// quality, and bad.html plays a clip whose sixth frame is corrupt; they
+// have no screenshot.
 func TestVideoChrome(t *testing.T) {
-	for _, name := range []string{"fit", "canvas"} {
+	for _, name := range []string{"fit", "canvas", "frames", "bad"} {
 		t.Run(name, func(t *testing.T) { videoPage(t, name) })
 	}
 }
@@ -34,15 +36,6 @@ func videoPage(t *testing.T, name string) {
 		t.Fatal(err)
 	}
 	want, err := os.ReadFile(dir + "/" + name + ".chrome")
-	if err != nil {
-		t.Fatal(err)
-	}
-	f, err := os.Open(dir + "/" + name + ".png")
-	if err != nil {
-		t.Fatal(err)
-	}
-	shot, err := png.Decode(f)
-	f.Close()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -75,6 +68,18 @@ func videoPage(t *testing.T, name string) {
 	}
 	if got := strings.Join(logged(), "\n"); got != "log: "+strings.TrimSuffix(string(want), "\n") {
 		t.Errorf("logged %q", l.out)
+	}
+	f, err := os.Open(dir + "/" + name + ".png")
+	if os.IsNotExist(err) {
+		return
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	shot, err := png.Decode(f)
+	f.Close()
+	if err != nil {
+		t.Fatal(err)
 	}
 	img := r.Page().Image()
 	b := shot.Bounds()

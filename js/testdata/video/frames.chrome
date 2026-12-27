@@ -1,0 +1,12 @@
+proto function function function
+q0 0 0 0 number
+id number 1
+ld 4 0 0 number
+cb1 expectedDisplayTime,height,mediaTime,presentationTime,presentedFrames,processingDuration,width | 0.5 2 64 48 number false false number number
+q1 9 0 0 number
+cb2 0.5 2 64 48
+q2 9 0 0 number
+play 0.6 3
+play 0.7 4
+play 0.8 5
+q3 10 0 0 number

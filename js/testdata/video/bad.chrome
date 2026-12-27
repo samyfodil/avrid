@@ -1,0 +1,6 @@
+loadeddata false 4 1 
+playing false 4 1 
+play resolved
+error true 4 1 3 "PipelineStatus::PIPELINE_ERROR_DECODE: video decode error!"
+pause true 4 1 3 "PipelineStatus::PIPELINE_ERROR_DECODE: video decode error!"
+end true true 5 0 0
