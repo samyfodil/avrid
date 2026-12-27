@@ -443,17 +443,23 @@ func b2i(b bool) int {
 	return 0
 }
 
+// recoverPanics turns a panic in Decode into an error; the fuzz tests
+// turn it off to find them.
+var recoverPanics = true
+
 // Decode decodes one packet into planar samples, which the decoder owns
 // until the next call; it gives none for a packet that makes no frame. A
 // packet with more after its frame decodes on into a second, as
 // libavcodec feeds an audio decoder the rest of a packet: an error there
 // comes with the samples before it.
 func (d *Decoder) Decode(pkt []byte) (out [][]float32, err error) {
-	defer func() {
-		if p := recover(); p != nil {
-			out, err = nil, fmt.Errorf("aac: %v", p)
-		}
-	}()
+	if recoverPanics {
+		defer func() {
+			if p := recover(); p != nil {
+				out, err = nil, fmt.Errorf("aac: %v", p)
+			}
+		}()
+	}
 	d.out = d.out[:0]
 	d.skip = -1
 	multi := false

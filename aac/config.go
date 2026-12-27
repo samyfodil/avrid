@@ -206,3 +206,21 @@ func decodePCE(layout *[maxTags][3]uint8, r *bitReader, alignRef int) (int, erro
 	r.skip(comment)
 	return tags, nil
 }
+
+// StreamConfig is what an AudioSpecificConfig tells FFmpeg's MP4 demuxer
+// of a stream, as ff_mp4_read_dec_config_descr reads it with
+// avpriv_mpeg4audio_get_config2: the SBR rate if the config signals SBR,
+// else the core rate, and the channels its channelConfiguration gives, 0
+// for one a PCE gives.
+func StreamConfig(asc []byte) (rate, channels int, err error) {
+	var c m4aConfig
+	var r bitReader
+	r.init(asc)
+	if _, err := parseM4A(&c, &r); err != nil {
+		return 0, 0, err
+	}
+	if c.extSampleRate != 0 {
+		return c.extSampleRate, c.channels, nil
+	}
+	return c.sampleRate, c.channels, nil
+}

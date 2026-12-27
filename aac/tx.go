@@ -2,6 +2,7 @@ package aac
 
 import (
 	"math"
+	"sync"
 
 	"github.com/samyfodil/avrid/kern"
 )
@@ -14,6 +15,13 @@ import (
 // ff_tx_fft_pfa_15xM_asm_float_avx2; the forward is ff_tx_mdct_fwd_float_c
 // (2*len samples to len coefficients) over ff_tx_fft_sr_ns_float_avx2.
 type mdct struct {
+	*mdctPlan
+	tmp []float32
+}
+
+// mdctPlan is the part of an mdct that does not change, which every
+// decoder shares.
+type mdctPlan struct {
 	n       int
 	inverse bool
 	fft     int     // sub-FFT length in complex points
@@ -22,11 +30,37 @@ type mdct struct {
 	exp     []float32
 	pfaOut  []int32 // PFA output gather map
 	pfaSub  []int32 // PFA scatter into the second transforms' inputs
-	tmp     []float32
 }
 
+type planKey struct {
+	n       int
+	inverse bool
+	scale   float32
+}
+
+var (
+	plansMu sync.Mutex
+	plans   = map[planKey]*mdctPlan{}
+)
+
 func newMDCT(n int, inverse bool, scale float32) *mdct {
-	m := &mdct{n: n, inverse: inverse, fft: n / 2}
+	initTxTables()
+	plansMu.Lock()
+	p := plans[planKey{n, inverse, scale}]
+	if p == nil {
+		p = newPlan(n, inverse, scale)
+		plans[planKey{n, inverse, scale}] = p
+	}
+	plansMu.Unlock()
+	m := &mdct{mdctPlan: p}
+	if p.pfaM != 0 {
+		m.tmp = make([]float32, n)
+	}
+	return m
+}
+
+func newPlan(n int, inverse bool, scale float32) *mdctPlan {
+	m := &mdctPlan{n: n, inverse: inverse, fft: n / 2}
 	len2 := n / 2
 	var fmap []int32
 	switch {
@@ -44,7 +78,6 @@ func newMDCT(n int, inverse bool, scale float32) *mdct {
 		fmap = pfaMap(len2, m.pfaM)
 		m.pfaOut = fmap[len2:]
 		fmap = fmap[:len2]
-		m.tmp = make([]float32, 2*len2)
 	default:
 		panic("aac: unsupported MDCT")
 	}
@@ -1141,11 +1174,20 @@ var (
 // Tables of libavutil/tx_template.c: ff_tx_tab_N[i] = cos(2*pi*i/N) for
 // i < N/4, then 0 (ff_tx_init_tab_N), and ff_tx_tab_53.
 var (
-	srTabs  = map[int][]float32{32: srTab(32), 64: srTab(64), 128: srTab(128), 256: srTab(256), 512: srTab(512)}
-	srTab32 = srTabs[32]
-	srTab64 = srTabs[64]
-	tab53   = makeTab53()
+	txOnce  sync.Once
+	srTabs  map[int][]float32
+	srTab32 []float32
+	srTab64 []float32
+	tab53   [12]float32
 )
+
+func initTxTables() {
+	txOnce.Do(func() {
+		srTabs = map[int][]float32{32: srTab(32), 64: srTab(64), 128: srTab(128), 256: srTab(256), 512: srTab(512)}
+		srTab32, srTab64 = srTabs[32], srTabs[64]
+		tab53 = makeTab53()
+	})
+}
 
 func srTab(n int) []float32 {
 	t := make([]float32, n/4+1)
