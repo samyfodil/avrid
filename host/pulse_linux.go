@@ -14,8 +14,11 @@ import (
 	"github.com/samyfodil/avrid/audio"
 )
 
-// AudioManagerPulse's constants (audio_manager_pulse.cc).
+// AudioManagerPulse's constants (audio_manager_pulse.cc), and the rates and
+// biggest buffer AudioParameters::IsValid takes (media::limits).
 const (
+	pulseMinRate                 = 3000
+	pulseMaxRate                 = 768000
 	pulseMinimumOutputBufferSize = 512
 	pulseDefaultSampleRate       = 48000
 	pulseDefaultChannelCount     = 2
@@ -104,7 +107,7 @@ func (pulseDevice) Preferred() (audio.Params, error) {
 // connection of its own: float32 samples at p's rate, Chrome's buffer
 // attributes and flags, corked until started.
 func (pulseDevice) Open(p audio.Params, r audio.Renderer) (audio.Stream, error) {
-	if p.Rate < 3000 || p.Rate > 2*paRateMax || p.Frames <= 0 || p.Frames > 2*paRateMax {
+	if p.Rate < pulseMinRate || p.Rate > pulseMaxRate || p.Frames <= 0 || p.Frames > pulseMaxRate {
 		return nil, fmt.Errorf("pulse: cannot play %d frames at %d Hz", p.Frames, p.Rate)
 	}
 	if p.Channels <= 0 || p.Channels >= len(paChannelMaps) {
@@ -188,7 +191,6 @@ type paStream struct {
 	opMu               sync.Mutex
 	maxlength, tlength uint32
 	minreq             uint32
-	heads              []int
 }
 
 func newPaStream(c *paConn, p audio.Params, r audio.Renderer) *paStream {
