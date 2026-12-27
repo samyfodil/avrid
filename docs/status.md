@@ -124,8 +124,8 @@ its first video track's frames, the first of which has the element's metadata, t
 times, and its audio at once. `captureStream()` gives Chrome's tracks of what an element loads, its
 video's frames 30 times a second once it has played, and of a stream it plays, which share its
 tracks' state.
-VP8 video, from a file or a MediaSource, is decoded as libvpx decodes it, bit for bit, and drawn
-as Chrome draws it in a screenshot, pixel for pixel: a paused or seeked element shows the frame
+VP8 and H.264 video, from a file or a MediaSource, are decoded as libvpx and FFmpeg's h264 decoder
+decode them, bit for bit, and drawn as Chrome draws them in a screenshot, pixel for pixel: a paused or seeked element shows the frame
 for its time, a playing one the frame Chrome's renderer picks for the coming display interval,
 and the poster shows until a frame is available, by Chrome's rules. Frames are converted to RGB
 with libyuv's matrix for the track's color space and scaled into the rectangle `object-fit` and
@@ -134,13 +134,28 @@ the intrinsic size come from the track. A video is an image source for `drawImag
 `createPattern`, `createImageBitmap`, WebGL's `texImage2D` and `texSubImage2D` and WebGPU's
 `copyExternalImageToTexture`. `requestVideoFrameCallback`, `getVideoPlaybackQuality` and the
 `webkitDecodedFrameCount` and `webkitDroppedFrameCount` counts answer as Chrome's do, and a frame
-that fails to decode gives `MEDIA_ERR_DECODE` with Chrome's message. What they lack:
+that fails to decode gives `MEDIA_ERR_DECODE` with Chrome's message. H.264 is decoded in every form
+Chrome's FFmpeg plays: Constrained Baseline to High 4:4:4 Predictive, CAVLC and CABAC, B-frames
+with spatial and temporal direct prediction, weighted prediction, the 8×8 transform and scaling
+matrices, several slices and reference frames, long-term references and memory management
+operations, PAFF and MBAFF interlacing, 4:2:0, 4:2:2, 4:4:4 and monochrome at 8 to 12 bits, and
+lossless coding; 14-bit streams fail as Chrome fails them. Frames come out in FFmpeg's display
+order, held back as its `has_b_frames` holds them. Each one shows its cropped picture as Chrome
+does: from the coded picture's top-left sample, a left crop FFmpeg cannot align to 32 bytes
+dropped. Its colors follow the VUI's color description, else the container's, else Chrome's
+guess: BT.601 below 720 lines and BT.709 from there for a file, BT.709 for a MediaSource; 10- and
+12-bit, 4:2:2, 4:4:4 and GBR frames are converted as libyuv converts them for Chrome. H.264 plays
+from MP4, QuickTime, 3GP and Matroska files and from fragmented MP4 and MPEG-2 TS through a
+MediaSource; like Chrome, avrid plays neither MPEG-2 TS nor HLS from a `src`. What they lack:
 - WebM, MP4 (fragmented too), Ogg, WAV, MP3, FLAC and ADTS are demuxed, with Chrome's
   durations; an Ogg stream that does not start at 0 is taken to.
 - A file is fetched whole before it plays.
 - No sound is made.
-- Only VP8 is decoded: an H.264, VP9 or AV1 video shows its poster, or nothing, where Chrome
-  shows its frames.
+- Only VP8 and H.264 are decoded: a VP9, AV1 or HEVC video shows its poster, or nothing, where
+  Chrome shows its frames.
+- The macroblocks a damaged H.264 slice loses are left undecoded, where FFmpeg conceals them from
+  their neighbours, so frames differ from Chrome's until the next key frame.
+- H.264 is decoded on one goroutine, slower than FFmpeg decodes it on one thread.
 - Frames are decoded on the page's goroutine as they are needed, not on a thread of their own.
 - `drawImage` of a video at a size other than its own filters it otherwise than Chrome: pixels
   differ by up to 15 levels in a whole frame enlarged, 57 at the edges of a part of one enlarged,
