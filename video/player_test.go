@@ -157,6 +157,26 @@ func TestPictureH264(t *testing.T) {
 	}
 }
 
+// TestPlayAllocs plays a VP8 and an H.264 clip through twice, frame by
+// frame, and checks the second time allocates nothing: frames are
+// decoded into page memory the first time made.
+func TestPlayAllocs(t *testing.T) {
+	for _, name := range []string{"gop", "h264gop"} {
+		p, want := open(t, name)
+		play := func() {
+			for i := range want {
+				if _, ok := p.Picture(i); !ok {
+					t.Fatalf("%s frame %d: %v", name, i, p.Err())
+				}
+			}
+		}
+		play()
+		if n := testing.AllocsPerRun(3, play); n != 0 {
+			t.Errorf("%s: %v allocations a play", name, n)
+		}
+	}
+}
+
 // TestAt picks the frames for times as Chrome's renderer does: the one
 // that started last when paused, the one covering most of an interval
 // when playing.
