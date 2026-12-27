@@ -33,3 +33,13 @@ clip high_cavlc8x8 112x80 13 "keyint=13:bframes=2:cabac=0:ref=3:8x8dct=1:weightb
 clip high_cqm 112x80 10 "keyint=10:bframes=2:cabac=1:ref=2:8x8dct=1:cqm=jvt" -profile:v high
 clip high_cqmcavlc 112x80 10 "keyint=10:bframes=2:cabac=0:ref=2:8x8dct=1:cqm=jvt" -profile:v high
 clip high_irefresh 112x80 16 "keyint=8:bframes=0:cabac=1:ref=1:8x8dct=1:intra-refresh=1" -profile:v high
+
+clip high10 112x80 13 "keyint=13:bframes=2:cabac=1:ref=3:8x8dct=1:weightp=2" -pix_fmt yuv420p10le
+clip high422 112x80 10 "keyint=10:bframes=2:cabac=1:ref=2:8x8dct=1" -pix_fmt yuv422p
+clip high422_10 112x80 10 "keyint=10:bframes=2:cabac=0:ref=2:8x8dct=1" -pix_fmt yuv422p10le
+clip high444 112x80 13 "keyint=13:bframes=2:cabac=1:ref=3:8x8dct=1:weightb=1" -pix_fmt yuv444p
+clip high444_cavlc 112x80 13 "keyint=13:bframes=2:cabac=0:ref=3:8x8dct=1" -pix_fmt yuv444p
+clip high444_10 112x80 8 "keyint=8:bframes=1:cabac=1:ref=2" -pix_fmt yuv444p10le
+clip lossless 64x48 5 "keyint=5:bframes=1:cabac=0:qp=0:8x8dct=0" -pix_fmt yuv420p
+clip lossless444 64x48 5 "keyint=5:bframes=1:cabac=1:qp=0:8x8dct=1" -pix_fmt yuv444p
+clip gray 112x80 10 "keyint=10:bframes=2:cabac=1:ref=2" -pix_fmt gray

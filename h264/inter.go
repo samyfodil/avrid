@@ -299,7 +299,7 @@ func mcPart[T pixel](d *Decoder, planes [3][]T, off, stride [3]int, bx, by, bw, 
 		}
 		po := c * 256
 		dst, do, ds := planes[c], planeOff(c), stride[c]
-		chromaW := c > 0 && d.chroma != 3
+		chromaW := c > 0
 		denom := wt.lumaDenom
 		if chromaW {
 			denom = wt.chromaDenom
