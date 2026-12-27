@@ -353,29 +353,25 @@ func filter8[T pixel](s []T, o, a int) {
 }
 
 func filter16[T pixel](s []T, o, a int) {
-	var p, q [8]int
+	var v [16]int
 	for k := range 8 {
-		p[k] = int(s[o-(k+1)*a])
-		q[k] = int(s[o+k*a])
+		v[7-k] = int(s[o-(k+1)*a])
+		v[8+k] = int(s[o+k*a])
 	}
 	// Each output is the rounded mean of a 15-tap window, the edge
 	// samples repeated past the end, with the centre sample counted twice.
-	var v [16]int
-	for k := range 8 {
-		v[k] = p[7-k]
-		v[8+k] = q[k]
+	w := 7 * v[0]
+	for j := 1; j <= 8; j++ {
+		w += v[j]
 	}
-	at := func(i int) int { return v[min(max(i, 0), 15)] }
 	for i := 1; i < 15; i++ {
-		sum := at(i)
-		for j := i - 7; j <= i+7; j++ {
-			sum += at(j)
-		}
+		out := T((w + v[i] + 8) >> 4)
 		if i < 8 {
-			s[o-(8-i)*a] = T((sum + 8) >> 4)
+			s[o-(8-i)*a] = out
 		} else {
-			s[o+(i-8)*a] = T((sum + 8) >> 4)
+			s[o+(i-8)*a] = out
 		}
+		w += v[min(i+8, 15)] - v[max(i-7, 0)]
 	}
 }
 

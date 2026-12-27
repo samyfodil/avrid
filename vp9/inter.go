@@ -193,13 +193,6 @@ func (t *tileDec[T]) predict(p int, ref *planes[T], sf *scaleFactors, kernel *[1
 // vertically.
 func convolve[T pixel](dst []T, dstride int, src []T, sstride, so int, k *[16][8]int16, x0q4, xstep, y0q4, ystep, w, h int, avg bool, bd int, tmp []T) {
 	hi := 1<<bd - 1
-	put := func(p *T, v int) {
-		v = min(max((v+64)>>7, 0), hi)
-		if avg {
-			v = (int(*p) + v + 1) >> 1
-		}
-		*p = T(v)
-	}
 	horiz := x0q4 != 0 || xstep != 16
 	vert := y0q4 != 0 || ystep != 16
 	switch {
@@ -208,6 +201,7 @@ func convolve[T pixel](dst []T, dstride int, src []T, sstride, so int, k *[16][8
 			s := src[so+r*sstride : so+r*sstride+w]
 			dr := dst[r*dstride : r*dstride+w]
 			if avg {
+				s = s[:len(dr)]
 				for c := range dr {
 					dr[c] = T((int(dr[c]) + int(s[c]) + 1) >> 1)
 				}
@@ -216,52 +210,79 @@ func convolve[T pixel](dst []T, dstride int, src []T, sstride, so int, k *[16][8
 			}
 		}
 	case !vert:
-		for r := range h {
-			s := src[so+r*sstride-3:]
-			dr := dst[r*dstride : r*dstride+w]
+		hconv(dst, dstride, src, sstride, so, k, x0q4, xstep, w, h, avg, hi)
+	case !horiz:
+		vconv(dst, dstride, src, sstride, so, k, y0q4, ystep, w, h, avg, hi)
+	default:
+		ih := ((h-1)*ystep+y0q4)>>4 + 8
+		hconv(tmp, 64, src, sstride, so-3*sstride, k, x0q4, xstep, w, ih, false, hi)
+		vconv(dst, dstride, tmp, 64, 3*64, k, y0q4, ystep, w, h, avg, hi)
+	}
+}
+
+func hconv[T pixel](dst []T, dstride int, src []T, sstride, so int, k *[16][8]int16, x0q4, xstep, w, h int, avg bool, hi int) {
+	f := &k[x0q4&15]
+	f0, f1, f2, f3 := int(f[0]), int(f[1]), int(f[2]), int(f[3])
+	f4, f5, f6, f7 := int(f[4]), int(f[5]), int(f[6]), int(f[7])
+	for r := range h {
+		s := src[so+r*sstride-3:]
+		dr := dst[r*dstride : r*dstride+w]
+		if xstep != 16 {
 			xq := x0q4
 			for c := range dr {
 				f := &k[xq&15]
 				sx := s[xq>>4:]
 				sum := int(sx[0])*int(f[0]) + int(sx[1])*int(f[1]) + int(sx[2])*int(f[2]) + int(sx[3])*int(f[3]) +
 					int(sx[4])*int(f[4]) + int(sx[5])*int(f[5]) + int(sx[6])*int(f[6]) + int(sx[7])*int(f[7])
-				put(&dr[c], sum)
+				v := min(max((sum+64)>>7, 0), hi)
+				if avg {
+					v = (int(dr[c]) + v + 1) >> 1
+				}
+				dr[c] = T(v)
 				xq += xstep
 			}
+			continue
 		}
-	case !horiz:
-		vconv(dst, dstride, src, sstride, so, k, y0q4, ystep, w, h, put)
-	default:
-		ih := ((h-1)*ystep+y0q4)>>4 + 8
-		for r := range ih {
-			s := src[so+(r-3)*sstride-3:]
-			tr := tmp[r*64 : r*64+w]
-			xq := x0q4
-			for c := range tr {
-				f := &k[xq&15]
-				sx := s[xq>>4:]
-				sum := int(sx[0])*int(f[0]) + int(sx[1])*int(f[1]) + int(sx[2])*int(f[2]) + int(sx[3])*int(f[3]) +
-					int(sx[4])*int(f[4]) + int(sx[5])*int(f[5]) + int(sx[6])*int(f[6]) + int(sx[7])*int(f[7])
-				tr[c] = T(min(max((sum+64)>>7, 0), hi))
-				xq += xstep
+		s = s[:w+7]
+		for c := range dr {
+			sx := s[c : c+8 : c+8]
+			sum := int(sx[0])*f0 + int(sx[1])*f1 + int(sx[2])*f2 + int(sx[3])*f3 +
+				int(sx[4])*f4 + int(sx[5])*f5 + int(sx[6])*f6 + int(sx[7])*f7
+			v := min(max((sum+64)>>7, 0), hi)
+			if avg {
+				v = (int(dr[c]) + v + 1) >> 1
 			}
+			dr[c] = T(v)
 		}
-		vconv(dst, dstride, tmp, 64, 3*64, k, y0q4, ystep, w, h, put)
 	}
 }
 
-func vconv[T pixel](dst []T, dstride int, src []T, sstride, so int, k *[16][8]int16, y0q4, ystep, w, h int, put func(*T, int)) {
-	for c := range w {
-		yq := y0q4
-		for r := range h {
-			f := &k[yq&15]
-			o := so + ((yq>>4)-3)*sstride + c
-			sum := 0
-			for i := range 8 {
-				sum += int(src[o+i*sstride]) * int(f[i])
+func vconv[T pixel](dst []T, dstride int, src []T, sstride, so int, k *[16][8]int16, y0q4, ystep, w, h int, avg bool, hi int) {
+	yq := y0q4
+	for r := range h {
+		f := &k[yq&15]
+		f0, f1, f2, f3 := int(f[0]), int(f[1]), int(f[2]), int(f[3])
+		f4, f5, f6, f7 := int(f[4]), int(f[5]), int(f[6]), int(f[7])
+		o := so + ((yq>>4)-3)*sstride
+		dr := dst[r*dstride : r*dstride+w]
+		n := len(dr)
+		s0 := src[o:][:n]
+		s1 := src[o+sstride:][:n]
+		s2 := src[o+2*sstride:][:n]
+		s3 := src[o+3*sstride:][:n]
+		s4 := src[o+4*sstride:][:n]
+		s5 := src[o+5*sstride:][:n]
+		s6 := src[o+6*sstride:][:n]
+		s7 := src[o+7*sstride:][:n]
+		for c := range dr {
+			sum := int(s0[c])*f0 + int(s1[c])*f1 + int(s2[c])*f2 + int(s3[c])*f3 +
+				int(s4[c])*f4 + int(s5[c])*f5 + int(s6[c])*f6 + int(s7[c])*f7
+			v := min(max((sum+64)>>7, 0), hi)
+			if avg {
+				v = (int(dr[c]) + v + 1) >> 1
 			}
-			put(&dst[r*dstride+c], sum)
-			yq += ystep
+			dr[c] = T(v)
 		}
+		yq += ystep
 	}
 }
