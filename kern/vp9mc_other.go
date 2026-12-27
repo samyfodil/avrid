@@ -25,6 +25,10 @@ func vp9Idct4(dst *byte, stride int, coef *int32) { panic("unreachable") }
 
 func vp9Idct8(dst *byte, stride int, coef *int32) { panic("unreachable") }
 
+func vp9IdctHi4(dst *uint16, stride int, coef *int32, top int) { panic("unreachable") }
+
+func vp9IdctHi8(dst *uint16, stride int, coef *int32, top int) { panic("unreachable") }
+
 func vp9ConvH16(dst *uint16, ds int, src *uint16, ss, w, h int, f *[8]int16, avg, max int) {
 	panic("unreachable")
 }

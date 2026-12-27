@@ -502,12 +502,15 @@ func (t *tileDec[T]) inverse(dst []T, stride, tx, txType, eob int) {
 		iwht4x4(dst, stride, t.coef[:16], d.h.depth)
 	case eob == 1 && (txType == 0 || tx == 3):
 		inverseDC(dst, stride, t.coef[0], tx, d.h.depth)
-	default:
-		if b, ok := bytesOf(dst); ok && tx <= 1 && txType == 0 {
+	case tx <= 1 && txType == 0:
+		if b, ok := bytesOf(dst); ok {
 			kern.VP9Idct(b, 0, stride, t.coef[:16<<(2*tx)], 4<<tx)
 		} else {
-			inverseTransform(dst, stride, t.coef[:16<<(2*tx)], tx, txType, txRows(tx, txType, eob), d.h.depth, &t.txTmp)
+			w, _ := wordsOf(dst)
+			kern.VP9Idct16(w, 0, stride, t.coef[:16<<(2*tx)], 4<<tx, d.h.depth)
 		}
+	default:
+		inverseTransform(dst, stride, t.coef[:16<<(2*tx)], tx, txType, txRows(tx, txType, eob), d.h.depth, &t.txTmp)
 	}
 	scan, _ := scanOf(tx, txType)
 	for _, s := range scan[:eob] {
