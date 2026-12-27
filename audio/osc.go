@@ -1,6 +1,10 @@
 package audio
 
-import "math"
+import (
+	"math"
+
+	"github.com/samyfodil/avrid/kern"
+)
 
 // Oscillator types, as OscillatorNode.type.
 const (
@@ -68,7 +72,7 @@ func (o *oscillator) propagatesSilence(*Node) bool {
 	return !o.playingOrScheduled() || o.state == stateFinished || o.wave == nil
 }
 
-func detuneMultiplier(d float32) float32 { return exp2f(d / 1200) }
+func detuneMultiplier(d float32) float32 { return kern.Exp2f(d / 1200) }
 
 func clampFrequency(f []float32, nyquist float32) {
 	for i, v := range f {
@@ -143,7 +147,7 @@ func (o *oscillator) phaseIncrements(n *Node, frames int) bool {
 		o.detune.sampleAccurateValues(d)
 		vsmul(d, float32(1.0/1200), d)
 		for i, v := range d {
-			d[i] = exp2f(v)
+			d[i] = kern.Exp2f(v)
 		}
 		if freqChanges {
 			vmul(d, inc, inc)

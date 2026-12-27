@@ -5,9 +5,10 @@ import (
 	"testing"
 )
 
-// TestLibmGlibc checks Cbrtf, Atan2f, Sinf and Cosf against glibc 2.39's
-// cbrtf, atan2f, sinf and cosf (the last two as x86-64 runs them with
-// FMA), at inputs among them where those are not correctly rounded.
+// TestLibmGlibc checks Cbrtf, Atan2f, Sinf, Cosf and Powf against glibc
+// 2.39's cbrtf, atan2f, sinf, cosf and powf (the last three as x86-64
+// runs them with FMA), at inputs among them where those are not correctly
+// rounded.
 func TestLibmGlibc(t *testing.T) {
 	f := math.Float32frombits
 	for _, c := range [...][2]uint32{
@@ -76,6 +77,18 @@ func TestLibmGlibc(t *testing.T) {
 		}
 		if got := math.Float32bits(Cosf(x)); got != c[2] {
 			t.Errorf("Cosf(%v) = %#x, want %#x", x, got, c[2])
+		}
+	}
+	for _, c := range [...][3]uint32{
+		{0x3f8b95c2, 0x435c0000, 0x4d350512},
+		{0x3f8b95c2, 0xc3740000, 0x303504d1},
+		{0x3f9837f0, 0x42ec0000, 0x4e3504c7},
+		{0x3f9837f0, 0xc3fa8000, 0x00d745de},
+		{0x41200000, 0xbf200000, 0x3e72d424},
+		{0x40000000, 0xc0400000, 0x3e000000},
+	} {
+		if got := math.Float32bits(Powf(f(c[0]), f(c[1]))); got != c[2] {
+			t.Errorf("Powf(%v, %v) = %#x, want %#x", f(c[0]), f(c[1]), got, c[2])
 		}
 	}
 }

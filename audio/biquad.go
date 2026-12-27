@@ -1,6 +1,10 @@
 package audio
 
-import "math"
+import (
+	"math"
+
+	"github.com/samyfodil/avrid/kern"
+)
 
 // Biquad filter types, as BiquadFilterNode.type.
 const (
@@ -403,7 +407,7 @@ func constantValues(v []float32) bool {
 func normalizeFrequency(f float32, nyquist float64, detune float32) float64 {
 	nf := float64(f) / nyquist
 	if detune != 0 {
-		return nf * float64(exp2f(detune/1200))
+		return nf * float64(kern.Exp2f(detune/1200))
 	}
 	return nf
 }

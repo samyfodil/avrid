@@ -1,6 +1,10 @@
 package aac
 
-import "math"
+import (
+	"math"
+
+	"github.com/samyfodil/avrid/kern"
+)
 
 // applyMS is apply_mid_side_stereo.
 func applyMS(e *element) {
@@ -324,8 +328,9 @@ const (
 
 var cceScale = [4]float32{1.09050773266525765921, 1.18920711500272106672, math.Sqrt2, 2}
 
+// cceGain is GET_GAIN, glibc's powf.
 func cceGain(scale float32, g int) float32 {
-	return float32(math.Pow(float64(scale), float64(-g)))
+	return kern.Powf(scale, float32(-g))
 }
 
 // decodeCCE is decode_cce.

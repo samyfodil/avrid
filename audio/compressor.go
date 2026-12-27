@@ -1,6 +1,10 @@
 package audio
 
-import "math"
+import (
+	"math"
+
+	"github.com/samyfodil/avrid/kern"
+)
 
 const (
 	meteringReleaseTC = float32(0.325)
@@ -32,7 +36,7 @@ var releaseBase = func() [5]float32 {
 	return out
 }()
 
-func decibelsToLinear(db float32) float32 { return powf(10, float32(0.05*db)) }
+func decibelsToLinear(db float32) float32 { return kern.Powf(10, float32(0.05*db)) }
 
 func linearToDecibels(v float32) float32 { return float32(20 * log10f(v)) }
 
