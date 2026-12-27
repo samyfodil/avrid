@@ -2,9 +2,18 @@ package imgdec
 
 import (
 	"encoding/binary"
+	"errors"
 
 	"github.com/samyfodil/avrid/kern"
+	"github.com/samyfodil/avrid/vp8"
 )
+
+func vp8Error(err error) error {
+	if errors.Is(err, vp8.ErrTruncated) {
+		return errTruncated
+	}
+	return errFormat
+}
 
 func isWebP(src []byte) bool {
 	return len(src) >= 12 && string(src[:4]) == "RIFF" && string(src[8:12]) == "WEBP"
@@ -60,27 +69,27 @@ func webpChunks(src []byte, pos int, d *dst, vp8x bool, cw, ch int) (Image, erro
 				alpha = body
 			}
 		case "VP8 ":
-			var v vp8Dec
-			if err := v.header(body); err != nil {
-				return Image{}, err
+			hdr, err := vp8.ParseKeyHeader(body)
+			if err != nil {
+				return Image{}, vp8Error(err)
 			}
-			if vp8x && (v.w != cw || v.h != ch) {
+			if vp8x && (hdr.W != cw || hdr.H != ch) {
 				return Image{}, errFormat
 			}
-			if err := d.alloc(v.w, v.h); err != nil {
+			if err := d.alloc(hdr.W, hdr.H); err != nil {
 				return Image{}, err
 			}
-			if err := v.decode(body, d); err != nil {
+			f, err := webpLossy(body, d)
+			if err != nil {
 				return Image{}, err
 			}
 			var a []byte
 			if alpha != nil {
-				var err error
-				if a, err = webpAlpha(alpha, v.w, v.h, d); err != nil {
+				if a, err = webpAlpha(alpha, hdr.W, hdr.H, d); err != nil {
 					return Image{}, err
 				}
 			}
-			v.emit(d, a)
+			emitVP8(f, d, a)
 			return d.finish()
 		case "VP8L":
 			if len(body) < 5 || body[0] != 0x2f {
@@ -176,31 +185,4 @@ func webpAlpha(c []byte, w, h int, d *dst) ([]byte, error) {
 		}
 	}
 	return a, nil
-}
-
-// emit converts the decoded planes to RGBA rows. Each output row's
-// chroma matches libwebp's fancy upsampling: 9:3:3:1 from the four nearest
-// chroma samples, the nearer row and column weighted thrice.
-func (v *vp8Dec) emit(d *dst, alpha []byte) {
-	w, h := v.w, v.h
-	ch := (h + 1) / 2
-	ur, vr := d.bytes(w, 0), d.bytes(w, 0)
-	for y := range h {
-		near, far := y/2, y/2-1
-		if y&1 == 1 {
-			far = y/2 + 1
-		}
-		far = max(0, min(far, ch-1))
-		kern.FancyUpsample(ur, v.u[near*v.cs:], v.u[far*v.cs:])
-		kern.FancyUpsample(vr, v.v[near*v.cs:], v.v[far*v.cs:])
-		out := d.row(y)
-		kern.YUVToRGBA(out, v.y[y*v.ys:y*v.ys+w], ur, vr)
-		if alpha == nil {
-			continue
-		}
-		for x, a := range alpha[y*w : y*w+w] {
-			o := out[4*x : 4*x+4 : 4*x+4]
-			d.put(o, o[0], o[1], o[2], a)
-		}
-	}
 }
