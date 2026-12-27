@@ -230,18 +230,21 @@ func wideFilter[T pixel](p []T, o, step, plane, log2Size int) {
 	for k := -(n + 1); k < n+1; k++ {
 		in[k+7] = int(p[o+k*step])
 	}
+	// The taps are 1 from -n to n and 2 from -n2 to n2, so each output
+	// is the sum of a window over the clamped samples, slid along, plus
+	// the samples by it.
+	s := 0
+	for j := -n; j <= n; j++ {
+		s += in[max(j-n, -(n+1))+7]
+	}
 	var out [12]int
 	for i := -n; i < n; i++ {
-		t := 0
-		for j := -n; j <= n; j++ {
-			q := min(max(i+j, -(n+1)), n)
-			tap := 1
-			if abs(j) <= n2 {
-				tap = 2
-			}
-			t += in[q+7] * tap
+		t := s + in[i+7]
+		if n2 == 1 {
+			t += in[i+6] + in[i+8]
 		}
 		out[i+6] = (t + 1<<(log2Size-1)) >> log2Size
+		s += in[min(i+n+1, n)+7] - in[max(i-n, -(n+1))+7]
 	}
 	for i := -n; i < n; i++ {
 		p[o+i*step] = T(out[i+6])
