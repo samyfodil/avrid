@@ -113,6 +113,44 @@ func FuzzWebM(f *testing.F) {
 	})
 }
 
+// TestMP4AudioEdits checks the frames edit lists leave MP4 audio tracks
+// with against the packets FFmpeg's mov demuxer gives (ffprobe
+// -show_packets): their timestamps, those to decode and drop, and the
+// skip on the first. edits2.m4a takes frames 0-2 and 3-4 of six with two
+// edits, the second decoding 0-2 again to drop them; heapple.mp4, of
+// HE-AAC, skips 2112 samples it counts in ticks at the core rate.
+func TestMP4AudioEdits(t *testing.T) {
+	for _, c := range []struct {
+		name    string
+		pts     []int64 // in the track's ticks
+		discard string
+		skip    uint32
+	}{
+		{"edits2.m4a", []int64{-1024, 0, 1024, -1072, -48, 976, 2000, 3024}, "D--DDD--", 1024},
+		{"heapple.mp4", []int64{-2112, -1088, -64, 960, 1984, 3008, 4032}, "DD-----", 2112},
+	} {
+		b, err := os.ReadFile("../audio/testdata/" + c.name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		f, err := Open(b)
+		if err != nil {
+			t.Errorf("%s: %v", c.name, err)
+			continue
+		}
+		if len(f.Frames) != len(c.pts) {
+			t.Errorf("%s: %d frames", c.name, len(f.Frames))
+			continue
+		}
+		scale := int64(f.Tracks[0].Rate) // its timescale too
+		for i, fr := range f.Frames {
+			if fr.PTS != rescale(c.pts[i], scale) || fr.Discard != (c.discard[i] == 'D') || fr.Trim != (i == 0) || i == 0 && fr.Skip != c.skip {
+				t.Errorf("%s: frame %d at %d, discard %v, trim %v %d", c.name, i, fr.PTS, fr.Discard, fr.Trim, fr.Skip)
+			}
+		}
+	}
+}
+
 // TestADTSBetweenFrames checks that an ID3v2 tag or junk between ADTS
 // frames costs no frame, as Chrome decodes all 17 of each file.
 func TestADTSBetweenFrames(t *testing.T) {

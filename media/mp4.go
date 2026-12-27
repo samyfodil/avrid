@@ -1,8 +1,12 @@
 package media
 
 import (
+	"bytes"
 	"encoding/binary"
+	"math"
 	"math/bits"
+	"slices"
+	"sort"
 )
 
 // rd reads big-endian fields from b, giving zeros past its end, which
@@ -122,6 +126,13 @@ type mp4Track struct {
 	mseColor Color
 	frames   []Frame
 	ok       bool
+	// edited is whether mov_fix_index rearranged an audio track's
+	// samples, leaving skip as its skip_samples; trakSMPB and moovSMPB
+	// are the encoder delays of iTunSMPB tags in its udta and in the
+	// movie's after it.
+	edited             bool
+	skip               int64
+	trakSMPB, moovSMPB int64
 }
 
 // mp4Parser reads an MP4 (ISO BMFF) file: its movie box's tracks and their
@@ -171,6 +182,9 @@ func openMP4(b []byte) (*File, error) {
 		if t.Codec == H264 {
 			t.avcSize()
 		}
+		if t.Kind == Audio {
+			t.trimStart()
+		}
 		i := len(f.Tracks)
 		f.Tracks = append(f.Tracks, t.Track)
 		for _, fr := range t.frames {
@@ -190,6 +204,27 @@ func openMP4(b []byte) (*File, error) {
 	}
 	f.finish(container, streams)
 	return f, nil
+}
+
+// trimStart has the decoder skip what FFmpeg's mov demuxer has it skip
+// at the start of audio track t, on its first frame as
+// read_frame_internal puts it on the first packet: mov_read_header gives
+// AAC its start_pad, the encoder delay of an iTunSMPB tag after the
+// track or else what mov_fix_index skips; other codecs keep the
+// skip_samples of mov_fix_index.
+func (t *mp4Track) trimStart() {
+	s := t.skip
+	if t.Codec == MPEG4AAC || t.Codec == MPEG2AAC {
+		if !t.edited {
+			s = t.trakSMPB
+		}
+		if t.moovSMPB > 0 {
+			s = t.moovSMPB
+		}
+	}
+	if n := int32(s); n > 0 && len(t.frames) > 0 {
+		t.frames[0].Trim, t.frames[0].Skip = true, uint32(n)
+	}
 }
 
 // rescale is v, in units of 1/scale s, in microseconds, rounded to the
@@ -241,8 +276,14 @@ func (t *mp4Track) shift(movieScale int64) int64 {
 }
 
 func (p *mp4Parser) moov(b []byte) {
+	var last *mp4Track
 	boxes(b, 0, func(x box) bool {
 		switch x.typ {
+		case "udta", "meta":
+			// mov_read_custom gives an iTunSMPB tag to the last track read.
+			if d := iTunSMPB(x); last != nil && d > 0 {
+				last.moovSMPB = d
+			}
 		case "mvhd":
 			r := &rd{b: x.data}
 			if r.u8() == 1 {
@@ -255,8 +296,9 @@ func (p *mp4Parser) moov(b []byte) {
 				p.movieDur = int64(r.u32())
 			}
 		case "trak":
-			if t := p.trak(x.data); t != nil {
-				p.tracks = append(p.tracks, t)
+			last = p.trak(x.data)
+			if last != nil {
+				p.tracks = append(p.tracks, last)
 			}
 		case "mvex":
 			p.fragmented = true
@@ -320,6 +362,12 @@ func (p *mp4Parser) trak(b []byte) *mp4Track {
 			}
 		}
 	}
+	boxes(b, 0, func(x box) bool {
+		if d := iTunSMPB(x); d > 0 {
+			t.trakSMPB = d
+		}
+		return true
+	})
 	mdia := child(b, "mdia")
 	if d := child(mdia, "mdhd"); d != nil {
 		r := &rd{b: d}
@@ -366,6 +414,144 @@ func (p *mp4Parser) trak(b []byte) *mp4Track {
 	}
 	t.ok = t.Codec != invalidCodec
 	return t
+}
+
+// iTunSMPB is the encoder delay the last iTunes iTunSMPB tag in box x, a
+// udta or meta box, gives, as mov_read_custom reads it: 0 if none does.
+func iTunSMPB(x box) int64 { return smpbIn(x, 0) }
+
+func smpbIn(x box, depth int) int64 {
+	b := x.data
+	switch x.typ {
+	case "----":
+		return smpbDelay(b)
+	case "meta":
+		// mov_read_meta reads its boxes from its hdlr box on, whether or
+		// not it has a version and flags.
+		i := 0
+		for len(b)-i > 8 && string(b[i:i+4]) != "hdlr" {
+			i += 4
+		}
+		if len(b)-i <= 8 || i == 0 {
+			return 0
+		}
+		b = b[i-4:]
+	case "udta", "ilst":
+	default:
+		return 0
+	}
+	var d int64
+	if depth < 3 {
+		boxes(b, 0, func(y box) bool {
+			if v := smpbIn(y, depth+1); v > 0 {
+				d = v
+			}
+			return true
+		})
+	}
+	return d
+}
+
+// smpbDelay is the encoder delay custom tag b, a ---- box's contents,
+// gives, as mov_read_custom reads its mean, name and data boxes: the
+// priming of an iTunSMPB tag, if above 0 and below 16384.
+func smpbDelay(b []byte) int64 {
+	var mean, name, val []byte
+	p := 0
+tags:
+	for range 3 {
+		if len(b)-p <= 12 {
+			break
+		}
+		n := int64(binary.BigEndian.Uint32(b[p:]))
+		tag := string(b[p+4 : p+8])
+		p += 12
+		if n < 12 || n-12 > int64(len(b)-p) {
+			break
+		}
+		n -= 12
+		var v *[]byte
+		switch {
+		case tag == "mean":
+			v = &mean
+		case tag == "name":
+			v = &name
+		case tag == "data" && n > 4:
+			p, n = p+4, n-4
+			v = &val
+		default:
+			break tags
+		}
+		if *v != nil {
+			break
+		}
+		*v = b[p : p+int(n)]
+		p += int(n)
+	}
+	if mean == nil || name == nil || val == nil || string(cString(name)) != "iTunSMPB" {
+		return 0
+	}
+	// sscanf(val, "%*X %X %X %X") must fill all three.
+	s := cString(val)
+	var f [4]int32
+	for i := range f {
+		var ok bool
+		if f[i], s, ok = scanHex(s); !ok {
+			return 0
+		}
+	}
+	if f[1] > 0 && f[1] < 16384 {
+		return int64(f[1])
+	}
+	return 0
+}
+
+// cString is b up to its first NUL.
+func cString(b []byte) []byte {
+	if i := bytes.IndexByte(b, 0); i >= 0 {
+		return b[:i]
+	}
+	return b
+}
+
+// scanHex reads a hex number from s as glibc's scanf reads %X into an
+// int: spaces, a sign, a 0x and at least one digit. It gives the rest of
+// s.
+func scanHex(s []byte) (int32, []byte, bool) {
+	s = bytes.TrimLeft(s, " \t\n\v\f\r")
+	neg := len(s) > 0 && s[0] == '-'
+	if len(s) > 0 && (s[0] == '-' || s[0] == '+') {
+		s = s[1:]
+	}
+	if len(s) > 2 && s[0] == '0' && s[1]|0x20 == 'x' && hexDigit(s[2]) >= 0 {
+		s = s[2:]
+	}
+	var v uint64
+	n := 0
+	for ; n < len(s) && hexDigit(s[n]) >= 0; n++ {
+		if v > math.MaxUint64>>4 {
+			v = math.MaxUint64
+		} else {
+			v = v<<4 | uint64(hexDigit(s[n]))
+		}
+	}
+	if n == 0 {
+		return 0, s, false
+	}
+	if neg {
+		v = -v
+	}
+	return int32(uint32(v)), s[n:], true
+}
+
+func hexDigit(c byte) int {
+	switch {
+	case c >= '0' && c <= '9':
+		return int(c - '0')
+	case c|0x20 >= 'a' && c|0x20 <= 'f':
+		return int(c|0x20-'a') + 10
+	}
+	return -1
 }
 
 // original is the format an encrypted sample entry's sinf box names, with
@@ -715,6 +901,10 @@ func (p *mp4Parser) table(t *mp4Track, sizes []uint32) {
 	var cttsOff int32
 
 	shift := t.shift(p.movieScale)
+	// mov_build_index keeps a sample per chunk of uncompressed audio
+	// whose stts gives every sample a tick, which this does not follow.
+	edit := t.Kind == Audio && len(t.edits) > 0 && (sttsLeft != 1 || len(stts.b) < 16 || binary.BigEndian.Uint32(stts.b[12:]) != 1)
+	var ticks []mp4Tick
 	var dts int64
 	sample := 0
 	for c, si := 0, 0; c < len(offsets) && sample < len(sizes); c++ {
@@ -741,7 +931,12 @@ func (p *mp4Parser) table(t *mp4Track, sizes []uint32) {
 				Key: sync == nil || sync[uint32(sample+1)]}
 			if off >= 0 && off+size <= int64(len(p.file)) {
 				fr.Data = p.file[off : off+size]
+			}
+			if fr.Data != nil || edit {
 				t.frames = append(t.frames, fr)
+			}
+			if edit {
+				ticks = append(ticks, mp4Tick{dts, sttsDelta})
 			}
 			off += size
 			dts += int64(sttsDelta)
@@ -755,6 +950,157 @@ func (p *mp4Parser) table(t *mp4Track, sizes []uint32) {
 		}
 	}
 	t.next = dts
+	if edit {
+		p.editAudio(t, ticks)
+	}
+}
+
+// mp4Tick is when a sample of a track's table is decoded and how long it
+// lasts, in the track's timescale.
+type mp4Tick struct {
+	dts int64
+	dur uint32
+}
+
+// editAudio rearranges the frames of audio track t, ticks giving their
+// times, by its edit list as mov_fix_index does with advanced_editlist
+// on: each edit takes the frames from a second before its start to the
+// first that reaches its end, those wholly outside it to be decoded and
+// dropped (Discard), and the first edit has the samples before its start
+// skipped (t.skip). The frames' times become those mov_fix_index and
+// mov_finalize_packet give the packets. It ignores ctts, which audio
+// does not have.
+func (p *mp4Parser) editAudio(t *mp4Track, ticks []mp4Tick) {
+	old := t.frames
+	if len(old) == 0 {
+		return
+	}
+	t.frames, t.edited = nil, true
+	ms := p.movieScale
+	if ms <= 0 || ms > math.MaxInt32 {
+		// mov_read_mvhd takes a timescale it cannot use for 1.
+		ms = 1
+	}
+	// Edits may take frames more than once; the frames they take are
+	// bounded, where mov_fix_index runs out of memory.
+	var (
+		ts    []int64
+		durs  []uint32 // the time-to-sample entries mov_fix_index adds
+		lead  []int64  // the frames dropped before an edit's start
+		next  int      // tts_index_old, which no edit resets
+		end   int64
+		edits int
+	)
+	trims := t.Codec != Vorbis
+	for _, e := range t.edits {
+		dur := rescaleRnd(e.dur, t.timescale, ms)
+		if uint64(dur)+uint64(e.media) > math.MaxInt64 {
+			dur = 0
+		}
+		at := end
+		end += dur
+		if edits == 0 && e.media == -1 {
+			continue
+		}
+		edits++
+		started := false
+		lead = lead[:0]
+		for i := prevSample(old, ticks, max(e.media-t.timescale, ticks[0].dts)); i < len(old) && len(t.frames) < 2*len(old)+1<<16; i++ {
+			fd := dur
+			if i+1 < len(old) {
+				fd = ticks[i+1].dts - ticks[i].dts
+			}
+			cts := ticks[i].dts
+			if next < len(ticks) {
+				durs = append(durs, ticks[next].dur)
+				next++
+			}
+			fr := old[i]
+			in := true
+			switch {
+			case cts >= e.media && cts < dur+e.media:
+			case edits == 1 && trims && cts < e.media && cts+fd > e.media:
+				t.skip += e.media - cts
+				at -= e.media - cts
+			default:
+				fr.Discard, in = true, false
+				if !started {
+					lead = append(lead, fd)
+					if edits == 1 && trims {
+						t.skip += fd
+					}
+				}
+			}
+			if in && !started {
+				// fix_index_entry_timestamps: the frames dropped before
+				// the start end where it starts.
+				started = true
+				back := at
+				for k := len(lead) - 1; k >= 0; k-- {
+					back -= lead[k]
+					ts[len(ts)-len(lead)+k] = back
+				}
+			}
+			t.frames, ts = append(t.frames, fr), append(ts, at)
+			if started {
+				at += fd
+			}
+			if cts+fd >= dur+e.media {
+				break
+			}
+		}
+	}
+	stDur := t.mdhdDur
+	if t.next > 0 {
+		stDur = min(stDur, t.next)
+	}
+	stDur = min(stDur, end)
+	for j := range t.frames {
+		fr := &t.frames[j]
+		var d int64
+		if j < len(durs) {
+			d = int64(durs[j])
+		}
+		if d == 0 {
+			n := stDur
+			if j+1 < len(ts) {
+				n = ts[j+1]
+			}
+			if n >= ts[j] {
+				d = n - ts[j]
+			}
+		}
+		fr.PTS = rescale(ts[j], t.timescale)
+		fr.DTS, fr.Dur = fr.PTS, rescale(d, t.timescale)
+		if ts[j] < 0 {
+			fr.Early = fr.Dur - rescale(d+ts[j], t.timescale)
+		}
+	}
+	t.frames = slices.DeleteFunc(t.frames, func(fr Frame) bool { return fr.Data == nil })
+}
+
+// prevSample is the frame an edit from ts takes frames from, as
+// find_prev_closest_index finds it: the last key frame decoded at or
+// before ts, or else the last frame, or else the first.
+func prevSample(frames []Frame, ticks []mp4Tick, ts int64) int {
+	last := sort.Search(len(ticks), func(i int) bool { return ticks[i].dts > ts }) - 1
+	i := last
+	for i >= 0 && !frames[i].Key {
+		i--
+	}
+	keyless := i < 0
+	if keyless {
+		i = last
+	}
+	if i < 0 {
+		return 0
+	}
+	for k := i; k > 0 && ticks[k].dts == ticks[k-1].dts; k-- {
+		if keyless || frames[k-1].Key {
+			i = k - 1
+		}
+	}
+	return i
 }
 
 // Fragment flags (ISO/IEC 14496-12 8.8.7, 8.8.8).

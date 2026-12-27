@@ -80,6 +80,15 @@ type Frame struct {
 	// and WebM's DiscardPadding make them.
 	Trim      bool
 	Skip, Pad uint32
+	// Discard is whether the decoder decodes this audio frame only to
+	// drop its samples, as AV_PKT_FLAG_DISCARD has it: MP4's frames
+	// outside its edits.
+	Discard bool
+	// Early is how much of Dur is before time 0, where the demuxer gives
+	// it: Dur less the duration and negative PTS summed in the
+	// container's ticks and rescaled, which is how
+	// LegacyAudioFileReader::OnNewFrame counts an AAC frame's duration.
+	Early Time
 	// Alpha is the frame's alpha channel, coded as the Y plane of a
 	// frame of its own: WebM's BlockAdditional of BlockAddID 1.
 	Alpha []byte
