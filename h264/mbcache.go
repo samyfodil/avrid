@@ -211,17 +211,13 @@ func (d *Decoder) writeBack() {
 		}
 		nz := d.nzTab[a*48+p*16:]
 		for y := range bh {
-			for x := range bw {
-				nz[y*bw+x] = s.nzCache[p][c8(x, y)]
-			}
+			copy(nz[y*bw:y*bw+bw], s.nzCache[p][c8(0, y):])
 		}
 	}
 	if s.typ&mbIntra4x4 != 0 {
 		m := d.i4Tab[a*16:]
 		for y := range 4 {
-			for x := range 4 {
-				m[y*4+x] = s.i4Cache[c8(x, y)]
-			}
+			copy(m[y*4:y*4+4], s.i4Cache[c8(0, y):])
 		}
 	}
 	for l := range 2 {
@@ -229,20 +225,16 @@ func (d *Decoder) writeBack() {
 		rf := cur.ref[l][a*4 : a*4+4]
 		md := d.mvdTab[(a*2+l)*16 : (a*2+l)*16+16]
 		if s.typ&mbIntra != 0 || l >= s.sh.listCount {
-			for i := range mv {
-				mv[i] = mvec{}
-				md[i] = [2]uint8{}
-			}
+			clear(mv)
+			clear(md)
 			for i := range rf {
 				rf[i] = refUnused
 			}
 			continue
 		}
 		for y := range 4 {
-			for x := range 4 {
-				mv[y*4+x] = s.mvCache[l][c8(x, y)]
-				md[y*4+x] = s.mvdCache[l][c8(x, y)]
-			}
+			copy(mv[y*4:y*4+4], s.mvCache[l][c8(0, y):])
+			copy(md[y*4:y*4+4], s.mvdCache[l][c8(0, y):])
 		}
 		for y := range 2 {
 			for x := range 2 {
