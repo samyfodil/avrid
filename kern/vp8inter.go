@@ -34,11 +34,11 @@ const VP8InterTmp = 21 * 16
 // columns left of the block to three rows below and three columns right of
 // it, and dst does not overlap src.
 func VP8SixTap(dst []byte, ds int, src []byte, so, ss, fx, fy, w, h int, tmp *[VP8InterTmp]byte) {
-	if !vp8InterInside(len(dst), ds, len(src), so, ss, w, h, 2, 3) || uint(fx) > 7 || uint(fy) > 7 {
+	if !vp8InterInside(len(dst), ds, len(src), so, ss, w, h, 2, 3) || uint(fx|fy) > 7 {
 		panic("kern: VP8SixTap outside its buffers")
 	}
 	switch {
-	case fx == 0 && fy == 0:
+	case fx|fy == 0:
 		vp8copy(&dst[0], ds, &src[so], ss, w, h)
 	case vp8InterAsm():
 		vp8sixtap(&dst[0], ds, &src[so], ss, fx, fy, w, h, &tmp[0])
@@ -52,11 +52,11 @@ func VP8SixTap(dst []byte, ds int, src []byte, so, ss, fx, fy, w, h int, tmp *[V
 // pass covers the h+1 rows from the block's first, and src needs the
 // samples from the block to one row below and one column right of it.
 func VP8Bilinear(dst []byte, ds int, src []byte, so, ss, fx, fy, w, h int, tmp *[VP8InterTmp]byte) {
-	if !vp8InterInside(len(dst), ds, len(src), so, ss, w, h, 0, 1) || uint(fx) > 7 || uint(fy) > 7 {
+	if !vp8InterInside(len(dst), ds, len(src), so, ss, w, h, 0, 1) || uint(fx|fy) > 7 {
 		panic("kern: VP8Bilinear outside its buffers")
 	}
 	switch {
-	case fx == 0 && fy == 0:
+	case fx|fy == 0:
 		vp8copy(&dst[0], ds, &src[so], ss, w, h)
 	case vp8InterAsm():
 		vp8bilinear(&dst[0], ds, &src[so], ss, fx, fy, w, h, &tmp[0])
@@ -68,8 +68,8 @@ func VP8Bilinear(dst []byte, ds int, src []byte, so, ss, fx, fy, w, h int, tmp *
 // vp8InterInside reports whether a w×h block fits in dst and, with the
 // before rows and columns before it and after after it, in src.
 func vp8InterInside(nd, ds, ns, so, ss, w, h, before, after int) bool {
-	ok := (w == 4 || w == 8 || w == 16) && uint(h-1) < 16 && ds >= w && uint(ss-1) < uint(ns) && uint(so) <= uint(ns)
-	return ok && (h == 1 || ds <= nd) && (h-1)*ds+w <= nd && so >= before*ss+before && so+(h-1+after)*ss+w+after <= ns
+	return (w == 4 || w == 8 || w == 16) && uint(h-1) < 16 && (h == 1 || uint(ds-w) <= uint(nd)) && uint(ss-1) < uint(ns) &&
+		uint(so-before*(ss+1)) <= uint(ns) && (h-1)*ds+w <= nd && so+(h-1+after)*ss+w+after <= ns
 }
 
 func vp8SixTapRef(dst []byte, ds int, src []byte, so, ss, fx, fy, w, h int, tmp *[VP8InterTmp]byte) {

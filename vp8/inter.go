@@ -97,11 +97,16 @@ func average4(a, b, c, d int16) int16 {
 
 // predict writes the w×h block at dst, rows stride apart, predicted from
 // plane pl at sample (x, y) moved by v eighths of a sample: copied, or
-// filtered with the six-tap or the bilinear filter.
+// filtered with the six-tap or the bilinear filter. It reads the plane
+// itself where its border holds the samples the filters take around the
+// block, else a copy with the edge samples repeated.
 func (d *Decoder) predict(dst []byte, stride int, pl *plane, x, y int, v mvec, w, h int) {
 	x += int(v.x) >> 3
 	y += int(v.y) >> 3
-	src, so, ss := d.source(pl, x, y, w, h)
+	src, so, ss := pl.buf, pl.off+y*pl.stride+x, pl.stride
+	if b := d.border; x-2 < -b || y-2 < -b || x+w+3 > pl.w+b || y+h+3 > pl.h+b {
+		src, so, ss = d.emulate(pl, x, y, w, h)
+	}
 	if d.f.bilinear {
 		kern.VP8Bilinear(dst, stride, src, so, ss, int(v.x)&7, int(v.y)&7, w, h, &d.w.tmp)
 		return
@@ -109,14 +114,9 @@ func (d *Decoder) predict(dst []byte, stride int, pl *plane, x, y int, v mvec, w
 	kern.VP8SixTap(dst, stride, src, so, ss, int(v.x)&7, int(v.y)&7, w, h, &d.w.tmp)
 }
 
-// source is where a w×h block at (x, y) of pl is read from, with the
-// samples its filters take around it: the plane itself where its border
-// holds them, else a copy with the edge samples repeated.
-func (d *Decoder) source(pl *plane, x, y, w, h int) ([]byte, int, int) {
-	b := d.border
-	if x-2 >= -b && y-2 >= -b && x+w+3 <= pl.w+b && y+h+3 <= pl.h+b {
-		return pl.buf, pl.off + y*pl.stride + x, pl.stride
-	}
+// emulate copies the w×h block at (x, y) of pl with the samples its
+// filters take around it, the samples outside pl repeating its edges.
+func (d *Decoder) emulate(pl *plane, x, y, w, h int) ([]byte, int, int) {
 	e := d.w.emu[:]
 	es := w + 5
 	for j := range h + 5 {
