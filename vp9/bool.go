@@ -51,7 +51,7 @@ type boolDec struct {
 	pos   int
 	value uint64
 	count int
-	rng   uint32
+	rng   uint64
 }
 
 const lotsOfBits = 0x40000000
@@ -105,23 +105,69 @@ func (b *boolDec) end() int {
 }
 
 func (b *boolDec) bit(prob uint8) bool {
-	split := (b.rng*uint32(prob) + 256 - uint32(prob)) >> 8
 	if b.count < 0 {
 		b.fill()
 	}
-	big := uint64(split) << 56
-	bit := b.value >= big
-	if bit {
-		b.rng -= split
-		b.value -= big
-	} else {
-		b.rng = split
-	}
-	shift := uint(bits.LeadingZeros8(uint8(b.rng)))
-	b.rng <<= shift
-	b.value <<= shift
-	b.count -= int(shift)
+	r, bit := b.reader().read(prob)
+	b.set(r)
 	return bit
+}
+
+// reader is a boolDec's value, count and range, held in locals as
+// decode_coefs holds vpx_reader's: while count is negative it must be
+// refilled before it reads.
+type reader struct {
+	value uint64
+	count int
+	rng   uint64
+}
+
+func (b *boolDec) reader() reader { return reader{b.value, b.count, b.rng} }
+
+func (b *boolDec) set(r reader) { b.value, b.count, b.rng = r.value, r.count, r.rng }
+
+// refill is vpx_reader_fill for r.
+func (b *boolDec) refill(r reader) reader {
+	b.set(r)
+	b.fill()
+	return b.reader()
+}
+
+// read is vpx_read without its fill. Its split, (rng*prob + 256 -
+// prob) >> 8, is the same as (rng-1)*prob >> 8 + 1.
+func (r reader) read(prob uint8) (reader, bool) {
+	rng := (r.rng-1)*uint64(prob)>>8 + 1
+	big := rng << 56
+	bit := r.value >= big
+	if bit {
+		rng = r.rng - rng
+		r.value -= big
+	}
+	shift := uint(bits.LeadingZeros8(uint8(rng)))
+	r.rng = rng << shift
+	r.value <<= shift
+	r.count -= int(shift)
+	return r, bit
+}
+
+// sign reads a bit at probability 128, as read does, as 0 or -1,
+// without branching on it, which is as likely set as not. With rng in
+// [128, 255], what is left of it is in [64, 128], and needs a shift of 1
+// unless it is 128.
+func (r reader) sign() (reader, int) {
+	split := (r.rng-1)>>1 + 1
+	big := split << 56
+	var set uint64
+	if r.value >= big {
+		set = ^set
+	}
+	r.value -= big & set
+	rng := split + (r.rng-2*split)&set
+	shift := 1 &^ (rng >> 7)
+	r.rng = rng << shift
+	r.value <<= shift
+	r.count -= int(shift)
+	return r, int(set)
 }
 
 func (b *boolDec) bitInt(prob uint8) int {

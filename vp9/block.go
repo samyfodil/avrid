@@ -591,76 +591,103 @@ func (t *tile) decodeCoefs(p, tx, ctx int, scan, nb []int16) int {
 	}
 	coef := t.coef[:]
 	cache := t.cache[:]
+	r := b.reader()
+	var bit bool
 	c := 0
 	for c < maxEOB {
 		bd := band[c]
 		prob := &probs[bd][ctx]
 		eobCnt[bd][ctx]++
-		if !b.bit(prob[0]) {
+		if r.count < 0 {
+			r = b.refill(r)
+		}
+		if r, bit = r.read(prob[0]); !bit {
 			cnt[bd][ctx][3]++
 			break
 		}
-		for !b.bit(prob[1]) {
+		for {
+			if r.count < 0 {
+				r = b.refill(r)
+			}
+			if r, bit = r.read(prob[1]); bit {
+				break
+			}
 			cnt[bd][ctx][0]++
 			dqv = int(dq[1])
 			cache[scan[c]] = 0
 			c++
 			if c >= maxEOB {
+				b.set(r)
 				return c
 			}
 			ctx = (1 + int(cache[nb[2*c]]) + int(cache[nb[2*c+1]])) >> 1
 			bd = band[c]
 			prob = &probs[bd][ctx]
 		}
+		if r.count < 0 {
+			r = b.refill(r)
+		}
 		var v int
-		if !b.bit(prob[2]) {
+		if r, bit = r.read(prob[2]); !bit {
 			cnt[bd][ctx][1]++
 			cache[scan[c]] = 1
 			v = dqv >> dqShift
 		} else {
 			cnt[bd][ctx][2]++
-			pp := &pareto8Full[prob[2]-1]
-			if b.bit(pp[0]) {
-				var val int
-				if b.bit(pp[3]) {
-					cache[scan[c]] = 5
-					if b.bit(pp[5]) {
-						if b.bit(pp[7]) {
-							val = 67 + readCoef(b, cat6)
-						} else {
-							val = 35 + readCoef(b, cat5Prob[:])
-						}
-					} else if b.bit(pp[6]) {
-						val = 19 + readCoef(b, cat4Prob[:])
-					} else {
-						val = 11 + readCoef(b, cat3Prob[:])
-					}
-				} else {
-					cache[scan[c]] = 4
-					if b.bit(pp[4]) {
-						val = 7 + readCoef(b, cat2Prob[:])
-					} else {
-						val = 5 + readCoef(b, cat1Prob[:])
-					}
-				}
-				v = int(int32((val * dqv) >> dqShift))
-			} else if b.bit(pp[1]) {
-				cache[scan[c]] = 3
-				v = ((3 + b.bitInt(pp[2])) * dqv) >> dqShift
-			} else {
-				cache[scan[c]] = 2
-				v = (2 * dqv) >> dqShift
-			}
+			b.set(r)
+			var tok uint8
+			v, tok = bigToken(b, &pareto8Full[prob[2]-1], cat6, dqv, dqShift)
+			cache[scan[c]] = tok
+			r = b.reader()
 		}
-		if b.bit(128) {
-			v = -v
+		if r.count < 0 {
+			r = b.refill(r)
 		}
-		coef[scan[c]] = int32(v)
+		var neg int
+		r, neg = r.sign()
+		coef[scan[c]] = int32((v ^ neg) - neg)
 		c++
 		ctx = (1 + int(cache[nb[2*c]]) + int(cache[nb[2*c+1]])) >> 1
 		dqv = int(dq[1])
 	}
+	b.set(r)
 	return c
+}
+
+// bigToken reads the rest of a token above ONE_TOKEN, as decode_coefs
+// does with the pareto probabilities pp, and returns its dequantized
+// magnitude and its token cache entry.
+func bigToken(b *boolDec, pp *[8]uint8, cat6 []uint8, dqv, dqShift int) (int, uint8) {
+	if !b.bit(pp[0]) {
+		if b.bit(pp[1]) {
+			return ((3 + b.bitInt(pp[2])) * dqv) >> dqShift, 3
+		}
+		return (2 * dqv) >> dqShift, 2
+	}
+	var val int
+	tok := uint8(4)
+	switch {
+	case !b.bit(pp[3]):
+		if b.bit(pp[4]) {
+			val = 7 + readCoef(b, cat2Prob[:])
+		} else {
+			val = 5 + readCoef(b, cat1Prob[:])
+		}
+	case b.bit(pp[5]):
+		tok = 5
+		if b.bit(pp[7]) {
+			val = 67 + readCoef(b, cat6)
+		} else {
+			val = 35 + readCoef(b, cat5Prob[:])
+		}
+	case b.bit(pp[6]):
+		tok = 5
+		val = 19 + readCoef(b, cat4Prob[:])
+	default:
+		tok = 5
+		val = 11 + readCoef(b, cat3Prob[:])
+	}
+	return int(int32((val * dqv) >> dqShift)), tok
 }
 
 func readCoef(b *boolDec, probs []uint8) int {
