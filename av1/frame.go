@@ -1,5 +1,7 @@
 package av1
 
+import "github.com/samyfodil/avrid/pagemem"
+
 // picture is a decoded frame and what later frames use of it: the spec's
 // FrameStore, SavedRefFrames, SavedMvs, SavedSegmentIds and saved CDFs.
 type picture[T pixel] struct {
@@ -25,6 +27,9 @@ type picture[T pixel] struct {
 	cdf    cdfs
 
 	refs int
+
+	// pix holds buf, info mfRef, mfMv and segIDs, in page memory.
+	pix, info pagemem.Arena
 }
 
 func (p *picture[T]) plane(i int) ([]T, int) {
@@ -33,7 +38,7 @@ func (p *picture[T]) plane(i int) ([]T, int) {
 
 // alloc sizes p's planes for w x h samples, with rows and columns to spare
 // for transform blocks and filters that run past the frame.
-func (p *picture[T]) alloc(w, h, subX, subY, numPlanes int) {
+func (p *picture[T]) alloc(m *pagemem.Memory, w, h, subX, subY, numPlanes int) {
 	aw := (w+127)&^127 + 64
 	ah := (h+127)&^127 + 64
 	cw, ch := aw>>subX, ah>>subY
@@ -45,9 +50,30 @@ func (p *picture[T]) alloc(w, h, subX, subY, numPlanes int) {
 	p.size = [3]int{aw * ah, cw * ch, cw * ch}
 	n := aw*ah + 2*cw*ch
 	if cap(p.buf) < n {
-		p.buf = make([]T, n)
+		resetArena(&p.pix)
+		p.buf = alloc[T](m, &p.pix, n, true)
 	}
 	p.buf = p.buf[:n]
+}
+
+// allocInfo sizes mfRef, mfMv and segIDs for miRows x miCols.
+func (p *picture[T]) allocInfo(m *pagemem.Memory, miRows, miCols int) {
+	n8, n := (miRows>>1)*(miCols>>1), miRows*miCols
+	if cap(p.mfRef) < n8 || cap(p.segIDs) < n {
+		resetArena(&p.info)
+		c8, c := max(n8, cap(p.mfRef)), max(n, cap(p.segIDs))
+		p.mfRef = alloc[int8](m, &p.info, c8, true)
+		p.mfMv = alloc[mvec](m, &p.info, c8, true)
+		p.segIDs = alloc[uint8](m, &p.info, c, true)
+	}
+	p.mfRef, p.mfMv, p.segIDs = p.mfRef[:n8], p.mfMv[:n8], p.segIDs[:n]
+}
+
+// free gives p's memory back.
+func (p *picture[T]) free() {
+	resetArena(&p.pix)
+	resetArena(&p.info)
+	p.buf, p.mfRef, p.mfMv, p.segIDs = nil, nil, nil, nil
 }
 
 // frameDec is the state of the frame being decoded.
@@ -92,13 +118,86 @@ type frameDec[T pixel] struct {
 
 	// motionFieldMvs is MotionFieldMvs[ref][y8][x8], ref from LAST_FRAME.
 	motionFieldMvs [7][]mvec
+
+	// tabA holds the tables above, sized for capRows x capCols, and lrA
+	// the loop restoration units.
+	mem              *pagemem.Memory
+	tabA, lrA        pagemem.Arena
+	capRows, capCols int
 }
 
-func resize[E any](s []E, n int) []E {
-	if cap(s) < n {
-		return make([]E, n)
+// allocTables sizes the frame's tables for miRows x miCols, growing them
+// to the largest frame yet.
+func (f *frameDec[T]) allocTables() {
+	if f.miRows > f.capRows || f.miCols > f.capCols {
+		resetArena(&f.tabA)
+		f.capRows, f.capCols = max(f.capRows, f.miRows), max(f.capCols, f.miCols)
+		m, a := f.mem, &f.tabA
+		n := f.capRows * f.capCols
+		f.blocks = alloc[blockInfo](m, a, n, false)
+		f.grid = alloc[int32](m, a, n, false)
+		f.interTxSize = alloc[uint8](m, a, n, false)
+		f.txType = alloc[uint8](m, a, n, false)
+		f.skips = alloc[bool](m, a, n, false)
+		for p := range 3 {
+			f.lfTxSize[p] = alloc[uint8](m, a, n, false)
+			f.aboveLevel[p] = alloc[uint8](m, a, f.capCols+32, false)
+			f.aboveDc[p] = alloc[uint8](m, a, f.capCols+32, false)
+			f.leftLevel[p] = alloc[uint8](m, a, f.capRows+32, false)
+			f.leftDc[p] = alloc[uint8](m, a, f.capRows+32, false)
+		}
+		f.aboveSegPred = alloc[uint8](m, a, f.capCols+32, false)
+		f.leftSegPred = alloc[uint8](m, a, f.capRows+32, false)
+		f.cdefIdx = alloc[int8](m, a, ((f.capCols+15)>>4)*((f.capRows+15)>>4), false)
+		for i := range f.motionFieldMvs {
+			f.motionFieldMvs[i] = alloc[mvec](m, a, (f.capRows>>1)*(f.capCols>>1), false)
+		}
 	}
-	return s[:n]
+	n := f.miRows * f.miCols
+	f.blocks = f.blocks[:0]
+	f.grid = f.grid[:n]
+	f.interTxSize = f.interTxSize[:n]
+	f.txType = f.txType[:n]
+	f.skips = f.skips[:n]
+	for p := range 3 {
+		f.lfTxSize[p] = f.lfTxSize[p][:n]
+		f.aboveLevel[p] = f.aboveLevel[p][:f.miCols+32]
+		f.aboveDc[p] = f.aboveDc[p][:f.miCols+32]
+		f.leftLevel[p] = f.leftLevel[p][:f.miRows+32]
+		f.leftDc[p] = f.leftDc[p][:f.miRows+32]
+	}
+	f.aboveSegPred = f.aboveSegPred[:f.miCols+32]
+	f.leftSegPred = f.leftSegPred[:f.miRows+32]
+	f.cdefStride = (f.miCols + 15) >> 4
+	f.cdefIdx = f.cdefIdx[:f.cdefStride*((f.miRows+15)>>4)]
+	for i := range f.motionFieldMvs {
+		f.motionFieldMvs[i] = f.motionFieldMvs[i][:(f.miRows>>1)*(f.miCols>>1)]
+	}
+}
+
+// allocLr sizes the loop restoration units of each plane.
+func (f *frameDec[T]) allocLr(n [3]int) {
+	for p := range 3 {
+		if cap(f.lr[p]) < n[p] {
+			resetArena(&f.lrA)
+			for q := range 3 {
+				f.lr[q] = alloc[lrUnit](f.mem, &f.lrA, max(n[q], cap(f.lr[q])), false)
+			}
+			break
+		}
+	}
+	for p := range 3 {
+		f.lr[p] = f.lr[p][:n[p]]
+	}
+}
+
+// free gives the frame state's memory back.
+func (f *frameDec[T]) free() {
+	resetArena(&f.tabA)
+	resetArena(&f.lrA)
+	for _, p := range []*picture[T]{&f.cur, &f.cdefPic, &f.upCdef, &f.upCur} {
+		p.free()
+	}
 }
 
 // block gives the mode info of the block at (r, c).
@@ -188,28 +287,11 @@ func (f *frameDec[T]) setup(seq *SequenceHeader, h *FrameHeader) {
 	if seq.Use128 {
 		f.sbSize = block128x128
 	}
-	n := f.miRows * f.miCols
-	f.blocks = f.blocks[:0]
-	if cap(f.blocks) < n {
-		f.blocks = make([]blockInfo, 0, n)
-	}
-	f.grid = resize(f.grid, n)
+	f.allocTables()
 	for i := range f.grid {
 		f.grid[i] = -1
 	}
-	f.interTxSize = resize(f.interTxSize, n)
-	f.txType = resize(f.txType, n)
-	for p := range 3 {
-		f.lfTxSize[p] = resize(f.lfTxSize[p], n)
-		f.aboveLevel[p] = resize(f.aboveLevel[p], f.miCols+32)
-		f.aboveDc[p] = resize(f.aboveDc[p], f.miCols+32)
-		f.leftLevel[p] = resize(f.leftLevel[p], f.miRows+32)
-		f.leftDc[p] = resize(f.leftDc[p], f.miRows+32)
-	}
-	f.aboveSegPred = resize(f.aboveSegPred, f.miCols+32)
-	f.leftSegPred = resize(f.leftSegPred, f.miRows+32)
-	f.cdefStride = (f.miCols + 15) >> 4
-	f.cdefIdx = resize(f.cdefIdx, f.cdefStride*((f.miRows+15)>>4))
+	var lrN [3]int
 	for p := range f.numPlanes {
 		if h.LR.Type[p] == RestoreNone {
 			continue
@@ -221,9 +303,10 @@ func (f *frameDec[T]) setup(seq *SequenceHeader, h *FrameHeader) {
 		size := h.LR.Size[p]
 		f.lrRows[p] = lrUnitCount(size, (h.FrameHeight+subY)>>subY)
 		f.lrCols[p] = lrUnitCount(size, (h.UpscaledWidth+subX)>>subX)
-		f.lr[p] = resize(f.lr[p], f.lrRows[p]*f.lrCols[p])
+		lrN[p] = f.lrRows[p] * f.lrCols[p]
 	}
-	f.cur.alloc(h.FrameWidth, h.FrameHeight, f.subX, f.subY, f.numPlanes)
+	f.allocLr(lrN)
+	f.cur.alloc(f.mem, h.FrameWidth, h.FrameHeight, f.subX, f.subY, f.numPlanes)
 }
 
 // postFilter runs the loop filter, CDEF, superres upscaling and loop
@@ -236,8 +319,7 @@ func (f *frameDec[T]) postFilter(p *picture[T]) {
 	}
 	out := &f.cur
 	if f.cdefActive() {
-		f.cdefPic.alloc(h.FrameWidth, h.FrameHeight, f.subX, f.subY, f.numPlanes)
-		f.skips = resize(f.skips, len(f.grid))
+		f.cdefPic.alloc(f.mem, h.FrameWidth, h.FrameHeight, f.subX, f.subY, f.numPlanes)
 		for i, idx := range f.grid {
 			f.skips[i] = f.blocks[idx].skip
 		}
@@ -250,23 +332,24 @@ func (f *frameDec[T]) postFilter(p *picture[T]) {
 	// dav1d and libaom upscale only where the widths differ: the spec's
 	// filter at equal widths moves the frame a sample right.
 	if h.FrameWidth != h.UpscaledWidth {
-		f.upCdef.alloc(h.UpscaledWidth, h.FrameHeight, f.subX, f.subY, f.numPlanes)
+		f.upCdef.alloc(f.mem, h.UpscaledWidth, h.FrameHeight, f.subX, f.subY, f.numPlanes)
 		f.upscale(&f.upCdef, out)
 		out = &f.upCdef
 		if h.LR.UsesLr {
-			f.upCur.alloc(h.UpscaledWidth, h.FrameHeight, f.subX, f.subY, f.numPlanes)
+			f.upCur.alloc(f.mem, h.UpscaledWidth, h.FrameHeight, f.subX, f.subY, f.numPlanes)
 			f.upscale(&f.upCur, &f.cur)
 			curr = &f.upCur
 		}
 	}
 	if h.LR.UsesLr {
-		p.alloc(h.UpscaledWidth, h.FrameHeight, f.subX, f.subY, f.numPlanes)
+		p.alloc(f.mem, h.UpscaledWidth, h.FrameHeight, f.subX, f.subY, f.numPlanes)
 		in := lrInput{params: &h.LR, units: f.lr, upscaledWidth: h.UpscaledWidth, frameHeight: h.FrameHeight,
 			subX: f.subX, subY: f.subY, bitDepth: f.bitDepth, numPlanes: f.numPlanes}
 		lrFrame(p.planes(), p.stride, out.planes(), out.stride, curr.planes(), curr.stride, &in, &f.lrs)
 		return
 	}
 	p.buf, out.buf = out.buf, p.buf
+	p.pix, out.pix = out.pix, p.pix
 	p.off, p.size, p.stride = out.off, out.size, out.stride
 }
 

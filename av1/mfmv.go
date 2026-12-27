@@ -8,9 +8,7 @@ const (
 // motionFieldEstimation is the motion field estimation process (7.9).
 func (f *frameDec[T]) motionFieldEstimation() {
 	h := f.h
-	n := (f.miRows >> 1) * (f.miCols >> 1)
 	for i := range f.motionFieldMvs {
-		f.motionFieldMvs[i] = resize(f.motionFieldMvs[i], n)
 		for j := range f.motionFieldMvs[i] {
 			f.motionFieldMvs[i][j] = mvec{invalidMv, invalidMv}
 		}
@@ -100,8 +98,6 @@ func projectPos(v8, delta, dstSign, max8, maxOff8 int) (int, bool) {
 func (f *frameDec[T]) storeMotionField(p *picture[T]) {
 	h := f.h
 	w8, h8 := f.miCols>>1, f.miRows>>1
-	p.mfRef = resize(p.mfRef, w8*h8)
-	p.mfMv = resize(p.mfMv, w8*h8)
 	var dist [numRefFrames]int
 	for r := LastFrame; r <= AltrefFrame; r++ {
 		if !h.FrameIsIntra() {

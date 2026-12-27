@@ -12,6 +12,8 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+
+	"github.com/samyfodil/avrid/pagemem"
 )
 
 func frameMD5s(t testing.TB, path string) []string {
@@ -173,8 +175,14 @@ func checkClip(t *testing.T, clip, md5s string) {
 		// The .framemd5 files of streams with spatial layers are from
 		// ffmpeg -threads 6 -fps_mode passthrough: dav1d decodes 3 frames
 		// at once.
-		d := Decoder{FrameThreads: 3}
+		mem, err := pagemem.New(pagemem.MaxBytes)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer mem.Close()
+		d := Decoder{FrameThreads: 3, Memory: mem}
 		got := decodeIVF(t, &d, clip)
+		d.Release()
 		if len(got) != len(want) {
 			t.Errorf("%d frames, want %d", len(got), len(want))
 		}

@@ -2,7 +2,10 @@ package av1
 
 import (
 	"errors"
+	"runtime"
 	"unsafe"
+
+	"github.com/samyfodil/avrid/pagemem"
 )
 
 // ErrNoFrame is the error of Frame past Frames.
@@ -47,6 +50,9 @@ type Decoder struct {
 	// frames as they decode.
 	FrameThreads int
 
+	// Memory, if set, is where the decoder keeps its frames and tables.
+	Memory *pagemem.Memory
+
 	// noGrain outputs frames without film grain, as dav1d's md5 muxer
 	// does.
 	noGrain bool
@@ -82,7 +88,24 @@ type piped[T pixel] struct {
 }
 
 // Decode decodes a temporal unit, tagging the frames it outputs with tag.
-func (d *Decoder) Decode(data []byte, tag int64) error {
+func (d *Decoder) Decode(data []byte, tag int64) (err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			if e, ok := r.(error); ok && errors.Is(e, pagemem.ErrOutOfMemory) {
+				err = ErrTooLarge
+				return
+			}
+			if _, ok := r.(runtime.Error); ok {
+				err = ErrFormat
+				return
+			}
+			panic(r)
+		}
+	}()
+	return d.decode(data, tag)
+}
+
+func (d *Decoder) decode(data []byte, tag int64) error {
 	d.release()
 	d.tag = tag
 	d.p.MaxPixels = d.MaxPixels
@@ -138,7 +161,13 @@ func (d *Decoder) Reset() {
 
 // Release frees the decoder's memory and forgets the stream.
 func (d *Decoder) Release() {
-	*d = Decoder{MaxPixels: d.MaxPixels, FrameThreads: d.FrameThreads, noGrain: d.noGrain}
+	if d.d8 != nil {
+		d.d8.free()
+	}
+	if d.d16 != nil {
+		d.d16.free()
+	}
+	*d = Decoder{MaxPixels: d.MaxPixels, FrameThreads: d.FrameThreads, Memory: d.Memory, noGrain: d.noGrain}
 }
 
 func (d *Decoder) release() {
@@ -163,6 +192,7 @@ func (d *Decoder) decodeFrame(fr *Frame) error {
 	if d.p.Seq.Color.BitDepth > 8 {
 		if d.d16 == nil {
 			d.d16 = new(dec[uint16])
+			d.d16.f.mem = d.Memory
 		}
 		if fr.NewSequence && d.d8 != nil {
 			d.d8.dropSlots()
@@ -171,11 +201,20 @@ func (d *Decoder) decodeFrame(fr *Frame) error {
 	}
 	if d.d8 == nil {
 		d.d8 = new(dec[uint8])
+		d.d8.f.mem = d.Memory
 	}
 	if fr.NewSequence && d.d16 != nil {
 		d.d16.dropSlots()
 	}
 	return decodeFrame(d, d.d8, fr)
+}
+
+// free gives the memory of every picture and table back.
+func (dc *dec[T]) free() {
+	for _, p := range dc.pool {
+		p.free()
+	}
+	dc.f.free()
 }
 
 func (dc *dec[T]) dropSlots() {
@@ -301,6 +340,7 @@ func decodeFrame[T pixel](d *Decoder, dc *dec[T], fr *Frame) error {
 	p.bitDepth = f.bitDepth
 	p.numPlanes = f.numPlanes
 	p.w, p.h = h.UpscaledWidth, h.FrameHeight
+	p.allocInfo(d.Memory, f.miRows, f.miCols)
 	f.storeMotionField(p)
 	f.storeSegIDs(p)
 	for i := range dc.slots {
@@ -396,8 +436,6 @@ func (dc *dec[T]) dropPipe() {
 // storeSegIDs saves SegmentIds (7.20), which are PrevSegmentIds where
 // the frame does not update the map (7.4).
 func (f *frameDec[T]) storeSegIDs(p *picture[T]) {
-	n := f.miRows * f.miCols
-	p.segIDs = resize(p.segIDs, n)
 	h := f.h
 	if h.Seg.Enabled && !h.Seg.UpdateMap {
 		if f.prevSegIDs != nil {
@@ -419,7 +457,7 @@ func (dc *dec[T]) output(d *Decoder, p *picture[T], tag int64) {
 		p.refs++
 		g := dc.newPic()
 		p.refs--
-		g.alloc(p.w, p.h, p.subX, p.subY, p.numPlanes)
+		g.alloc(d.Memory, p.w, p.h, p.subX, p.subY, p.numPlanes)
 		applyGrain(&dc.grain, &h.FilmGrain, g.planes(), g.stride, p.planes(), p.stride,
 			p.w, p.h, p.subX, p.subY, p.numPlanes == 1, p.bitDepth, c.Matrix)
 		g.w, g.h, g.subX, g.subY, g.numPlanes, g.bitDepth = p.w, p.h, p.subX, p.subY, p.numPlanes, p.bitDepth

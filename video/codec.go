@@ -73,6 +73,7 @@ func newCodec(f *media.File, t *media.Track, mem *pagemem.Memory) codec {
 		return c
 	case media.AV1:
 		c := &av1Codec{cfg: t.Color}
+		c.dec.Memory = mem
 		c.dec.MaxPixels = av1MaxPixels
 		c.dec.FrameThreads = av1FrameThreads(t.CodedH)
 		return c

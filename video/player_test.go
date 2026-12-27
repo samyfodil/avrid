@@ -158,11 +158,13 @@ func TestPictureH264(t *testing.T) {
 	}
 }
 
-// TestPictureVP9 decodes the shown frames of a VP9 clip with key frames
-// every 12 and alt-ref frames in superframes, in order, backwards and at
-// random, and those of a clip with alpha, against libvpx's decode.
-func TestPictureVP9(t *testing.T) {
-	for _, name := range []string{"vp9gop", "vp9alpha"} {
+// TestPictureVP9AV1 decodes the shown frames of a VP9 clip with key
+// frames every 12 and alt-ref frames in superframes, in order, backwards
+// and at random, and those of a clip with alpha, against libvpx's decode,
+// and those of an AV1 clip with key frames every 8 and hidden frames
+// against dav1d's.
+func TestPictureVP9AV1(t *testing.T) {
+	for _, name := range []string{"vp9gop", "vp9alpha", "av1gop"} {
 		p, want := open(t, name)
 		if p.Frames() != len(want) {
 			t.Fatalf("%s: %d frames, want %d", name, p.Frames(), len(want))
@@ -229,11 +231,11 @@ func TestOutOfMemory(t *testing.T) {
 	}
 }
 
-// TestPlayAllocs plays VP8, H.264 and VP9 clips through twice, frame by
-// frame, and checks the second time allocates nothing: frames are
+// TestPlayAllocs plays VP8, H.264, VP9 and AV1 clips through twice, frame
+// by frame, and checks the second time allocates nothing: frames are
 // decoded into page memory the first time made.
 func TestPlayAllocs(t *testing.T) {
-	for _, name := range []string{"gop", "h264gop", "vp9gop", "vp9alpha"} {
+	for _, name := range []string{"gop", "h264gop", "vp9gop", "vp9alpha", "av1gop"} {
 		p, want := open(t, name)
 		play := func() {
 			for i := range want {
