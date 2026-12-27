@@ -1,5 +1,7 @@
 package av1
 
+import "github.com/samyfodil/avrid/kern"
+
 // lrUnit is one loop restoration unit's parameters as read_lr_unit (5.11.58)
 // stores them.
 type lrUnit struct {
@@ -31,8 +33,8 @@ type lrInput struct {
 // makes lrFrame allocation-free after the first frame. The zero value is
 // ready to use.
 type lrScratch struct {
-	src        []int32 // a stripe of a unit with a 3-sample border
-	inter      []int32 // Wiener horizontal output
+	src        []int16 // a stripe of a unit with a 3-sample border, and 8 to spare
+	inter      []int16 // Wiener horizontal output
 	sum, sumSq []int32 // horizontal box sums
 	a, b       []int32 // A and B of the box filter process
 	flt        [2][]int32
@@ -119,7 +121,7 @@ func lrPlane[T pixel](dst []T, dstStride int, cdef []T, cdefStride int, curr []T
 // for the stripe from stripeStart to stripeEnd.
 func lrSource[T pixel](s *lrScratch, cdef []T, cdefStride int, curr []T, currStride int, x0, y0, w, h, planeEndX, planeEndY, stripeStart, stripeEnd int) {
 	pw, ph := w+6, h+6
-	s.src = lrGrow(s.src, pw*ph)
+	s.src = lrGrow(s.src, pw*ph+8)
 	for i := range ph {
 		y := min(max(y0+i-3, 0), planeEndY)
 		var row []T
@@ -135,7 +137,7 @@ func lrSource[T pixel](s *lrScratch, cdef []T, cdefStride int, curr []T, currStr
 		}
 		out := s.src[i*pw : (i+1)*pw]
 		for j := range out {
-			out[j] = int32(row[min(max(x0+j-3, 0), planeEndX)])
+			out[j] = int16(row[min(max(x0+j-3, 0), planeEndX)])
 		}
 	}
 }
@@ -149,10 +151,18 @@ func lrWiener[T pixel](dst []T, dstStride int, s *lrScratch, u *lrUnit, w, h, bi
 	}
 	vf := lrWienerTaps(&u.wiener[0])
 	hf := lrWienerTaps(&u.wiener[1])
+	s.inter = lrGrow(s.inter, w*(h+6))
+	if bytePixels[T]() {
+		var hk, vk [7]int16
+		for i := range hk {
+			hk[i], vk[i] = int16(hf[i]), int16(vf[i])
+		}
+		kern.AV1Wiener(asBytes(dst), 0, dstStride, s.src, w+6, w, h, &hk, &vk, s.inter)
+		return
+	}
 	offset := 1 << (bitDepth + 7 - round0 - 1)
 	limit := 1<<(bitDepth+1+7-round0) - 1
 	pw := w + 6
-	s.inter = lrGrow(s.inter, w*(h+6))
 	for r := range h + 6 {
 		in := s.src[r*pw : (r+1)*pw]
 		out := s.inter[r*w : (r+1)*w]
@@ -162,7 +172,7 @@ func lrWiener[T pixel](dst []T, dstStride int, s *lrScratch, u *lrUnit, w, h, bi
 				v += hf[t] * int(in[c+t])
 			}
 			v = (v + 1<<(round0-1)) >> round0
-			out[c] = int32(min(max(v, -offset), limit-offset))
+			out[c] = int16(min(max(v, -offset), limit-offset))
 		}
 	}
 	pmax := 1<<bitDepth - 1
@@ -325,9 +335,9 @@ func lrBoxFilter(s *lrScratch, pass, r, eps, y0, w, h, bitDepth int) {
 }
 
 // lrGrow returns buf resized to n, reusing its storage when large enough.
-func lrGrow(buf []int32, n int) []int32 {
+func lrGrow[E int16 | int32](buf []E, n int) []E {
 	if cap(buf) < n {
-		return make([]int32, n)
+		return make([]E, n)
 	}
 	return buf[:n]
 }

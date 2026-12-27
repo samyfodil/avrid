@@ -35,3 +35,14 @@ func av1MCAvg(dst *byte, ds int, t0, t1 *int16, w, h int)
 
 //go:noescape
 func av1MCWAvg(dst *byte, ds int, t0, t1 *int16, w, h, fwd int)
+
+// The Wiener passes take n columns, a multiple of 8, of rows w halfwords
+// apart in mid: av1WienerH filters rows of src, ss halfwords apart, from
+// the left of each window, av1WienerV the rows of mid from the top of
+// each window.
+
+//go:noescape
+func av1WienerH(mid *int16, src *int16, ss, w, n, rows int, hf *[7]int16)
+
+//go:noescape
+func av1WienerV(dst *byte, ds int, mid *int16, w, n, h int, vf *[7]int16)
