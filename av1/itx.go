@@ -273,14 +273,23 @@ var itxCos128 = func() (t [256]int32) {
 	return
 }()
 
-// itxBrev is brev( numBits, x ) of spec 7.13.2.1.
+// itxBrev is brev( numBits, x ) of spec 7.13.2.1, for numBits up to 6.
 func itxBrev(numBits, x int) int {
-	t := 0
-	for i := 0; i < numBits; i++ {
-		t |= (x >> i & 1) << (numBits - 1 - i)
-	}
-	return t
+	return int(itxBrevs[numBits&7][x&63])
 }
+
+var itxBrevs = func() (b [8][64]uint8) {
+	for n := range 7 {
+		for x := range 1 << n {
+			t := 0
+			for i := range n {
+				t |= (x >> i & 1) << (n - 1 - i)
+			}
+			b[n][x] = uint8(t)
+		}
+	}
+	return
+}()
 
 // itxB is the butterfly rotation B( a, b, angle, flip ) of spec 7.13.2.1.
 func itxB(t []int32, a, b, angle int, flip bool) {
@@ -309,6 +318,22 @@ func itxH(t []int32, a, b int, flip bool, lo, hi int32) {
 // itxDCT is the inverse DCT process of spec 7.13.2.3 on t[:1<<n], including
 // the permutation of 7.13.2.2.
 func itxDCT(t []int32, n int, lo, hi int32) {
+	switch n {
+	case 2:
+		itxDCT4(t, int64(lo), int64(hi))
+	case 3:
+		itxDCT8(t, int64(lo), int64(hi))
+	case 4:
+		itxDCT16(t, int64(lo), int64(hi))
+	case 5:
+		itxDCT32(t, int64(lo), int64(hi))
+	default:
+		itxDCTSpec(t, n, lo, hi)
+	}
+}
+
+// itxDCTSpec is itxDCT as the specification writes it.
+func itxDCTSpec(t []int32, n int, lo, hi int32) {
 	n0 := 1 << n
 	var cp [64]int32
 	copy(cp[:n0], t)
@@ -486,9 +511,9 @@ func itxADST(t []int32, n int, lo, hi int32) {
 	case 2:
 		itxADST4(t)
 	case 3:
-		itxADST8(t, lo, hi)
+		itxADST8Fast(t, int64(lo), int64(hi))
 	default:
-		itxADST16(t, lo, hi)
+		itxADST16Fast(t, int64(lo), int64(hi))
 	}
 }
 

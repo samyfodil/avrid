@@ -1022,3 +1022,37 @@ func TestReconstructNoAlloc(t *testing.T) {
 		t.Fatalf("reconstruct allocates %v times per run", allocs)
 	}
 }
+
+// TestItxUnrolled holds the unrolled transforms to the specification's
+// processes on random inputs, some large enough that the clamps bite.
+func TestItxUnrolled(t *testing.T) {
+	rng := rand.New(rand.NewPCG(9, 9))
+	for iter := range 200000 {
+		r := 16 + iter%3*2
+		lo, hi := int32(-1)<<(r-1), int32(1)<<(r-1)-1
+		amp := int32(1) << (rng.IntN(r))
+		var in, got, want [32]int32
+		for i := range in {
+			in[i] = rng.Int32N(2*amp) - amp
+		}
+		n := 2 + iter%4
+		got, want = in, in
+		itxDCT(got[:], n, lo, hi)
+		itxDCTSpec(want[:], n, lo, hi)
+		if got != want {
+			t.Fatalf("DCT%d of %v: %v, want %v", 1<<n, in[:1<<n], got[:1<<n], want[:1<<n])
+		}
+		if n == 3 || n == 4 {
+			got, want = in, in
+			itxADST(got[:], n, lo, hi)
+			if n == 3 {
+				itxADST8(want[:], lo, hi)
+			} else {
+				itxADST16(want[:], lo, hi)
+			}
+			if got != want {
+				t.Fatalf("ADST%d of %v: %v, want %v", 1<<n, in[:1<<n], got[:1<<n], want[:1<<n])
+			}
+		}
+	}
+}
