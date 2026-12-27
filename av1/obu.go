@@ -179,7 +179,7 @@ func (p *Parser) parseOBU(data []byte, off int, fn func(*Frame) error) (int, err
 			break
 		}
 		if !p.HasSeq {
-			return 0, ErrFormat
+			return 0, ErrNoSequence
 		}
 		if p.inFrame {
 			// A new frame before the last had all its tiles: dav1d's

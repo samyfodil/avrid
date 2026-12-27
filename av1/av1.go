@@ -14,6 +14,9 @@ var (
 	ErrUnsupported = errors.New("av1: unsupported stream")
 	// ErrTooLarge is a frame larger than the decoder takes.
 	ErrTooLarge = errors.New("av1: frame too large")
+	// ErrNoSequence is a frame before any sequence header, which dav1d
+	// refuses and Chrome's hardware decoders skip.
+	ErrNoSequence = errors.New("av1: frame without a sequence header")
 )
 
 // OBU types (6.2.2).

@@ -314,6 +314,8 @@ func (vaapi) Decodes(c media.Codec, profile int) bool {
 		return vaHEVCProfile(profile) >= 0
 	case media.VP9:
 		return vaVP9Profile(profile) >= 0
+	case media.AV1:
+		return vaAV1Decodes(profile)
 	}
 	return false
 }
@@ -328,6 +330,12 @@ func (vaapi) Decoder(t *media.Track) (video.HWDecoder, error) {
 		return vaDecoder{d}, nil
 	case media.VP9:
 		d, err := newVAVP9(t)
+		if err != nil {
+			return nil, err
+		}
+		return vaDecoder{d}, nil
+	case media.AV1:
+		d, err := newVAAV1(t)
 		if err != nil {
 			return nil, err
 		}
