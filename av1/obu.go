@@ -17,12 +17,9 @@ type Frame struct {
 	ShowExisting bool
 	Slot         int // the slot ShowExisting shows
 	Tiles        []Tile
-	// TemporalUnit counts the stream's temporal units, as dav1d's
-	// temporal_unit does, and Highest is whether the frame is of the
-	// highest spatial layer of the operating point: dav1d outputs only
-	// those, or the last frame shown of a temporal unit without one.
-	TemporalUnit int
-	Highest      bool
+	// NewTU is set on the first frame decoded after a temporal delimiter,
+	// as dav1d flags its picture PICTURE_FLAG_NEW_TEMPORAL_UNIT.
+	NewTU bool
 	// NewSequence is set on the first frame after a sequence header
 	// unlike the one before, which dropped the reference frames.
 	NewSequence bool
@@ -52,20 +49,18 @@ type Parser struct {
 	MDCV    MasteringDisplay
 	HasMDCV bool
 
-	opIdc         int
-	maxSpatialID  int
-	refs          [numRefFrames]FrameHeader
-	refOK         [numRefFrames]bool
-	hdr           FrameHeader
-	inFrame       bool // a frame header awaits its tiles
-	nTiles        int
-	tiles         []Tile
-	frame         Frame
-	newSeq        bool
-	tu            int
-	tuSpatialID   int
-	tuDelimiter   bool
-	calls, tuCall int
+	opIdc int
+	// MaxSpatialID is the highest spatial layer of the operating point.
+	MaxSpatialID int
+	refs         [numRefFrames]FrameHeader
+	refOK        [numRefFrames]bool
+	hdr          FrameHeader
+	inFrame      bool // a frame header awaits its tiles
+	nTiles       int
+	tiles        []Tile
+	frame        Frame
+	newSeq       bool
+	newTU        bool
 
 	// onHeader, if set, is given each frame header parsed and its length
 	// in bits.
@@ -93,7 +88,6 @@ func (p *Parser) Ref(i int) *FrameHeader {
 // slots are emptied, as dav1d empties them when a frame fails to decode,
 // and Parse returns the error.
 func (p *Parser) Parse(data []byte, fn func(*Frame) error) error {
-	p.calls++
 	off := 0
 	for off < len(data) {
 		n, err := p.parseOBU(data, off, fn)
@@ -153,22 +147,18 @@ func (p *Parser) parseOBU(data []byte, off int, fn func(*Frame) error) (int, err
 			break
 		}
 		p.opIdc = s.OperatingPoints[0].IDC
-		p.maxSpatialID = 0
+		p.MaxSpatialID = 0
 		if m := p.opIdc >> 8; m != 0 {
 			for m > 1 {
 				m >>= 1
-				p.maxSpatialID++
+				p.MaxSpatialID++
 			}
 		}
 		if p.HasSeq && !sameSequence(&s, &p.Seq) {
-			if p.inFrame {
-				p.inFrame = false
-				p.Seq = s
-				return 0, ErrFormat
-			}
+			// A new sequence drops a frame still waiting for tiles.
+			p.inFrame = false
 			p.refOK = [numRefFrames]bool{}
 			p.HasCLL, p.HasMDCV = false, false
-			p.tu++
 			p.newSeq = true
 		} else if !p.HasSeq {
 			p.newSeq = true
@@ -181,11 +171,8 @@ func (p *Parser) parseOBU(data []byte, off int, fn func(*Frame) error) (int, err
 		if !p.HasSeq {
 			return 0, ErrNoSequence
 		}
-		if p.inFrame {
-			// A new frame before the last had all its tiles: dav1d's
-			// incomplete_frame.
-			return 0, ErrFormat
-		}
+		// A frame header replaces a frame still waiting for tiles.
+		p.inFrame = false
 		h := &p.hdr
 		*h = FrameHeader{TemporalID: tid, SpatialID: sid}
 		r.init(body)
@@ -201,7 +188,6 @@ func (p *Parser) parseOBU(data []byte, off int, fn func(*Frame) error) (int, err
 				return 0, ErrFormat
 			}
 		}
-		p.updateTemporalUnit(h)
 		if p.MaxPixels > 0 && h.UpscaledWidth*h.FrameHeight > p.MaxPixels {
 			return 0, ErrTooLarge
 		}
@@ -230,9 +216,7 @@ func (p *Parser) parseOBU(data []byte, off int, fn func(*Frame) error) (int, err
 		r.init(body)
 		p.metadata(&r)
 	case obuTemporalDelimiter:
-		p.tu++
-		p.tuSpatialID = 0
-		p.tuDelimiter = true
+		p.newTU = true
 	}
 	if !p.inFrame {
 		return total, nil
@@ -244,8 +228,7 @@ func (p *Parser) parseOBU(data []byte, off int, fn func(*Frame) error) (int, err
 		if !p.refOK[i] {
 			return 0, ErrFormat
 		}
-		p.frame = Frame{Header: &p.refs[i], ShowExisting: true, Slot: i, TemporalUnit: p.tu,
-			Highest: h.SpatialID >= p.maxSpatialID, NewSequence: p.takeNewSeq()}
+		p.frame = Frame{Header: &p.refs[i], ShowExisting: true, Slot: i, NewSequence: p.takeNewSeq()}
 		if err := fn(&p.frame); err != nil {
 			return 0, err
 		}
@@ -262,8 +245,8 @@ func (p *Parser) parseOBU(data []byte, off int, fn func(*Frame) error) (int, err
 		return total, nil
 	}
 	p.inFrame = false
-	p.frame = Frame{Header: h, Tiles: p.tiles, TemporalUnit: p.tu, Highest: h.SpatialID >= p.maxSpatialID,
-		NewSequence: p.takeNewSeq()}
+	p.frame = Frame{Header: h, Tiles: p.tiles, NewTU: p.newTU, NewSequence: p.takeNewSeq()}
+	p.newTU = false
 	err := fn(&p.frame)
 	for i := range numRefFrames {
 		if h.RefreshFrameFlags>>i&1 == 0 {
@@ -298,20 +281,6 @@ func sameSequence(a, b *SequenceHeader) bool {
 		}
 	}
 	return x == y
-}
-
-// updateTemporalUnit is dav1d's update_temporal_unit, each call to Parse
-// taking the place of a new timestamp.
-func (p *Parser) updateTemporalUnit(h *FrameHeader) {
-	if h.SpatialID < p.tuSpatialID || !p.tuDelimiter && p.calls != p.tuCall {
-		p.tu++
-		p.tuCall = p.calls
-		p.tuDelimiter = false
-	}
-	p.tuSpatialID = h.SpatialID
-	if h.ShowFrame || h.ShowExistingFrame {
-		p.tuSpatialID++
-	}
 }
 
 // tileGroup reads a tile group (5.11.1) and splits it into tiles, as

@@ -14,6 +14,8 @@ type picture[T pixel] struct {
 	subX, subY     int
 	bitDepth       int
 	numPlanes      int
+	newTU          bool // as dav1d's PICTURE_FLAG_NEW_TEMPORAL_UNIT
+	color          ColorConfig
 
 	// mfRef and mfMv are MfRefFrames and MfMvs at the odd 4x4 positions,
 	// the only ones motion field estimation reads, one per 8x8.

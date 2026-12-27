@@ -303,7 +303,9 @@ func (p *Parser) parseFrameHeader(r *bitReader, h *FrameHeader) error {
 		if err := p.frameSize(r, h, false); err != nil {
 			return err
 		}
-		if h.AllowScreenContentTools && h.UpscaledWidth == h.FrameWidth {
+		// The spec reads it where UpscaledWidth == FrameWidth; the dav1d
+		// Chrome 143 bundles where the frame does not use superres.
+		if h.AllowScreenContentTools && !h.UseSuperres {
 			h.AllowIntrabc = r.flag()
 		}
 	} else {
@@ -398,7 +400,9 @@ func (p *Parser) parseFrameHeader(r *bitReader, h *FrameHeader) error {
 			}
 		}
 	}
-	h.AllLossless = h.CodedLossless && h.FrameWidth == h.UpscaledWidth
+	// As dav1d's lr_params condition has it: the spec's AllLossless, with
+	// UseSuperres for FrameWidth != UpscaledWidth.
+	h.AllLossless = h.CodedLossless && !h.UseSuperres
 	p.loopFilterParams(r, h, prev)
 	p.cdefParams(r, h)
 	p.lrParams(r, h)
@@ -449,9 +453,6 @@ func (p *Parser) frameSize(r *bitReader, h *FrameHeader, withRefs bool) error {
 			}
 			rh := &p.refs[ref]
 			h.UpscaledWidth, h.FrameHeight = rh.UpscaledWidth, rh.FrameHeight
-			if h.UpscaledWidth > s.MaxFrameWidth || h.FrameHeight > s.MaxFrameHeight {
-				return ErrFormat
-			}
 			h.RenderWidth, h.RenderHeight = rh.RenderWidth, rh.RenderHeight
 			p.superres(r, h)
 			return nil
@@ -460,9 +461,6 @@ func (p *Parser) frameSize(r *bitReader, h *FrameHeader, withRefs bool) error {
 	if h.FrameSizeOverride {
 		h.UpscaledWidth = r.fi(s.FrameWidthBits) + 1
 		h.FrameHeight = r.fi(s.FrameHeightBits) + 1
-		if h.UpscaledWidth > s.MaxFrameWidth || h.FrameHeight > s.MaxFrameHeight {
-			return ErrFormat
-		}
 	} else {
 		h.UpscaledWidth, h.FrameHeight = s.MaxFrameWidth, s.MaxFrameHeight
 	}

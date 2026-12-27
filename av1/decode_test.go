@@ -110,6 +110,10 @@ func decodeIVF(t testing.TB, d *Decoder, path string) []string {
 			got = append(got, imageMD5(d.Frame(j)))
 		}
 	}
+	d.Flush()
+	for j := range d.Frames() {
+		got = append(got, imageMD5(d.Frame(j)))
+	}
 	return got
 }
 
@@ -166,7 +170,10 @@ func checkClip(t *testing.T, clip, md5s string) {
 	t.Run(name, func(t *testing.T) {
 		t.Parallel()
 		want := frameMD5s(t, md5s)
-		var d Decoder
+		// The .framemd5 files of streams with spatial layers are from
+		// ffmpeg -threads 6 -fps_mode passthrough: dav1d decodes 3 frames
+		// at once.
+		d := Decoder{FrameThreads: 3}
 		got := decodeIVF(t, &d, clip)
 		if len(got) != len(want) {
 			t.Errorf("%d frames, want %d", len(got), len(want))
@@ -221,6 +228,9 @@ func TestDav1dMD5(t *testing.T) {
 				if _, err := os.Stat(clip); err != nil {
 					t.Skip(err)
 				}
+				if m[1] == "spatial-layers-corner-cases" {
+					t.Skip("dav1d outputs these spatial layers otherwise since the version Chrome 143 bundles; TestVectors checks them")
+				}
 				d := Decoder{noGrain: true}
 				h := md5.New()
 				for i, tu := range clipUnits(t, clip) {
@@ -230,6 +240,10 @@ func TestDav1dMD5(t *testing.T) {
 					for j := range d.Frames() {
 						hashImage(h, d.Frame(j))
 					}
+				}
+				d.Flush()
+				for j := range d.Frames() {
+					hashImage(h, d.Frame(j))
 				}
 				if got := hex.EncodeToString(h.Sum(nil)); got != want {
 					t.Errorf("%s, want %s", got, want)
