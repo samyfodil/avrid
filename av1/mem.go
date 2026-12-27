@@ -35,3 +35,16 @@ func resetArena(a *pagemem.Arena) {
 		a.Reset()
 	}
 }
+
+// asBytes is the bytes of s.
+func asBytes[T pixel](s []T) []byte {
+	var z T
+	return unsafe.Slice((*byte)(unsafe.Pointer(unsafe.SliceData(s))), len(s)*int(unsafe.Sizeof(z)))
+}
+
+// bytePixels reports whether samples are bytes, which they are for 8-bit
+// frames.
+func bytePixels[T pixel]() bool {
+	var z T
+	return unsafe.Sizeof(z) == 1
+}

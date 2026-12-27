@@ -104,12 +104,14 @@ type tileDec[T pixel] struct {
 	cp         cflParams
 	ms         interScratch
 	preds      [2][128 * 128]int32
+	tmp        [2][128 * 128]int16
+	emu        [135 * 135]T
 	obmcPred   [128 * 32]int32
 	mask       [128 * 128]uint8
 
 	localValid bool
 	localWarp  warpModel
-	globalWarp warpModel
+	globalWarp [2]warpModel
 
 	planeTxType int
 }

@@ -1,5 +1,7 @@
 package av1
 
+import "github.com/samyfodil/avrid/kern"
+
 // predictIntra is predict_intra: the intra prediction process (7.11.2) of
 // the block at (x, y) of plane, for the transform blocks of intra blocks
 // and the inter-intra prediction of inter blocks.
@@ -209,6 +211,34 @@ func (t *tileDec[T]) refPlane(plane, refFrame int, rp *refPlane[T]) *mvScale {
 
 var unscaled = mvScale{xScale: 1 << 14, yScale: 1 << 14, stepX: 1 << 10, stepY: 1 << 10}
 
+// The ways predictInter blends its predictions into the frame.
+const (
+	blendPut = iota
+	blendAvg
+	blendDistance
+	blendInterIntra
+	blendMask
+)
+
+// mcSource gives the samples dav1d's put and prep functions read for the
+// w×h block at (x0, y0) of rp: the plane itself where the block and the
+// three samples before and four after it on each side lie inside it, else
+// a copy of them in t.emu with the edges repeated, as emu_edge_c makes.
+func (t *tileDec[T]) mcSource(rp *refPlane[T], x0, y0, w, h int) (src []byte, so, ss int) {
+	if x0 >= 3 && y0 >= 3 && x0+w+3 <= rp.lastX && y0+h+3 <= rp.lastY {
+		return asBytes(rp.pix), y0*rp.stride + x0, rp.stride
+	}
+	es := w + 7
+	for r := range h + 7 {
+		row := rp.pix[mcClip3(0, rp.lastY, y0-3+r)*rp.stride:]
+		e := t.emu[r*es : r*es+es]
+		for c := range e {
+			e[c] = row[mcClip3(0, rp.lastX, x0-3+c)]
+		}
+	}
+	return asBytes(t.emu[:]), 3*es + 3, es
+}
+
 // predictInter is predict_inter: the inter prediction process (7.11.3.1).
 func (t *tileDec[T]) predictInter(plane, x, y, w, h, candRow, candCol int) error {
 	f := t.f
@@ -234,6 +264,24 @@ func (t *tileDec[T]) predictInter(plane, x, y, w, h, candRow, candCol int) error
 	if isCompound {
 		n = 2
 	}
+	isInterIntra := b.refFrame[1] == refIntra
+	blend := blendMask
+	switch {
+	case !isCompound && !isInterIntra:
+		blend = blendPut
+	case b.compoundType == compoundAverage:
+		blend = blendAvg
+	case b.compoundType == compoundDistance:
+		blend = blendDistance
+	case isInterIntra:
+		blend = blendInterIntra
+	}
+	// 8-bit blocks of unscaled references that do not warp take dav1d's
+	// put and prep functions, which give the same.
+	fast := bytePixels[T]() && (blend == blendPut || isCompound && (blend == blendAvg || blend == blendDistance))
+	var models [2]*warpModel
+	var rps [2]refPlane[T]
+	var scs [2]*mvScale
 	for refList := range n {
 		refFrame := int(cand.refFrame[refList])
 		var model *warpModel
@@ -244,49 +292,86 @@ func (t *tileDec[T]) predictInter(plane, x, y, w, h, candRow, candCol int) error
 		case isGlobal && hdr.GM[refFrame].Type > Translation && !f.isScaled(refFrame):
 			m, ok := newWarpModel(&hdr.GM[refFrame].Params)
 			if ok {
-				t.globalWarp = m
-				model = &t.globalWarp
+				t.globalWarp[refList] = m
+				model = &t.globalWarp[refList]
 			}
 		}
-		var rp refPlane[T]
-		sc := t.refPlane(plane, refFrame, &rp)
-		pred := t.preds[refList][:w*h]
-		if model != nil {
-			warpPredict(pred, w, h, &rp, model, x, y, subX, subY, rnd)
-			continue
+		models[refList] = model
+		scs[refList] = t.refPlane(plane, refFrame, &rps[refList])
+		if model != nil || scs[refList].stepX != 1<<10 || scs[refList].stepY != 1<<10 {
+			fast = false
 		}
-		mv := cand.mv[refList]
-		sx, sy := sc.start(x, y, subX, subY, int(mv[0]), int(mv[1]))
-		blockInterPrediction(&t.ms, pred, &rp, sx, sy, sc.stepX, sc.stepY, w, h, int(cand.interp[1]), int(cand.interp[0]), rnd)
 	}
-	isInterIntra := b.refFrame[1] == refIntra
 	pix, stride := f.cur.plane(plane)
-	dst := pix[y*stride+x:]
-	p0, p1 := t.preds[0][:w*h], t.preds[1][:w*h]
-	switch {
-	case !isCompound && !isInterIntra:
-		putInterPred(dst, stride, p0, w, h, bd)
-	case b.compoundType == compoundAverage:
-		putInterAvg(dst, stride, p0, p1, w, h, rnd, bd)
-	case b.compoundType == compoundDistance:
-		fwd, bck := distanceWeights(relDist(f.seq, hdr.OrderHints[cand.refFrame[0]], hdr.OrderHint),
-			relDist(f.seq, hdr.OrderHints[cand.refFrame[1]], hdr.OrderHint))
-		putInterDistance(dst, stride, p0, p1, w, h, fwd, bck, rnd, bd)
-	case isInterIntra && b.compoundType == compoundWedge:
-		bw := 4 * int(num4x4BlocksWide[b.miSize])
-		maskBlendInterIntra(dst, stride, p0, wedgeMasks[b.miSize][0][b.wedgeIndex], bw, w, h, subX, subY, rnd, bd)
-	case isInterIntra:
-		interIntraMask(t.mask[:w*h], b.interintraMode, w, h)
-		maskBlendInterIntra(dst, stride, p0, t.mask[:w*h], w, w, h, 0, 0, rnd, bd)
-	default:
-		bw := 4 * int(num4x4BlocksWide[b.miSize])
-		mask := t.mask[:]
-		if b.compoundType == compoundWedge {
-			mask = wedgeMasks[b.miSize][b.wedgeSign][b.wedgeIndex]
-		} else if plane == 0 {
-			diffWeightMask(mask, p0, p1, w, h, b.maskType == 1, rnd, bd)
+	if fast {
+		dst := asBytes(pix)
+		fx, fy := int(cand.interp[1]), int(cand.interp[0])
+		if w <= 4 {
+			fx = reducedFilter(fx)
 		}
-		maskBlend(dst, stride, p0, p1, mask, bw, w, h, subX, subY, rnd, bd)
+		if h <= 4 {
+			fy = reducedFilter(fy)
+		}
+		for refList := range n {
+			mv := cand.mv[refList]
+			sx, sy := scs[refList].start(x, y, subX, subY, int(mv[0]), int(mv[1]))
+			src, so, ss := t.mcSource(&rps[refList], sx>>10, sy>>10, w, h)
+			mx, my := (sx>>6)&15, (sy>>6)&15
+			if blend == blendPut {
+				kern.AV1Put(dst, y*stride+x, stride, src, so, ss, w, h, mx, my, fx, fy, t.ms.mid[:])
+			} else {
+				kern.AV1Prep(t.tmp[refList][:w*h], src, so, ss, w, h, mx, my, fx, fy, t.ms.mid[:])
+			}
+		}
+		switch blend {
+		case blendAvg:
+			kern.AV1Avg(dst, y*stride+x, stride, t.tmp[0][:w*h], t.tmp[1][:w*h], w, h)
+		case blendDistance:
+			fwd, _ := distanceWeights(relDist(f.seq, hdr.OrderHints[cand.refFrame[0]], hdr.OrderHint),
+				relDist(f.seq, hdr.OrderHints[cand.refFrame[1]], hdr.OrderHint))
+			kern.AV1WAvg(dst, y*stride+x, stride, t.tmp[0][:w*h], t.tmp[1][:w*h], w, h, fwd)
+		}
+	} else {
+		for refList := range n {
+			pred := t.preds[refList][:w*h]
+			if m := models[refList]; m != nil {
+				warpPredict(pred, w, h, &rps[refList], m, x, y, subX, subY, rnd)
+				continue
+			}
+			mv := cand.mv[refList]
+			sc := scs[refList]
+			sx, sy := sc.start(x, y, subX, subY, int(mv[0]), int(mv[1]))
+			blockInterPrediction(&t.ms, pred, &rps[refList], sx, sy, sc.stepX, sc.stepY, w, h, int(cand.interp[1]), int(cand.interp[0]), rnd)
+		}
+		dst := pix[y*stride+x:]
+		p0, p1 := t.preds[0][:w*h], t.preds[1][:w*h]
+		switch blend {
+		case blendPut:
+			putInterPred(dst, stride, p0, w, h, bd)
+		case blendAvg:
+			putInterAvg(dst, stride, p0, p1, w, h, rnd, bd)
+		case blendDistance:
+			fwd, bck := distanceWeights(relDist(f.seq, hdr.OrderHints[cand.refFrame[0]], hdr.OrderHint),
+				relDist(f.seq, hdr.OrderHints[cand.refFrame[1]], hdr.OrderHint))
+			putInterDistance(dst, stride, p0, p1, w, h, fwd, bck, rnd, bd)
+		case blendInterIntra:
+			if b.compoundType == compoundWedge {
+				bw := 4 * int(num4x4BlocksWide[b.miSize])
+				maskBlendInterIntra(dst, stride, p0, wedgeMasks[b.miSize][0][b.wedgeIndex], bw, w, h, subX, subY, rnd, bd)
+			} else {
+				interIntraMask(t.mask[:w*h], b.interintraMode, w, h)
+				maskBlendInterIntra(dst, stride, p0, t.mask[:w*h], w, w, h, 0, 0, rnd, bd)
+			}
+		default:
+			bw := 4 * int(num4x4BlocksWide[b.miSize])
+			mask := t.mask[:]
+			if b.compoundType == compoundWedge {
+				mask = wedgeMasks[b.miSize][b.wedgeSign][b.wedgeIndex]
+			} else if plane == 0 {
+				diffWeightMask(mask, p0, p1, w, h, b.maskType == 1, rnd, bd)
+			}
+			maskBlend(dst, stride, p0, p1, mask, bw, w, h, subX, subY, rnd, bd)
+		}
 	}
 	if b.motionMode == motionObmc {
 		t.overlappedMC(plane, w, h)
