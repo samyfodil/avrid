@@ -1,0 +1,396 @@
+package h264
+
+import "unsafe"
+
+// mcTmp holds the intermediate values of an interpolation.
+type mcTmp struct {
+	edge [21 * 21]uint16        // reference samples gathered past the picture's edges
+	mid  [21 * 16]int32         // horizontal half-sample sums, before rounding
+	pred [2][3 * 16 * 16]uint16 // the predictions of a partition from each list
+}
+
+func tap6(a, b, c, d, e, f int32) int32 { return a - 5*b + 20*c + 20*d - 5*e + f }
+
+// lumaMC interpolates a w×h luma block at quarter-sample offset (fx, fy)
+// from the integer position src[so] (8.4.2.2.1), into dst.
+func lumaMC[T pixel](dst []T, do, ds int, src []T, so, ss, w, h, fx, fy int, max int32, t *mcTmp) {
+	if fx == 0 && fy == 0 {
+		for y := range h {
+			copy(dst[do+y*ds:do+y*ds+w], src[so+y*ss:so+y*ss+w])
+		}
+		return
+	}
+	px := func(x, y int) int32 { return int32(src[so+y*ss+x]) }
+	hb := func(x, y int) int32 { // b, the half sample right of (x, y)
+		return clip((tap6(px(x-2, y), px(x-1, y), px(x, y), px(x+1, y), px(x+2, y), px(x+3, y))+16)>>5, max)
+	}
+	vh := func(x, y int) int32 { // h, the half sample below (x, y)
+		return clip((tap6(px(x, y-2), px(x, y-1), px(x, y), px(x, y+1), px(x, y+2), px(x, y+3))+16)>>5, max)
+	}
+	needJ := fx == 2 && fy != 0 || fy == 2 && fx != 0
+	if needJ {
+		// mid[(y+2)*16+x] is b1 at row y.
+		for y := -2; y < h+3; y++ {
+			for x := range w {
+				t.mid[(y+2)*16+x] = tap6(px(x-2, y), px(x-1, y), px(x, y), px(x+1, y), px(x+2, y), px(x+3, y))
+			}
+		}
+	}
+	jc := func(x, y int) int32 {
+		m := t.mid[:]
+		i := (y+2)*16 + x
+		return clip((tap6(m[i-32], m[i-16], m[i], m[i+16], m[i+32], m[i+48])+512)>>10, max)
+	}
+	for y := range h {
+		for x := range w {
+			var v int32
+			switch fy<<2 | fx {
+			case 1:
+				v = (px(x, y) + hb(x, y) + 1) >> 1
+			case 2:
+				v = hb(x, y)
+			case 3:
+				v = (px(x+1, y) + hb(x, y) + 1) >> 1
+			case 4:
+				v = (px(x, y) + vh(x, y) + 1) >> 1
+			case 8:
+				v = vh(x, y)
+			case 12:
+				v = (px(x, y+1) + vh(x, y) + 1) >> 1
+			case 5:
+				v = (hb(x, y) + vh(x, y) + 1) >> 1
+			case 7:
+				v = (hb(x, y) + vh(x+1, y) + 1) >> 1
+			case 13:
+				v = (vh(x, y) + hb(x, y+1) + 1) >> 1
+			case 15:
+				v = (vh(x+1, y) + hb(x, y+1) + 1) >> 1
+			case 10:
+				v = jc(x, y)
+			case 6:
+				v = (hb(x, y) + jc(x, y) + 1) >> 1
+			case 14:
+				v = (jc(x, y) + hb(x, y+1) + 1) >> 1
+			case 9:
+				v = (vh(x, y) + jc(x, y) + 1) >> 1
+			case 11:
+				v = (jc(x, y) + vh(x+1, y) + 1) >> 1
+			}
+			dst[do+y*ds+x] = T(v)
+		}
+	}
+}
+
+// chromaMC interpolates a w×h chroma block at eighth-sample offset (fx,
+// fy) (8.4.2.2.2).
+func chromaMC[T pixel](dst []T, do, ds int, src []T, so, ss, w, h, fx, fy int) {
+	a := int32((8 - fx) * (8 - fy))
+	b := int32(fx * (8 - fy))
+	c := int32((8 - fx) * fy)
+	e := int32(fx * fy)
+	for y := range h {
+		r0 := src[so+y*ss:]
+		r1 := src[so+(y+1)*ss:]
+		for x := range w {
+			var v int32
+			if e != 0 || b != 0 {
+				v = a*int32(r0[x]) + b*int32(r0[x+1]) + c*int32(r1[x]) + e*int32(r1[x+1])
+			} else if c != 0 {
+				v = a*int32(r0[x]) + c*int32(r1[x])
+			} else {
+				v = a * int32(r0[x])
+			}
+			dst[do+y*ds+x] = T((v + 32) >> 6)
+		}
+	}
+}
+
+// refPlane is a plane of a reference frame or field as MC reads it.
+type refPlane[T pixel] struct {
+	s      []T
+	off    int // sample (0, 0)
+	stride int
+	w, h   int
+}
+
+func refPlaneOf[T pixel](r *ref, c int, d *Decoder) refPlane[T] {
+	p := r.pic
+	s := planeAs[T](p, c)
+	stride := p.stride[c] >> d.pixShift
+	w := p.f.mbW * 16
+	h := p.planeH[c]
+	if c > 0 {
+		w = d.cw * p.f.mbW
+	}
+	rp := refPlane[T]{s: s, stride: stride, w: w, h: h}
+	if r.structure != picFrame {
+		if r.structure == picBottom {
+			rp.off = stride
+		}
+		rp.stride *= 2
+		rp.h /= 2
+	}
+	return rp
+}
+
+// fetch gives the samples of p from (x, y), w×h of them, as src and its
+// offset and stride: p itself where they lie inside it, a copy whose
+// samples past its edges repeat its edges otherwise.
+func fetch[T pixel](p *refPlane[T], x, y, w, h int, t *mcTmp) ([]T, int, int) {
+	if x >= 0 && y >= 0 && x+w <= p.w && y+h <= p.h {
+		return p.s, p.off + y*p.stride + x, p.stride
+	}
+	e := asT[T](t.edge[:])
+	for j := range h {
+		yy := min(max(y+j, 0), p.h-1)
+		row := p.s[p.off+yy*p.stride:]
+		for i := range w {
+			e[j*w+i] = row[min(max(x+i, 0), p.w-1)]
+		}
+	}
+	return e, 0, w
+}
+
+func asT[T pixel](b []uint16) []T {
+	var z T
+	n := len(b) * 2 / int(unsafe.Sizeof(z))
+	return unsafe.Slice((*T)(unsafe.Pointer(unsafe.SliceData(b))), n)
+}
+
+// interMB predicts an inter macroblock, a partition at a time, as
+// FFmpeg's hl_motion does.
+func interMB[T pixel](d *Decoder, planes [3][]T, off, stride [3]int, max int32) {
+	s := &d.s
+	switch {
+	case s.typ&mb16x16 != 0:
+		mcPart(d, planes, off, stride, 0, 0, 4, 4, max)
+	case s.typ&mb16x8 != 0:
+		mcPart(d, planes, off, stride, 0, 0, 4, 2, max)
+		mcPart(d, planes, off, stride, 0, 2, 4, 2, max)
+	case s.typ&mb8x16 != 0:
+		mcPart(d, planes, off, stride, 0, 0, 2, 4, max)
+		mcPart(d, planes, off, stride, 2, 0, 2, 4, max)
+	default:
+		for i := range 4 {
+			x, y := (i&1)*2, (i>>1)*2
+			switch st := s.sub[i]; {
+			case st&mb16x16 != 0:
+				mcPart(d, planes, off, stride, x, y, 2, 2, max)
+			case st&mb16x8 != 0:
+				mcPart(d, planes, off, stride, x, y, 2, 1, max)
+				mcPart(d, planes, off, stride, x, y+1, 2, 1, max)
+			case st&mb8x16 != 0:
+				mcPart(d, planes, off, stride, x, y, 1, 2, max)
+				mcPart(d, planes, off, stride, x+1, y, 1, 2, max)
+			default:
+				for j := range 4 {
+					mcPart(d, planes, off, stride, x+j&1, y+j>>1, 1, 1, max)
+				}
+			}
+		}
+	}
+}
+
+// mcPart predicts the partition of bw×bh 4×4 blocks at block (bx, by)
+// (8.4.2).
+func mcPart[T pixel](d *Decoder, planes [3][]T, off, stride [3]int, bx, by, bw, bh int, max int32) {
+	s := &d.s
+	t := &d.mc
+	field := d.structure != picFrame || s.mbField
+	idx := c8(bx, by)
+	var refs [2]int
+	n := 0
+	for l := range 2 {
+		refs[l] = -1
+		if l >= s.sh.listCount {
+			continue
+		}
+		r := int(s.refCache[l][idx])
+		if r < 0 {
+			continue
+		}
+		if s.mbaff && s.mbField {
+			r = (16 + r) ^ (s.mbY & 1)
+		}
+		refs[l] = r
+		n++
+	}
+	if n == 0 {
+		return
+	}
+	x := s.mbX*16 + bx*4
+	y := by * 4
+	if field {
+		y += s.mbY >> 1 * 16
+	} else {
+		y += s.mbY * 16
+	}
+	w, h := bw*4, bh*4
+	cw, ch := w/2, h/2
+	switch d.chroma {
+	case 2:
+		ch = h
+	case 3:
+		cw, ch = w, h
+	}
+	for l := range 2 {
+		r := refs[l]
+		if r < 0 {
+			continue
+		}
+		ref := &s.refList[l][r]
+		if ref.pic == nil {
+			return
+		}
+		mv := s.mvCache[l][idx]
+		pred := asT[T](t.pred[l][:])
+		mx, my := int(mv[0]), int(mv[1])
+		lp := refPlaneOf[T](ref, 0, d)
+		lumaBlock(pred, &lp, x, y, w, h, mx, my, max, t)
+		if d.chroma == 3 {
+			for c := 1; c < 3; c++ {
+				cp := refPlaneOf[T](ref, c, d)
+				lumaBlock(pred[c*256:], &cp, x, y, w, h, mx, my, max, t)
+			}
+			continue
+		}
+		if d.chroma == 0 {
+			continue
+		}
+		// Chroma positions in eighths of a chroma sample across, and
+		// down for 4:2:0; 4:2:2 has luma's rows (8.4.1.4, 8.4.2.2.2).
+		ax, ay := x*4+mx, y*4+my
+		var iy, fy int
+		if d.chroma == 1 {
+			if field {
+				ay += 2 * ((s.mbY & 1) - (ref.structure - 1))
+			}
+			iy, fy = ay>>3, ay&7
+		} else {
+			iy, fy = ay>>2, (ay&3)<<1
+		}
+		for c := 1; c < 3; c++ {
+			cp := refPlaneOf[T](ref, c, d)
+			src, so, ss := fetch(&cp, ax>>3, iy, cw+1, ch+1, t)
+			chromaMC(pred, c*256, cw, src, so, ss, cw, ch, ax&7, fy)
+		}
+	}
+	wt := &s.sh.wt
+	p0 := asT[T](t.pred[0][:])
+	p1 := asT[T](t.pred[1][:])
+	planeOff := func(c int) int {
+		if c == 0 || d.chroma == 3 {
+			return off[c] + by*4*stride[c] + bx*4
+		}
+		if d.chroma == 2 {
+			return off[c] + by*4*stride[c] + bx*2
+		}
+		return off[c] + by*2*stride[c] + bx*2
+	}
+	np := 3
+	if d.chroma == 0 {
+		np = 1
+	}
+	bd := d.bitDepth
+	for c := range np {
+		pw, ph := w, h
+		if c > 0 {
+			pw, ph = cw, ch
+		}
+		po := c * 256
+		dst, do, ds := planes[c], planeOff(c), stride[c]
+		chromaW := c > 0 && d.chroma != 3
+		denom := wt.lumaDenom
+		if chromaW {
+			denom = wt.chromaDenom
+		}
+		weightOf := func(l, r int) (int32, int32) {
+			var v [2]int16
+			if chromaW {
+				v = wt.chroma[l][r][c-1]
+			} else {
+				v = wt.luma[l][r]
+			}
+			return int32(v[0]), int32(v[1]) << (bd - 8)
+		}
+		switch {
+		case n == 2 && wt.use == 2:
+			w0 := int32(s.implicit[refs[0]][refs[1]][s.mbY&1])
+			biweight(dst, do, ds, p0[po:], p1[po:], pw, ph, 5, w0, 64-w0, 0, max)
+		case n == 2 && wt.use == 1:
+			w0, o0 := weightOf(0, refs[0])
+			w1, o1 := weightOf(1, refs[1])
+			biweight(dst, do, ds, p0[po:], p1[po:], pw, ph, denom, w0, w1, (o0+o1+1)>>1, max)
+		case n == 2:
+			for j := range ph {
+				row := dst[do+j*ds : do+j*ds+pw]
+				a, b := p0[po+j*pw:], p1[po+j*pw:]
+				for i := range row {
+					row[i] = T((int32(a[i]) + int32(b[i]) + 1) >> 1)
+				}
+			}
+		default:
+			l := 0
+			if refs[0] < 0 {
+				l = 1
+			}
+			p := asT[T](t.pred[l][:])[po:]
+			if wt.use == 1 {
+				w0, o0 := weightOf(l, refs[l])
+				weight(dst, do, ds, p, pw, ph, denom, w0, o0, max)
+				continue
+			}
+			for j := range ph {
+				copy(dst[do+j*ds:do+j*ds+pw], p[j*pw:j*pw+pw])
+			}
+		}
+	}
+}
+
+// lumaBlock predicts a w×h block from luma-like plane p at (x, y) moved
+// by the quarter-sample vector (mx, my), into pred, w apart.
+func lumaBlock[T pixel](pred []T, p *refPlane[T], x, y, w, h, mx, my int, max int32, t *mcTmp) {
+	fx, fy := mx&3, my&3
+	x += mx >> 2
+	y += my >> 2
+	x0, x1, y0, y1 := x, x+w, y, y+h
+	if fx != 0 {
+		x0, x1 = x-2, x+w+3
+	}
+	if fy != 0 {
+		y0, y1 = y-2, y+h+3
+	}
+	src, so, ss := fetch(p, x0, y0, x1-x0, y1-y0, t)
+	so += (x - x0) + (y-y0)*ss
+	lumaMC(pred, 0, w, src, so, ss, w, h, fx, fy, max, t)
+}
+
+// weight is the explicit weighted prediction of one list (8.4.2.3.2).
+func weight[T pixel](dst []T, do, ds int, p []T, w, h, denom int, wt, o, max int32) {
+	for j := range h {
+		row := dst[do+j*ds : do+j*ds+w]
+		a := p[j*w:]
+		for i := range row {
+			var v int32
+			if denom >= 1 {
+				v = (int32(a[i])*wt+int32(1)<<(denom-1))>>denom + o
+			} else {
+				v = int32(a[i])*wt + o
+			}
+			row[i] = T(clip(v, max))
+		}
+	}
+}
+
+// biweight is the weighted prediction of two lists (8.4.2.3.2), o the
+// sum of their offsets halved.
+func biweight[T pixel](dst []T, do, ds int, p0, p1 []T, w, h, denom int, w0, w1, o, max int32) {
+	for j := range h {
+		row := dst[do+j*ds : do+j*ds+w]
+		a, b := p0[j*w:], p1[j*w:]
+		for i := range row {
+			v := (int32(a[i])*w0+int32(b[i])*w1+int32(1)<<denom)>>(denom+1) + o
+			row[i] = T(clip(v, max))
+		}
+	}
+}
