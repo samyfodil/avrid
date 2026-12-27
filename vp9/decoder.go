@@ -47,6 +47,11 @@ type Frame struct {
 	FullRange  bool
 	Tag        int64
 	Key        bool
+	// Slot is the buffer the frame is in, which an Accelerator decoded it
+	// into; its planes are then nil, and RenderW and RenderH its
+	// render_size.
+	Slot             int
+	RenderW, RenderH int
 }
 
 // ChromaFormat is the frame's chroma format as H.264 numbers them: 1
@@ -90,6 +95,8 @@ type frameBuf struct {
 	ssy     int
 	cs      int
 	full    bool
+	renderW int // with an Accelerator, render_size
+	renderH int
 	mvs     []mvRef
 	refs    int
 	key     bool
@@ -103,7 +110,11 @@ type Decoder struct {
 	// Memory, if set, is where the decoder keeps its frames and tables,
 	// which hold no Go pointers.
 	Memory *pagemem.Memory
-	ctxA   pagemem.Arena // tables of the frame size
+	// Accel, if set, decodes the frames, the decoder only parsing their
+	// headers and keeping the reference slots.
+	Accel Accelerator
+	hw    hwState
+	ctxA  pagemem.Arena // tables of the frame size
 
 	maxPixels int
 
@@ -407,10 +418,16 @@ func (d *Decoder) decodeFrame(data []byte) (int, error) {
 	if h.showExisting {
 		d.cur = d.refMap[h.existing]
 		d.bufs[d.cur].tag = d.tag
+		if d.Accel != nil && !d.hw.decoded[d.cur] {
+			h.show = false
+		}
 		if h.profile <= 2 {
 			return 1, nil
 		}
 		return 2, nil
+	}
+	if d.Accel != nil {
+		return d.accelFrame(data, r.bytes())
 	}
 	data = data[r.bytes():]
 	if h.firstSize > len(data) {
@@ -466,6 +483,9 @@ func (d *Decoder) resize(w, h int) error {
 	d.h.w, d.h.h = w, h
 	d.miCols, d.miRows = (w+7)>>3, (h+7)>>3
 	d.sbCols, d.sbRows = (d.miCols+7)>>3, (d.miRows+7)>>3
+	if d.Accel != nil {
+		return nil
+	}
 	if d.Memory != nil {
 		if d.ctxA.Memory() == nil {
 			d.ctxA.Init(d.Memory)
@@ -524,6 +544,12 @@ func (d *Decoder) allocCur() error {
 		}
 	}
 	b := &d.bufs[d.cur]
+	if d.Accel != nil {
+		b.w, b.h, b.renderW, b.renderH = h.w, h.h, h.renderW, h.renderH
+		b.depth, b.ssx, b.ssy = h.depth, h.ssx, h.ssy
+		b.cs, b.full = h.colorSpace, h.fullRange
+		return nil
+	}
 	alW, alH := (h.w+7)&^7, (h.h+7)&^7
 	sbW, sbH := d.sbCols*64, d.sbRows*64
 	ps := 1
@@ -586,6 +612,7 @@ func (d *Decoder) Frame(int) Frame {
 		YStride: b.stride[0] * ps, CStride: b.stride[1] * ps,
 		W: b.w, H: b.h, SubX: b.ssx, SubY: b.ssy, BitDepth: b.depth,
 		ColorSpace: b.cs, FullRange: b.full, Tag: b.tag, Key: b.key,
+		Slot: d.out, RenderW: b.renderW, RenderH: b.renderH,
 	}
 }
 
@@ -594,8 +621,8 @@ func (d *Decoder) Frame(int) Frame {
 func (d *Decoder) Reset() {
 	var s savedArenas
 	d.saveArenas(&s)
-	m, max, tiles := d.Memory, d.maxPixels, d.tiles
-	*d = Decoder{Memory: m, maxPixels: max, tiles: tiles}
+	m, max, tiles, acc := d.Memory, d.maxPixels, d.tiles, d.Accel
+	*d = Decoder{Memory: m, maxPixels: max, tiles: tiles, Accel: acc}
 	d.restoreArenas(&s)
 }
 

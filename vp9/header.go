@@ -48,6 +48,7 @@ type header struct {
 	refreshCtx   bool
 	parallel     bool
 	ctxIdx       int
+	ctxRead      int // frame_context_idx as read, before past independence
 	lfLevel      int
 	sharpness    int
 	baseQ        int
@@ -233,6 +234,7 @@ func (d *Decoder) readUncompressed(r *bitReader) error {
 		h.refreshCtx, h.parallel = false, true
 	}
 	h.ctxIdx = r.lit(2)
+	h.ctxRead = h.ctxIdx
 	if h.intraOnlyFrame() || h.errorRes {
 		d.setupPastIndependence()
 	}
