@@ -1,5 +1,7 @@
 package vp9
 
+import "github.com/samyfodil/avrid/kern"
+
 // Block sizes, BLOCK_*.
 const (
 	block4x4 = iota
@@ -501,7 +503,11 @@ func (t *tileDec[T]) inverse(dst []T, stride, tx, txType, eob int) {
 	case eob == 1 && (txType == 0 || tx == 3):
 		inverseDC(dst, stride, t.coef[0], tx, d.h.depth)
 	default:
-		inverseTransform(dst, stride, t.coef[:16<<(2*tx)], tx, txType, txRows(tx, txType, eob), d.h.depth, &t.txTmp)
+		if b, ok := bytesOf(dst); ok && tx <= 1 && txType == 0 {
+			kern.VP9Idct(b, 0, stride, t.coef[:16<<(2*tx)], 4<<tx)
+		} else {
+			inverseTransform(dst, stride, t.coef[:16<<(2*tx)], tx, txType, txRows(tx, txType, eob), d.h.depth, &t.txTmp)
+		}
 	}
 	scan, _ := scanOf(tx, txType)
 	for _, s := range scan[:eob] {

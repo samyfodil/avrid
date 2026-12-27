@@ -20,3 +20,11 @@ func vp9ConvV(dst *byte, ds int, src *byte, ss, w, h int, taps uint64, avg int)
 //
 //go:noescape
 func vp9LF(s *byte, across, along, kind int, thr uint64, scratch *byte)
+
+// vp9Idct4 and vp9Idct8 are VP9Idct on a 4×4 and an 8×8 block at dst.
+//
+//go:noescape
+func vp9Idct4(dst *byte, stride int, coef *int32)
+
+//go:noescape
+func vp9Idct8(dst *byte, stride int, coef *int32)
