@@ -40,43 +40,62 @@ func (f *frameDec[T]) project(src, dstSign int) bool {
 	}
 	w8, h8 := f.miCols>>1, f.miRows>>1
 	refToCur := relDist(f.seq, h.OrderHints[src], h.OrderHint)
-	var refToDst [refsPerFrame]int
-	for dst := LastFrame; dst <= AltrefFrame; dst++ {
-		refToDst[dst-LastFrame] = relDist(f.seq, h.OrderHint, h.OrderHints[dst])
+	if abs(refToCur) > maxFrameDistance {
+		return true
+	}
+	// The projection's factors, numerator times Div_Mult of the
+	// denominator, for each reference of the source frame's blocks: to
+	// the current frame and to each of its references (7.9.3).
+	var curF [refsPerFrame + 1]int64
+	var dstF [refsPerFrame + 1][refsPerFrame]int64
+	var use [refsPerFrame + 1]bool
+	for srcRef := LastFrame; srcRef <= AltrefFrame; srcRef++ {
+		refOffset := relDist(f.seq, h.OrderHints[src], r.hdr.OrderHints[srcRef])
+		if refOffset <= 0 || refOffset > maxFrameDistance {
+			continue
+		}
+		use[srcRef] = true
+		curF[srcRef] = mvFactor(refToCur*dstSign, refOffset)
+		for dst := LastFrame; dst <= AltrefFrame; dst++ {
+			dstF[srcRef][dst-LastFrame] = mvFactor(relDist(f.seq, h.OrderHint, h.OrderHints[dst]), refOffset)
+		}
 	}
 	for y8 := range h8 {
 		for x8 := range w8 {
 			i := y8*w8 + x8
 			srcRef := int(r.mfRef[i])
-			if srcRef <= IntraFrame {
-				continue
-			}
-			refOffset := relDist(f.seq, h.OrderHints[src], r.hdr.OrderHints[srcRef])
-			if abs(refToCur) > maxFrameDistance || abs(refOffset) > maxFrameDistance || refOffset <= 0 {
+			if srcRef <= IntraFrame || !use[srcRef] {
 				continue
 			}
 			mv := r.mfMv[i]
-			projMv := mvProjection(mv, refToCur*dstSign, refOffset)
+			projMv := mvProject(mv, curF[srcRef])
 			posY8, okY := projectPos(y8, int(projMv[0]), dstSign, h8, 0)
 			posX8, okX := projectPos(x8, int(projMv[1]), dstSign, w8, 8)
 			if !okY || !okX {
 				continue
 			}
-			for d := range refsPerFrame {
-				f.motionFieldMvs[d][posY8*w8+posX8] = mvProjection(mv, refToDst[d], refOffset)
+			for d, f8 := range &dstF[srcRef] {
+				f.motionFieldMvs[d][posY8*w8+posX8] = mvProject(mv, f8)
 			}
 		}
 	}
 	return true
 }
 
-// mvProjection is the get MV projection process (7.9.3).
-func mvProjection(mv mvec, numerator, denominator int) mvec {
+// mvFactor is the numerator times Div_Mult of the denominator of the get
+// MV projection process (7.9.3).
+func mvFactor(numerator, denominator int) int64 {
 	den := min(maxFrameDistance, denominator)
 	num := min(max(numerator, -maxFrameDistance), maxFrameDistance)
+	return int64(num) * int64(divMult[den])
+}
+
+// mvProject is the get MV projection process (7.9.3) with the factor
+// mvFactor gives.
+func mvProject(mv mvec, factor int64) mvec {
 	var p mvec
 	for i := range mv {
-		scaled := round2Signed64(int64(mv[i])*int64(num)*int64(divMult[den]), 14)
+		scaled := round2Signed64(int64(mv[i])*factor, 14)
 		p[i] = int32(min(max(scaled, -(1<<14)+1), 1<<14-1))
 	}
 	return p

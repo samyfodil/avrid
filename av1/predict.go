@@ -229,11 +229,20 @@ func (t *tileDec[T]) mcSource(rp *refPlane[T], x0, y0, w, h int) (src []byte, so
 		return asBytes(rp.pix), y0*rp.stride + x0, rp.stride
 	}
 	es := w + 7
+	x := x0 - 3
+	cs := min(max(-x, 0), es)
+	ce := max(min(rp.lastX+1-x, es), cs)
 	for r := range h + 7 {
-		row := rp.pix[mcClip3(0, rp.lastY, y0-3+r)*rp.stride:]
+		row := rp.pix[mcClip3(0, rp.lastY, y0-3+r)*rp.stride:][:rp.lastX+1]
 		e := t.emu[r*es : r*es+es]
-		for c := range e {
-			e[c] = row[mcClip3(0, rp.lastX, x0-3+c)]
+		for c := range e[:cs] {
+			e[c] = row[0]
+		}
+		if cs < ce {
+			copy(e[cs:ce], row[x+cs:])
+		}
+		for c := ce; c < es; c++ {
+			e[c] = row[rp.lastX]
 		}
 	}
 	return asBytes(t.emu[:]), 3*es + 3, es

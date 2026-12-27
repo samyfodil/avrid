@@ -106,7 +106,7 @@ type tileDec[T pixel] struct {
 	ms         interScratch
 	preds      [2][128 * 128]int32
 	tmp        [2][128 * 128]int16
-	emu        [135 * 135]T
+	emu        [135*135 + 16]T
 	obmcPred   [128 * 32]int32
 	mask       [128 * 128]uint8
 
