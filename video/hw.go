@@ -100,20 +100,62 @@ func HWDecodes(mode HWMode, c media.Codec, profile int) bool {
 	return a != nil && mode != HWOff && a.Decodes(c, profile)
 }
 
+// Platform is what the hardware decodes, as mode lets players use it, for
+// media.CanPlayTypeOn.
+func Platform(mode HWMode) media.Platform {
+	if current() == nil || mode == HWOff {
+		return nil
+	}
+	return func(c media.Codec, profile int) bool { return HWDecodes(mode, c, profile) }
+}
+
+// PlaysOn reports whether track t's frames decode here, in software or on
+// hardware as mode has it.
+func PlaysOn(t *media.Track, mode HWMode) bool {
+	return Plays(t.Codec) || HWDecodes(mode, t.Codec, profileOf(t))
+}
+
+// profileOf is the profile_idc of a track's decoder configuration: an
+// avcC's AVCProfileIndication or an hvcC's general_profile_idc; -1 if it
+// has none.
+func profileOf(t *media.Track) int {
+	switch c := t.Private; {
+	case t.Codec == media.H264 && len(c) > 1:
+		return int(c[1])
+	case t.Codec == media.HEVC && len(c) > 1:
+		return int(c[1] & 31)
+	}
+	return -1
+}
+
 // errHW is a hardware decoder's failure, which the player meets by
 // decoding in software.
 var errHW = errors.New("video: hardware decoder failed")
 
 // newDecoder is a codec for track t, on hardware as mode has it, else in
-// software.
+// software: DecoderSelector tries the decoders in their priority, and the
+// first that takes the track decodes it.
 func newDecoder(f *media.File, t *media.Track, mem *pagemem.Memory, mode HWMode) codec {
 	soft := func() codec { return newCodec(f, t, mem) }
-	if a := current(); a != nil && (mode == HWOn || mode == HWAuto && t.Height >= softwareCutoff) {
-		if hw, err := a.Decoder(t); err == nil {
-			return &hwCodec{hw: hw, accel: a, track: t, guess: f.Container != "", soft: soft}
+	hw := func() codec {
+		a := current()
+		if a == nil || mode == HWOff {
+			return nil
 		}
+		d, err := a.Decoder(t)
+		if err != nil {
+			return nil
+		}
+		return &hwCodec{hw: d, accel: a, track: t, guess: f.Container != "", soft: soft}
 	}
-	return soft()
+	first, second := hw, soft
+	if mode == HWAuto && t.Height < softwareCutoff {
+		first, second = soft, hw
+	}
+	if c := first(); c != nil {
+		return c
+	}
+	return second()
 }
 
 type hwCodec struct {
@@ -199,6 +241,7 @@ func (p *Player) fallBack() bool {
 	}
 	soft := h.soft()
 	if soft == nil {
+		h.release()
 		return false
 	}
 	h.release()

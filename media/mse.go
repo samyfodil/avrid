@@ -45,7 +45,7 @@ var mseTypes = map[string][]mseCodec{
 	"video/webm": {{"vp8", nil}, {"vp9", nil}, {"vp09.*", nil}, {"av01.*", nil}, {"vorbis", nil}, {"opus", nil}, {"Opus", nil}},
 	"audio/webm": {{"vorbis", nil}, {"opus", nil}, {"Opus", nil}},
 	"audio/mpeg": {{"", nil}},
-	"video/mp4":  cat(mseFLAC, mseOpus, []mseCodec{{"vp09.*", nil}}, mseH264, mseAAC, []mseCodec{{"av01.*", nil}}),
+	"video/mp4":  cat(mseFLAC, mseOpus, []mseCodec{{"vp09.*", nil}}, mseH264, mseAAC, []mseCodec{{"hev1.*", nil}, {"hvc1.*", nil}, {"av01.*", nil}}),
 	"audio/mp4":  cat(mseFLAC, mseOpus, mseAAC),
 	"audio/aac":  {{"", nil}},
 	"video/mp2t": cat(mseH264, []mseCodec{{"mp4a.69", nil}, {"mp4a.6B", nil}}, mseAAC),
@@ -54,7 +54,11 @@ var mseTypes = map[string][]mseCodec{
 // IsTypeSupported is MediaSource.isTypeSupported(t), as
 // MediaSource::IsTypeSupportedInternal has it: a type the element may play
 // whose codecs, all named, Chrome has a stream parser for.
-func IsTypeSupported(t string) bool {
+func IsTypeSupported(t string) bool { return IsTypeSupportedOn(t, nil) }
+
+// IsTypeSupportedOn is IsTypeSupported on a machine whose hardware
+// decodes what hw says.
+func IsTypeSupportedOn(t string, hw Platform) bool {
 	typ, codecs := contentType(t)
 	if t == "" || typ == "" {
 		return false
@@ -68,7 +72,7 @@ func IsTypeSupported(t string) bool {
 		}
 		return true
 	}
-	if CanPlayType(t) == No {
+	if CanPlayTypeOn(t, hw) == No {
 		return false
 	}
 	return parserTakes(typ, ids)

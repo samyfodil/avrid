@@ -80,7 +80,7 @@ func NewPlayer(f *media.File, ti int, mem *pagemem.Memory) *Player {
 // NewPlayerOn is NewPlayer decoding on hardware as mode has it.
 func NewPlayerOn(f *media.File, ti int, mem *pagemem.Memory, mode HWMode) *Player {
 	t := &f.Tracks[ti]
-	if t.Kind != media.Video || !Plays(t.Codec) {
+	if t.Kind != media.Video || !PlaysOn(t, mode) {
 		return nil
 	}
 	dec := newDecoder(f, t, mem, mode)

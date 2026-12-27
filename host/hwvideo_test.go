@@ -2,6 +2,8 @@ package host
 
 import (
 	"bytes"
+	"crypto/md5"
+	"encoding/hex"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -10,6 +12,7 @@ import (
 
 	"github.com/samyfodil/avrid/h264"
 	"github.com/samyfodil/avrid/media"
+	"github.com/samyfodil/avrid/pagemem"
 	"github.com/samyfodil/avrid/video"
 )
 
@@ -179,4 +182,160 @@ func hwFrames(acc video.Accelerator, aus [][]byte) ([]h264Pic, error) {
 	}
 	take()
 	return out, nil
+}
+
+// TestHardwareClips decodes the clips of testdata on the machine's
+// hardware where it takes them, and checks each picture's samples against
+// FFmpeg's decode, in ffmpeg's framemd5 files.
+func TestHardwareClips(t *testing.T) {
+	acc := VideoAccelerator()
+	if acc == nil {
+		t.Skip("no hardware video decoder")
+	}
+	clips, _ := filepath.Glob("testdata/*.mp4")
+	for _, clip := range clips {
+		name := strings.TrimSuffix(clip, ".mp4")
+		b, err := os.ReadFile(clip)
+		if err != nil {
+			t.Fatal(err)
+		}
+		f, err := media.Open(b)
+		if err != nil {
+			t.Fatal(err)
+		}
+		tr := &f.Tracks[0]
+		dec, err := acc.Decoder(tr)
+		if err != nil {
+			t.Logf("%s: no hardware decoder: %v", name, err)
+			continue
+		}
+		var got []string
+		take := func() {
+			for i := range dec.Pictures() {
+				got = append(got, hwMD5(dec.Picture(i)))
+			}
+		}
+		for i, fr := range f.Frames {
+			if err := dec.Decode(fr.Data, i, fr.PTS); err != nil {
+				t.Fatalf("%s: frame %d: %v", name, i, err)
+			}
+			take()
+		}
+		if err := dec.Flush(); err != nil {
+			t.Fatalf("%s: flush: %v", name, err)
+		}
+		take()
+		dec.Close()
+		want := md5s(t, name+".md5")
+		if len(got) != len(want) {
+			t.Errorf("%s: %d pictures, FFmpeg %d", name, len(got), len(want))
+			continue
+		}
+		for i := range got {
+			if got[i] != want[i] {
+				t.Errorf("%s: picture %d: md5 %s, FFmpeg %s", name, i, got[i], want[i])
+				break
+			}
+		}
+	}
+}
+
+// hwMD5 hashes a picture's planes as ffmpeg's framemd5 does, 16-bit
+// samples little-endian with their value in the low bits.
+func hwMD5(p video.HWPicture) string {
+	h := md5.New()
+	bps := 1
+	if p.Depth > 8 {
+		bps = 2
+	}
+	shift := 0
+	if p.MSB {
+		shift = 16 - p.Depth
+	}
+	row := func(src []byte, n, step, off int) {
+		out := make([]byte, 0, n*bps)
+		for x := range n {
+			i := (x*step + off) * bps
+			if bps == 1 {
+				out = append(out, src[i])
+				continue
+			}
+			v := (uint16(src[i]) | uint16(src[i+1])<<8) >> shift
+			out = append(out, byte(v), byte(v>>8))
+		}
+		h.Write(out)
+	}
+	for y := range p.H {
+		row(p.Y[y*p.YStride:], p.W, 1, 0)
+	}
+	cw, ch := (p.W+1)/2, (p.H+1)/2
+	for c := range 2 {
+		for y := range ch {
+			if p.V == nil {
+				row(p.U[y*p.CStride:], cw, 2, c)
+			} else {
+				row([][]byte{p.U, p.V}[c][y*p.CStride:], cw, 1, 0)
+			}
+		}
+	}
+	return hex.EncodeToString(h.Sum(nil))
+}
+
+func md5s(t *testing.T, path string) []string {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out []string
+	for _, l := range strings.Split(string(b), "\n") {
+		if f := strings.Split(l, ","); len(f) == 6 && !strings.HasPrefix(l, "#") {
+			out = append(out, strings.TrimSpace(f[5]))
+		}
+	}
+	return out
+}
+
+// TestHardwarePlayer plays the clips of testdata through a player on the
+// machine's hardware and checks its pictures against FFmpeg's decode.
+func TestHardwarePlayer(t *testing.T) {
+	acc := VideoAccelerator()
+	if acc == nil {
+		t.Skip("no hardware video decoder")
+	}
+	video.SetAccelerator(acc)
+	defer video.SetAccelerator(nil)
+	clips, _ := filepath.Glob("testdata/*.mp4")
+	for _, clip := range clips {
+		name := strings.TrimSuffix(clip, ".mp4")
+		b, err := os.ReadFile(clip)
+		if err != nil {
+			t.Fatal(err)
+		}
+		f, err := media.Open(b)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !video.PlaysOn(&f.Tracks[0], video.HWOn) {
+			t.Logf("%s: not played here", name)
+			continue
+		}
+		mem, err := pagemem.New(1 << 26)
+		if err != nil {
+			t.Fatal(err)
+		}
+		p := video.NewPlayerOn(f, 0, mem, video.HWOn)
+		want := md5s(t, name+".md5")
+		for i := range want {
+			pic, ok := p.Picture(i)
+			if !ok {
+				t.Fatalf("%s: frame %d: %v", name, i, p.Err())
+			}
+			got := hwMD5(video.HWPicture{Y: pic.Y, U: pic.U, V: pic.V, YStride: pic.YStride, CStride: pic.CStride, W: pic.W, H: pic.H, Depth: pic.Depth})
+			if got != want[i] {
+				t.Fatalf("%s: frame %d: md5 %s, FFmpeg %s", name, i, got, want[i])
+			}
+		}
+		p.Close()
+		mem.Close()
+	}
 }

@@ -134,19 +134,30 @@ type parsedCodec struct {
 	codec     Codec
 	ambiguous bool
 	profile   int
+	idc       int // HEVC's general_profile_idc
 	level     int
 	color     bool // whether the color space is one decoders support
 }
 
+// Platform reports whether the machine's hardware decodes codec c in
+// profile, a codec string's profile_idc, as Chrome's supported profiles
+// cache has the GPU's decoders (GetSupplementalDecoderVideoProfileCache).
+// Nil is a machine with none, which Chrome on Linux without VA-API is.
+type Platform func(c Codec, profile int) bool
+
 // CanPlayType is HTMLMediaElement.canPlayType(t), as
 // HTMLMediaElement::GetSupportsType has it.
-func CanPlayType(t string) Support {
+func CanPlayType(t string) Support { return CanPlayTypeOn(t, nil) }
+
+// CanPlayTypeOn is CanPlayType on a machine whose hardware decodes what
+// hw says.
+func CanPlayTypeOn(t string, hw Platform) Support {
 	typ, codecs := contentType(t)
 	typ = strings.ToLower(typ)
 	if typ == "" || typ == "application/octet-stream" {
 		return No
 	}
-	return Format(typ, SplitCodecs(codecs))
+	return formatOn(typ, SplitCodecs(codecs), hw)
 }
 
 // contentType splits t into its type and its codecs parameter, as Blink's
@@ -205,7 +216,9 @@ func SplitCodecs(s string) []string {
 
 // Format is how sure Chrome is that it plays media type mime, lower
 // case, holding codecs, as MimeUtil::IsSupportedMediaFormat has it.
-func Format(mime string, codecs []string) Support {
+func Format(mime string, codecs []string) Support { return formatOn(mime, codecs, nil) }
+
+func formatOn(mime string, codecs []string, hw Platform) Support {
 	parsed, ok := parseCodecs(mime, codecs)
 	if !ok {
 		return No
@@ -227,7 +240,7 @@ func Format(mime string, codecs []string) Support {
 				}
 			}
 		}
-		s := codecSupport(p)
+		s := codecSupport(p, hw)
 		if s == No {
 			return No
 		}
@@ -238,9 +251,16 @@ func Format(mime string, codecs []string) Support {
 	return out
 }
 
-// codecSupport is MimeUtil::IsCodecSupported for Chrome on Linux.
-func codecSupport(p parsedCodec) Support {
+// codecSupport is MimeUtil::IsCodecSupported for Chrome on Linux, HEVC
+// as IsDecoderHevcProfileSupported has it: where the hardware decodes the
+// profile.
+func codecSupport(p parsedCodec, hw Platform) Support {
 	switch p.codec {
+	case HEVC:
+		if hw != nil && hw(HEVC, p.idc) {
+			return Probably
+		}
+		return No
 	case PCM, MP3, MPEG2AAC, MPEG4AAC, Vorbis, Opus, FLAC:
 		return Probably
 	case H264:
@@ -317,8 +337,8 @@ func parseCodec(mime, id string) (parsedCodec, bool) {
 	if p, ok := parseAVC(id); ok {
 		return p, true
 	}
-	if parseHEVC(id) {
-		return parsedCodec{codec: HEVC}, true
+	if idc, ok := parseHEVC(id); ok {
+		return parsedCodec{codec: HEVC, idc: idc, color: true}, true
 	}
 	if parseDolbyVision(id) {
 		return parsedCodec{codec: DolbyVision}, true
@@ -586,10 +606,37 @@ func validH264Level(l int) bool {
 	return l >= 10 && l <= 13 || l >= 20 && l <= 22 || l >= 30 && l <= 32 || l >= 40 && l <= 42 || l >= 50 && l <= 52 || l >= 60 && l <= 62
 }
 
-// parseHEVC reports whether id is an HEVC codec string, hev1 or hvc1
-// with its fields; Chrome on Linux has no HEVC decoder to play them with.
-func parseHEVC(id string) bool {
-	return strings.HasPrefix(id, "hev1.") || strings.HasPrefix(id, "hvc1.")
+// parseHEVC parses an HEVC codec string as ParseHEVCCodecId does
+// (ISO/IEC 14496-15 E.3), giving its general_profile_idc:
+// hev1 or hvc1, the profile space and idc, the compatibility flags in
+// hex, the tier and level, and up to six constraint bytes in hex.
+func parseHEVC(id string) (int, bool) {
+	f := strings.Split(id, ".")
+	if len(f) < 4 || len(f) > 10 || f[0] != "hev1" && f[0] != "hvc1" {
+		return 0, false
+	}
+	p := f[1]
+	if p != "" && p[0] >= 'A' && p[0] <= 'C' {
+		p = p[1:]
+	}
+	idc, err := strconv.ParseUint(p, 10, 32)
+	if err != nil || idc < 1 || idc > 11 {
+		return 0, false
+	}
+	if _, err := strconv.ParseUint(f[2], 16, 32); err != nil {
+		return 0, false
+	}
+	if t := f[3]; t == "" || t[0] != 'L' && t[0] != 'H' {
+		return 0, false
+	} else if _, err := strconv.ParseUint(t[1:], 10, 8); err != nil {
+		return 0, false
+	}
+	for _, c := range f[4:] {
+		if _, err := strconv.ParseUint(c, 16, 8); err != nil {
+			return 0, false
+		}
+	}
+	return int(idc), true
 }
 
 // parseDolbyVision reports whether id is a Dolby Vision codec string,

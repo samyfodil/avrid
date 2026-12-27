@@ -6,6 +6,7 @@ import (
 	wjs "github.com/samyfodil/warp/js"
 
 	"github.com/samyfodil/avrid/media"
+	"github.com/samyfodil/avrid/video"
 )
 
 // mseHost gives js/web/mse.js the demuxers of its MediaSources, by id,
@@ -33,7 +34,7 @@ func (r *Runtime) mseHost(set func(string, func(c wjs.FunctionCall) (wjs.Value, 
 	}
 	none := wjs.Value{}
 	set("mseSupported", func(c wjs.FunctionCall) (wjs.Value, error) {
-		return r.val(media.IsTypeSupported(c.Argument(0).String())), nil
+		return r.val(media.IsTypeSupportedOn(c.Argument(0).String(), video.Platform(r.page.HWVideo()))), nil
 	})
 	// mseURL is a blob: URL for a MediaSource, which nothing can fetch.
 	set("mseURL", func(c wjs.FunctionCall) (wjs.Value, error) {

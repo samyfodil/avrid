@@ -25,3 +25,30 @@ func TestCanPlayTypeChrome(t *testing.T) {
 		}
 	}
 }
+
+// TestCanPlayHEVC checks HEVC is played where the hardware decodes its
+// profile, as Chrome's supported profiles cache has it, and not where it
+// does not.
+func TestCanPlayHEVC(t *testing.T) {
+	main := func(c Codec, profile int) bool { return c == HEVC && profile == 1 }
+	for _, c := range []struct {
+		typ      string
+		hw       Platform
+		can, mse bool
+	}{
+		{`video/mp4; codecs="hvc1.1.6.L93.B0"`, nil, false, false},
+		{`video/mp4; codecs="hvc1.1.6.L93.B0"`, main, true, true},
+		{`video/mp4; codecs="hev1.1.6.L93.B0, mp4a.40.2"`, main, true, true},
+		{`video/mp4; codecs="hvc1.2.4.L120.B0"`, main, false, false},
+		{`video/mp4; codecs="hvc1"`, main, false, false},
+		{`video/mp4; codecs="hvc1.1.6.X93.B0"`, main, false, false},
+		{`video/webm; codecs="hvc1.1.6.L93.B0"`, main, false, false},
+	} {
+		if got := CanPlayTypeOn(c.typ, c.hw) == Probably; got != c.can {
+			t.Errorf("CanPlayTypeOn(%q) probably = %v, want %v", c.typ, got, c.can)
+		}
+		if got := IsTypeSupportedOn(c.typ, c.hw); got != c.mse {
+			t.Errorf("IsTypeSupportedOn(%q) = %v, want %v", c.typ, got, c.mse)
+		}
+	}
+}

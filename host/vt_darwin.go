@@ -25,7 +25,6 @@ const (
 	cvP010Video = 'x'<<24 | '4'<<16 | '2'<<8 | '0'
 	cvP010Full  = 'x'<<24 | 'f'<<16 | '2'<<8 | '0'
 	cvLockRead  = 1
-	vtTemporal  = 1 << 3 // kVTDecodeFrame_EnableTemporalProcessing
 	cfUTF8      = 0x08000100
 )
 
@@ -51,6 +50,10 @@ var vt struct {
 	dictCreate     func(alloc uintptr, capacity int64, keys, values uintptr) uintptr
 	dictSet        func(d, k, v uintptr) cfunc.Void
 	dataCreate     func(alloc uintptr, p *byte, n int64) uintptr
+	numberCreate   func(alloc uintptr, typ int64, v *int32) uintptr
+	arrayCreate    func(alloc uintptr, values *uintptr, n int64, callbacks uintptr) uintptr
+	arrayCallbacks uintptr
+	formatKey      uintptr
 	stringCreate   func(alloc uintptr, s *byte, enc uint32) uintptr
 	keyCallbacks   uintptr
 	valueCallbacks uintptr
@@ -109,6 +112,10 @@ func loadVT() bool {
 			vt.dictCreate = cfunc.Fn4[uintptr, uintptr, int64, uintptr, uintptr](cf, "CFDictionaryCreateMutable")
 			vt.dictSet = cfunc.Fn3[cfunc.Void, uintptr, uintptr, uintptr](cf, "CFDictionarySetValue")
 			vt.dataCreate = cfunc.Fn3[uintptr, uintptr, *byte, int64](cf, "CFDataCreate")
+			vt.numberCreate = cfunc.Fn3[uintptr, uintptr, int64, *int32](cf, "CFNumberCreate")
+			vt.arrayCreate = cfunc.Fn4[uintptr, uintptr, *uintptr, int64, uintptr](cf, "CFArrayCreate")
+			vt.arrayCallbacks = uintptr(sym(cf, "kCFTypeArrayCallBacks"))
+			vt.formatKey = deref(cv, "kCVPixelBufferPixelFormatTypeKey")
 			vt.stringCreate = cfunc.Fn3[uintptr, uintptr, *byte, uint32](cf, "CFStringCreateWithCString")
 			vt.keyCallbacks = uintptr(sym(cf, "kCFTypeDictionaryKeyCallBacks"))
 			vt.valueCallbacks = uintptr(sym(cf, "kCFTypeDictionaryValueCallBacks"))
@@ -197,6 +204,11 @@ func (vtAccelerator) Decoder(t *media.Track) (video.HWDecoder, error) {
 			a.params(avcCSets(t.Private))
 		}
 		return newH264HW(a, t.Private)
+	case media.HEVC:
+		if len(t.Private) < 23 || !(vtAccelerator{}).Decodes(media.HEVC, int(t.Private[1]&31)) {
+			return nil, errHWVideo
+		}
+		return newVTStream(cmCodecHEVC, "hvcC", t, hevcReorder(t.Private))
 	}
 	return nil, errHWVideo
 }
@@ -237,7 +249,20 @@ func newVTSession(format uintptr) (*vtSession, error) {
 	s.record = vtCallbackRecord{fn: vt.callback, refCon: s.ref}
 	spec := dict(vt.enableHW, vt.boolTrue, vt.requireHW, vt.boolTrue)
 	defer vt.release(spec)
-	if st := vt.sessionCreate(0, format, spec, 0, &s.record, &s.session); st != 0 {
+	// The formats pictures are read in, of which the decoder picks the
+	// nearest its own: a 10-bit one's is packed.
+	var nums [4]uintptr
+	for i, f := range [4]int32{cvNV12Video, cvNV12Full, cvP010Video, cvP010Full} {
+		nums[i] = vt.numberCreate(0, 3, &f)
+	}
+	formats := vt.arrayCreate(0, &nums[0], int64(len(nums)), vt.arrayCallbacks)
+	for _, n := range nums {
+		vt.release(n)
+	}
+	attrs := dict(vt.formatKey, formats)
+	vt.release(formats)
+	defer vt.release(attrs)
+	if st := vt.sessionCreate(0, format, spec, attrs, &s.record, &s.session); st != 0 {
 		vt.sessions.Delete(s.ref)
 		vt.release(format)
 		return nil, fmt.Errorf("host: VTDecompressionSessionCreate: %d", st)
@@ -587,4 +612,175 @@ func (a *vtH264) close() {
 		a.s.close()
 		a.s = nil
 	}
+}
+
+// vtStream decodes a track's samples on VideoToolbox, which puts the
+// pictures in the order of their times (kVTDecodeFrame_EnableTemporalProcessing),
+// for the codecs avrid parses none of: its format description holds the
+// track's decoder configuration record as an atom.
+type vtStream struct {
+	s       *vtSession
+	codec   uint32
+	atom    string
+	track   *media.Track
+	reorder int
+	times   map[uintptr]media.Time
+	held    []vtHeld // decoded, waiting to be given in time order
+	pics    []video.HWPicture
+	locked  []uintptr
+}
+
+type vtHeld struct {
+	tag   int
+	pts   media.Time
+	image uintptr
+}
+
+// newVTStream decodes on VideoToolbox, which gives the pictures in
+// decode order: they are put in time order, holding back reorder of
+// them, as VTVideoDecodeAccelerator's reorder queue does.
+func newVTStream(codec uint32, atom string, t *media.Track, reorder int) (*vtStream, error) {
+	if reorder < 0 {
+		reorder = 16
+	}
+	d := &vtStream{codec: codec, atom: atom, track: t, reorder: reorder, times: map[uintptr]media.Time{}}
+	if err := d.open(); err != nil {
+		return nil, err
+	}
+	return d, nil
+}
+
+func (d *vtStream) open() error {
+	c := d.track.Private
+	data := vt.dataCreate(0, &c[0], int64(len(c)))
+	key := cfString(d.atom)
+	atoms := dict(key, data)
+	ext := dict(vt.extensionAtoms, atoms)
+	vt.release(data)
+	vt.release(key)
+	vt.release(atoms)
+	defer vt.release(ext)
+	var format uintptr
+	if st := vt.formatCreate(0, d.codec, int32(d.track.Width), int32(d.track.Height), ext, &format); st != 0 {
+		return fmt.Errorf("host: CMVideoFormatDescriptionCreate: %d", st)
+	}
+	s, err := newVTSession(format)
+	if err != nil {
+		return err
+	}
+	d.s = s
+	return nil
+}
+
+func cfString(s string) uintptr {
+	b := append([]byte(s), 0)
+	return vt.stringCreate(0, &b[0], cfUTF8)
+}
+
+func (d *vtStream) Decode(data []byte, tag int, pts media.Time) error {
+	d.release()
+	if d.s == nil {
+		return errHWVideo
+	}
+	d.times[uintptr(tag)] = pts
+	if err := d.s.decode(data, uintptr(tag), pts, 0); err != nil {
+		return err
+	}
+	return d.collect(d.reorder)
+}
+
+func (d *vtStream) Flush() error {
+	d.release()
+	if d.s == nil {
+		return errHWVideo
+	}
+	vt.finishDelayed(d.s.session)
+	vt.waitAsync(d.s.session)
+	return d.collect(0)
+}
+
+// collect takes the pictures decoded and gives those of the earliest
+// times while more than keep are held.
+func (d *vtStream) collect(keep int) error {
+	var err error
+	for _, im := range d.s.take() {
+		if im.image == 0 || err != nil {
+			err = errHWVideo
+			if im.image != 0 {
+				vt.release(im.image)
+			}
+			continue
+		}
+		d.held = append(d.held, vtHeld{tag: int(im.ref), pts: d.times[im.ref], image: im.image})
+		delete(d.times, im.ref)
+	}
+	for err == nil && len(d.held) > keep {
+		k := 0
+		for i, h := range d.held {
+			if h.pts < d.held[k].pts {
+				k = i
+			}
+		}
+		h := d.held[k]
+		d.held = append(d.held[:k], d.held[k+1:]...)
+		pb := h.image
+		p, e := vtPicture(pb, int(vt.planeWidth(pb, 0)), int(vt.planeHeight(pb, 0)))
+		if e != nil {
+			vt.release(pb)
+			err = e
+			continue
+		}
+		p.Tag = h.tag
+		p.Colour = h264.Colour{Primaries: 2, Transfer: 2, Matrix: 2}
+		switch vt.pixelFormat(pb) {
+		case cvNV12Full, cvP010Full:
+			p.Colour.FullRange = true
+		}
+		d.pics = append(d.pics, p)
+		d.locked = append(d.locked, pb)
+	}
+	return err
+}
+
+func (d *vtStream) release() {
+	for _, pb := range d.locked {
+		vt.unlock(pb, cvLockRead)
+		vt.release(pb)
+	}
+	d.locked = d.locked[:0]
+	d.pics = d.pics[:0]
+}
+
+func (d *vtStream) Pictures() int                 { return len(d.pics) }
+func (d *vtStream) Picture(i int) video.HWPicture { return d.pics[i] }
+
+// Reset starts a new session: VideoToolbox has no flush that drops the
+// pictures held back.
+func (d *vtStream) Reset() {
+	d.release()
+	d.drop()
+	if d.s != nil {
+		d.s.close()
+		d.s = nil
+	}
+	// A failure shows as the next Decode's.
+	d.open()
+}
+
+func (d *vtStream) Close() {
+	d.release()
+	d.drop()
+	if d.s != nil {
+		d.s.close()
+		d.s = nil
+	}
+}
+
+// drop forgets the pictures held back.
+func (d *vtStream) drop() {
+	for _, h := range d.held {
+		vt.release(h.image)
+	}
+	d.held = d.held[:0]
+	clear(d.times)
 }

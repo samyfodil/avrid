@@ -174,7 +174,7 @@ func (r *Runtime) showVideo(n page.Node, mf *mediaFile, t, a, b media.Time, play
 // mediaHost gives web.js what media elements load and play with.
 func (r *Runtime) mediaHost(set func(string, func(c wjs.FunctionCall) (wjs.Value, error))) {
 	set("canPlayType", func(c wjs.FunctionCall) (wjs.Value, error) {
-		return r.val(media.CanPlayType(c.Argument(0).String()).String()), nil
+		return r.val(media.CanPlayTypeOn(c.Argument(0).String(), video.Platform(r.page.HWVideo())).String()), nil
 	})
 	// mediaLoad(url, crossorigin, kind, done) fetches the media resource
 	// at url for an audio or video element, kind, with its crossorigin
@@ -238,7 +238,7 @@ func (r *Runtime) mediaHost(set func(string, func(c wjs.FunctionCall) (wjs.Value
 		}
 		t := &mf.f.Tracks[mf.track]
 		// A video no decoder here plays never has a frame to show.
-		avail = avail && video.Plays(t.Codec)
+		avail = avail && video.PlaysOn(t, r.page.HWVideo())
 		n.SetVideoState(t.Width, t.Height, poster, avail)
 		if r.videoOf == nil {
 			r.videoOf = map[uint32]*mediaFile{}
@@ -278,7 +278,7 @@ func (r *Runtime) mediaLoaded(req *Request, kind string, resp *Response, err err
 	var hasAudio, hasVideo bool
 	w, h, track := 0, 0, -1
 	for i, t := range f.Tracks {
-		if !t.Codec.Plays() {
+		if !t.Codec.Plays() && !video.PlaysOn(&t, r.page.HWVideo()) {
 			continue
 		}
 		switch {
