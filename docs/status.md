@@ -114,7 +114,8 @@ load and resource selection algorithms with `<source>` children; ready and netwo
 the events, in Chrome's order; `play()` and `pause()` with their promises and Chrome's
 autoplay policy, which lets a muted video play without a user activation; seeking,
 `loop` and the end of playback; the playback rate and volume; and the time ranges.
-Time runs on the page's clock, and `canPlayType` answers as Chrome on Linux does.
+Time runs on the page's clock, and `canPlayType` answers as Chrome on Linux does, for HEVC as the
+machine's hardware decoders have it.
 Text tracks behave as Chrome's too: `<track>` elements load WebVTT files, parsed as Chrome
 parses them (no regions, which Chrome does not enable), and `addTextTrack` makes tracks;
 default tracks are selected automatically, `getCueAsHTML` builds Chrome's tree, and the
@@ -146,13 +147,34 @@ dropped. Its colors follow the VUI's color description, else the container's, el
 guess: BT.601 below 720 lines and BT.709 from there for a file, BT.709 for a MediaSource; 10- and
 12-bit, 4:2:2, 4:4:4 and GBR frames are converted as libyuv converts them for Chrome. H.264 plays
 from MP4, QuickTime, 3GP and Matroska files and from fragmented MP4 and MPEG-2 TS through a
-MediaSource; like Chrome, avrid plays neither MPEG-2 TS nor HLS from a `src`. What they lack:
+MediaSource; like Chrome, avrid plays neither MPEG-2 TS nor HLS from a `src`.
+Video decodes on the GPU where the machine has a decoder for it, as Chrome's does: on
+VideoToolbox on macOS (H.264, HEVC Main and Main 10, and VP9 profiles 0 and 2 and AV1 where the
+Mac's hardware has them) and on VA-API on Linux (H.264 Constrained Baseline, Main and High, on a
+render node of any driver but NVIDIA's, which Chrome skips too). As Chrome's DecoderSelector
+does, a video 360 lines high or more goes to the hardware and a smaller one to software; a codec
+software does not decode goes to the hardware at any size. A hardware decoder that fails, as it
+starts or later, hands the video to software, which decodes it again from its last key frame.
+The hardware's pictures are copied into the page's memory and converted as software's are. It
+decodes H.264 from the pictures the h264 decoder parses, so frames come out in the same order,
+and those of every conformance stream it takes match software's bit for bit. HEVC, which Chrome
+decodes on hardware alone, plays where there is a decoder for its profile, `canPlayType` and
+`isTypeSupported` answering for `hev1` and `hvc1` as Chrome does there, and elsewhere as Chrome
+does on a machine without one. `browser.Options.HWVideo` and avrid's `-hwvideo` choose `auto`,
+`on` (hardware at any size) or `off` (software alone, as Chrome's
+`--disable-accelerated-video-decode` has it, which avrid takes too); a program that sets no
+decoder, as tests do, decodes in software, so they are the same on every machine. What they lack:
 - WebM, MP4 (fragmented too), Ogg, WAV, MP3, FLAC and ADTS are demuxed, with Chrome's
   durations; an Ogg stream that does not start at 0 is taken to.
 - A file is fetched whole before it plays.
 - No sound is made.
-- Only VP8 and H.264 are decoded: a VP9, AV1 or HEVC video shows its poster, or nothing, where
-  Chrome shows its frames.
+- Only VP8 and H.264 are decoded in software: a VP9 or AV1 video plays only where the hardware
+  decodes it, and shows its poster, or nothing, elsewhere, where Chrome shows its frames.
+- VA-API decodes only H.264, so HEVC, which Chrome plays there, does not play on Linux.
+- The hardware takes no Extended, High 10, 4:2:2, 4:4:4, monochrome or lossless H.264, none whose
+  `frame_num` skips, and on macOS no interlaced H.264: those decode in software. A hardware
+  decoder that fails after giving frames hands the video to software, where Chrome's
+  DecoderStream fails it with a decode error.
 - The macroblocks a damaged H.264 slice loses are left undecoded, where FFmpeg conceals them from
   their neighbours, so frames differ from Chrome's until the next key frame.
 - H.264 is decoded on one goroutine, slower than FFmpeg decodes it on one thread.

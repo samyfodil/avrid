@@ -12,7 +12,7 @@ it in a native window from package `host`, in a module of its own.
 ```sh
 cd host
 go run ./cmd/avrid https://example.com/
-go run ./cmd/avrid -h        # flags: window size, page memory limit, user agent, GPU, color scheme
+go run ./cmd/avrid -h        # flags: window size, page memory limit, user agent, GPU, color scheme, video decoding
 ```
 
 A `Tab` is a page in a window, with the pages visited before and after it. With no
@@ -144,6 +144,13 @@ falls back to the CPU and is tried again later, backing off. `-gpu` (or `AVRID_C
 chooses `auto`, `on` (any WebGPU device, a software one too) or `off`. `auto` makes no device where
 the one it would get runs on the CPU, and on Linux loads no GPU driver where the system has no
 device node a GPU draws through (a DRM render node, NVIDIA's, WSL's, Mali's or Adreno's).
+
+Video decodes on the GPU's decoder where `host.VideoAccelerator` finds one (VideoToolbox on macOS,
+VA-API on Linux, Media Foundation on Windows), loaded with no cgo; with none, software decodes it.
+`video.SetAccelerator` makes it the process's, and `Options.HWVideo` (avrid's `-hwvideo`) chooses
+`auto` (hardware for a video 360 lines high or more, as Chrome chooses), `on` or `off`, the zero
+value being `auto`. A program that sets none, as tests do, decodes in software alone. A hardware
+decoder that fails hands the video to software.
 
 ## Windows
 
