@@ -150,8 +150,10 @@ from MP4, QuickTime, 3GP and Matroska files and from fragmented MP4 and MPEG-2 T
 MediaSource; like Chrome, avrid plays neither MPEG-2 TS nor HLS from a `src`.
 Video decodes on the GPU where the machine has a decoder for it, as Chrome's does: on
 VideoToolbox on macOS (H.264, HEVC Main and Main 10, and VP9 profiles 0 and 2 and AV1 where the
-Mac's hardware has them) and on VA-API on Linux (H.264 Constrained Baseline, Main and High, on a
-render node of any driver but NVIDIA's, which Chrome skips too). As Chrome's DecoderSelector
+Mac's hardware has them), on VA-API on Linux (H.264 Constrained Baseline, Main and High, on a
+render node of any driver but NVIDIA's, which Chrome skips too) and through Media Foundation on
+Windows (H.264, and HEVC, VP9 and AV1 where Windows has decoders for them, on a D3D11 device with
+the decoder profile of the stream, as Chrome's D3D11VideoDecoder asks). As Chrome's DecoderSelector
 does, a video 360 lines high or more goes to the hardware and a smaller one to software; a codec
 software does not decode goes to the hardware at any size. A hardware decoder that fails, as it
 starts or later, hands the video to software, which decodes it again from its last key frame.
@@ -171,6 +173,8 @@ decoder, as tests do, decodes in software, so they are the same on every machine
 - Only VP8 and H.264 are decoded in software: a VP9 or AV1 video plays only where the hardware
   decodes it, and shows its poster, or nothing, elsewhere, where Chrome shows its frames.
 - VA-API decodes only H.264, so HEVC, which Chrome plays there, does not play on Linux.
+- Media Foundation has decoded only on a machine with no GPU, in its decoders' own software, which
+  avrid uses only in tests; its GPU path, and its HEVC, VP9 and AV1, have not run.
 - The hardware takes no Extended, High 10, 4:2:2, 4:4:4, monochrome or lossless H.264, none whose
   `frame_num` skips, and on macOS no interlaced H.264: those decode in software. A hardware
   decoder that fails after giving frames hands the video to software, where Chrome's
