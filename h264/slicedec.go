@@ -20,6 +20,7 @@ func (d *Decoder) sliceInit(sh *sliceHeader) error {
 	sh = &s.sh
 	d.mbaffFrame = d.sps.mbaff && d.structure == picFrame
 	s.mbaff = d.mbaffFrame
+	s.pic, s.mbW = d.cur, d.mbW
 	s.mbX = sh.firstMB % d.mbW
 	s.mbY = sh.firstMB / d.mbW
 	if fieldOrMBAFF {

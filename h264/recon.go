@@ -281,7 +281,7 @@ func intraLuma[T pixel](d *Decoder, dst []T, o, stride, p int, max int32) {
 			bx, by := int(blkX[4*i]), int(blkY[4*i])
 			bo := o + by*4*stride + bx*4
 			hasT := by > 0 || s.topSamples
-			hasL := bx > 0 || s.leftSamples
+			hasL := bx > 0 || by == 0 && s.leftSamplesTop || by > 0 && s.leftSamplesBot
 			var hasTL, hasTR bool
 			switch i {
 			case 0:
@@ -289,7 +289,7 @@ func intraLuma[T pixel](d *Decoder, dst []T, o, stride, p int, max int32) {
 			case 1:
 				hasTL, hasTR = s.topSamples, s.topRightSamples
 			case 2:
-				hasTL, hasTR = s.leftSamples, true
+				hasTL, hasTR = s.leftSamplesBot, true
 			case 3:
 				hasTL, hasTR = true, false
 			}

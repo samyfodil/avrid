@@ -18,7 +18,9 @@ func mid(a, b, c int16) int16 {
 // where that is not available.
 func (s *slice) diagonal(idx, part, l int) (int8, mvec) {
 	if s.mbaff {
-		return s.diagonalMBAFF(idx, part, l)
+		if r, mv, ok := s.diagonalMBAFF(idx, part, l); ok {
+			return r, mv
+		}
 	}
 	if r := s.refCache[l][idx-8+part]; r != refNA {
 		return r, s.mvCache[l][idx-8+part]

@@ -130,6 +130,8 @@ type slice struct {
 	addr     int
 	mbField  bool
 	mbaff    bool
+	pic      *picture
+	mbW      int
 
 	cab      cabac
 	ctx      [1024]uint8
@@ -142,8 +144,11 @@ type slice struct {
 	cbpHi                                                    int // what cbp_table holds beyond cbp
 	leftCBP, topCBP                                          int // CABAC: the cbp of the neighbours
 	leftBot                                                  int // the left neighbour of the lower half
-	leftBlock                                                [2]int
-	nbTransform                                              int // how many neighbours use the 8×8 transform
+	leftBotType                                              uint32
+	leftOpt                                                  int    // which leftRows maps the left neighbours' rows
+	leftBlock                                                [2]int // the shift of their cbp bits, for CABAC
+	topLeftMid                                               bool   // FFmpeg's topleft_partition 0
+	nbTransform                                              int    // how many neighbours use the 8×8 transform
 	sub                                                      [4]uint32
 	subParts                                                 [4]int
 	i16                                                      int      // Intra16x16PredMode
@@ -151,10 +156,10 @@ type slice struct {
 	i4Mode                                                   [16]int8 // the checked intra 4×4 or 8×8 modes in decoding order
 	chromaPred                                               int
 	chromaMode                                               int  // the checked chroma mode
-	leftSamplesHalf, leftSamplesTop                          bool // MBAFF: only one half of the left pair is usable
+	leftSamplesTop, leftSamplesBot                           bool // the left samples of each half of the macroblock
 	transform8                                               bool
 	left, top, topLeft, topRight                             int // neighbour addresses, -1 if unavailable
-	leftType, topType                                        uint32
+	leftType, topType, topLeftType, topRightType             uint32
 	topSamples, leftSamples, topRightSamples, topLeftSamples bool
 
 	refCache [2][40]int8

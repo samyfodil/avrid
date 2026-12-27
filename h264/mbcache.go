@@ -24,7 +24,8 @@ func (d *Decoder) fillNeighbours() {
 	if s.mbX > 0 {
 		s.left = avail(a - 1)
 	}
-	s.leftBot, s.leftBlock = s.left, [2]int{0, 2}
+	s.leftBot, s.leftOpt, s.leftBlock = s.left, 0, [2]int{0, 2}
+	s.topLeftMid = false
 	if a-step >= 0 {
 		s.top = avail(a - step)
 		if s.mbX > 0 {
@@ -44,23 +45,41 @@ func (d *Decoder) typeOf(n int) uint32 {
 	return d.cur.mbType[n]
 }
 
-// loadCaches fills the caches from the neighbours s.left, s.top,
-// s.topLeft and s.topRight, each of whose rows and columns next to the
-// macroblock are taken as they are stored.
+// loadCaches fills the caches from the neighbours s.left, s.leftBot,
+// s.top, s.topLeft and s.topRight, as fill_decode_caches does.
 func (d *Decoder) loadCaches() {
 	s := &d.s
-	s.leftType, s.topType = d.typeOf(s.left), d.typeOf(s.top)
+	cur := d.cur
+	s.leftType, s.leftBotType = d.typeOf(s.left), d.typeOf(s.leftBot)
+	s.topType = d.typeOf(s.top)
+	s.topLeftType, s.topRightType = d.typeOf(s.topLeft), d.typeOf(s.topRight)
+	rows := &leftRows[s.leftOpt]
+	leftOf := func(y int) int {
+		if y < 2 {
+			return s.left
+		}
+		return s.leftBot
+	}
 	constrained := d.pps.constrainedIntr
 	ok := func(n int) bool {
-		return n >= 0 && (!constrained || d.cur.mbType[n]&mbIntra != 0)
+		return n >= 0 && (!constrained || cur.mbType[n]&mbIntra != 0)
 	}
-	s.topSamples, s.leftSamples = ok(s.top), ok(s.left)
+	s.topSamples = ok(s.top)
 	s.topLeftSamples, s.topRightSamples = ok(s.topLeft), ok(s.topRight)
+	s.leftSamplesTop, s.leftSamplesBot = ok(s.left), ok(s.left)
+	if s.mbaff && s.mbField != (s.leftType&mbInterlaced != 0) {
+		if s.mbField {
+			s.leftSamplesBot = ok(s.leftBot)
+		} else if s.left >= 0 && !ok(s.left+d.mbW) {
+			s.leftSamplesTop, s.leftSamplesBot = false, false
+		}
+	}
+	s.leftSamples = s.leftSamplesTop && s.leftSamplesBot
 
 	// Intra 4×4 and 8×8 prediction modes.
 	for i := range 4 {
 		var m int8 = -1
-		if s.top >= 0 && ok(s.top) {
+		if ok(s.top) {
 			m = 2
 			if s.topType&mbIntra4x4 != 0 {
 				m = d.i4Tab[s.top*16+12+i]
@@ -68,10 +87,10 @@ func (d *Decoder) loadCaches() {
 		}
 		s.i4Cache[c8(i, -1)] = m
 		m = -1
-		if s.left >= 0 && ok(s.left) {
+		if n := leftOf(i); ok(n) {
 			m = 2
-			if s.leftType&mbIntra4x4 != 0 {
-				m = d.i4Tab[s.left*16+4*i+3]
+			if cur.mbType[n]&mbIntra4x4 != 0 {
+				m = d.i4Tab[n*16+4*rows[i]+3]
 			}
 		}
 		s.i4Cache[c8(-1, i)] = m
@@ -98,9 +117,13 @@ func (d *Decoder) loadCaches() {
 			s.nzCache[p][c8(x, -1)] = v
 		}
 		for y := range bh {
+			n, r := leftOf(y), rows[y]
+			if bh == 2 {
+				n, r = leftOf(2*y), leftRowsC[s.leftOpt][y]
+			}
 			v := uint8(nzNA)
-			if s.left >= 0 {
-				v = d.nzTab[s.left*48+p*16+y*bw+bw-1]
+			if n >= 0 {
+				v = d.nzTab[n*48+p*16+r*bw+bw-1]
 			}
 			s.nzCache[p][c8(-1, y)] = v
 		}
@@ -110,7 +133,6 @@ func (d *Decoder) loadCaches() {
 		return
 	}
 	// Motion.
-	cur := d.cur
 	for l := range s.sh.listCount {
 		rc, mc, md := &s.refCache[l], &s.mvCache[l], &s.mvdCache[l]
 		load := func(n, bx, by, idx int) {
@@ -129,10 +151,17 @@ func (d *Decoder) loadCaches() {
 			load(s.top, x, 3, c8(x, -1))
 		}
 		for y := range 4 {
-			load(s.left, 3, y, c8(-1, y))
+			load(leftOf(y), 3, rows[y], c8(-1, y))
 		}
-		load(s.topLeft, 3, 3, c8(-1, -1))
+		if s.topLeftMid {
+			load(s.topLeft, 3, 1, c8(-1, -1))
+		} else {
+			load(s.topLeft, 3, 3, c8(-1, -1))
+		}
 		load(s.topRight, 0, 3, c8(4, -1))
+		if s.mbaff {
+			s.mapF2F(l)
+		}
 		rc[c8(2, 0)], rc[c8(2, 2)] = refNA, refNA
 		rc[c8(4, 0)], rc[c8(4, 1)], rc[c8(4, 2)] = refNA, refNA, refNA
 	}
@@ -149,8 +178,8 @@ func (d *Decoder) loadCaches() {
 			}
 			s.dirCache[c8(2*i, -1)] = v
 			v = 0
-			if s.left >= 0 && s.leftType&mbIntra == 0 {
-				v = d.dirTab[s.left*4+2*i+1]
+			if n := leftOf(2 * i); n >= 0 && cur.mbType[n]&mbIntra == 0 {
+				v = d.dirTab[n*4+rows[2*i]&^1+1]
 			}
 			s.dirCache[c8(-1, 2*i)] = v
 		}
@@ -277,13 +306,6 @@ func (s *slice) fillMVD(l, idx, w, h int, v [2]uint8) {
 			s.mvdCache[l][idx+y*8+x] = v
 		}
 	}
-}
-
-// prevSkipped is whether the macroblock before in the slice was skipped,
-// for the mb_field_decoding_flag of an MBAFF pair.
-func (d *Decoder) prevSkipped() bool {
-	s := &d.s
-	return s.addr > 0 && d.cur.mbType[s.addr-d.mbW]&mbSkip != 0
 }
 
 // decodeSkip decodes a P_Skip or B_Skip macroblock.

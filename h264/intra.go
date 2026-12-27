@@ -46,15 +46,16 @@ func (d *Decoder) checkI4() bool {
 			}
 		}
 	}
-	if !s.leftSamples {
-		for _, b := range [4]int{0, 2, 8, 10} {
-			st := left[s.i4Mode[b]]
-			if st < 0 {
-				return false
-			}
-			if st > 0 {
-				s.i4Mode[b] = st
-			}
+	for i, b := range [4]int{0, 2, 8, 10} {
+		if i < 2 && s.leftSamplesTop || i >= 2 && s.leftSamplesBot {
+			continue
+		}
+		st := left[s.i4Mode[b]]
+		if st < 0 {
+			return false
+		}
+		if st > 0 {
+			s.i4Mode[b] = st
 		}
 	}
 	return true
@@ -78,14 +79,16 @@ func (d *Decoder) predModeFor(mode int, chroma bool) int {
 		if mode < 0 {
 			return -1
 		}
-		if chroma && s.mbaff && s.leftSamplesHalf {
-			mode = pred8DCLeft0Top
+		if chroma && s.leftSamplesTop != s.leftSamplesBot {
+			// FFmpeg takes any chroma mode to a mad cow DC mode here.
+			m := pred8DCLeft0Top
 			if !s.leftSamplesTop {
-				mode++
+				m++
 			}
 			if mode == pred8DC128 {
-				mode += 2
+				m += 2
 			}
+			mode = m
 		}
 	}
 	return mode
@@ -546,7 +549,7 @@ func predFlat[T pixel](dst []T, o, stride, w, h, mode, bitDepth int, chroma bool
 			case pred8DC128:
 				v = 1 << (bitDepth - 1)
 			case pred8DCLeft0Top, pred8DC0LT, pred8DCL0T128, pred8DC0L128:
-				v = mbaffChromaDC(mode, bx, by, h, top, left, bitDepth)
+				v = mbaffChromaDC(mode, bx, by, top, left, bitDepth)
 			}
 			fill(dst, o+4*by*stride+4*bx, stride, 4, 4, T(v))
 		}
@@ -564,6 +567,31 @@ func fill[T pixel](dst []T, o, stride, w, h int, v T) {
 
 // mbaffChromaDC is FFmpeg's pred8x8_mad_cow_dc_* for MBAFF macroblocks
 // with constrained intra prediction whose left pair is half intra.
-func mbaffChromaDC(mode, bx, by, h int, top func(int) int32, left func(int) int32, bitDepth int) int32 {
-	return 1 << (bitDepth - 1)
+func mbaffChromaDC(mode, bx, by int, top func(int) int32, left func(int) int32, bitDepth int) int32 {
+	switch mode {
+	case pred8DCLeft0Top:
+		if bx == 0 && by == 0 {
+			return (top(0) + left(0) + 4) >> 3
+		}
+		return (top(bx) + 2) >> 2
+	case pred8DC0LT:
+		switch {
+		case bx == 0 && by == 0:
+			return (top(0) + 2) >> 2
+		case bx > 0 && by > 0:
+			return (top(bx) + left(by) + 4) >> 3
+		case bx > 0:
+			return (top(bx) + 2) >> 2
+		}
+		return (left(by) + 2) >> 2
+	case pred8DCL0T128:
+		if by == 1 {
+			return 1 << (bitDepth - 1)
+		}
+	case pred8DC0L128:
+		if by == 0 {
+			return 1 << (bitDepth - 1)
+		}
+	}
+	return (left(by) + 2) >> 2
 }
