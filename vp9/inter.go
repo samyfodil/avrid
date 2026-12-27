@@ -175,11 +175,20 @@ func (t *tileDec[T]) predict(p int, ref *planes[T], sf *scaleFactors, kernel *[1
 			t.fail(ErrFormat)
 			return
 		}
+		left := min(max(-bx0, 0), bW)
+		right := min(max(bx0+bW-fw, 0), bW-left)
 		for r := range bH {
 			sy := min(max(by0+r, 0), fh-1) * sstride
 			row := buf[r*bW : r*bW+bW]
-			for c := range row {
-				row[c] = src[sy+min(max(bx0+c, 0), fw-1)]
+			edge := src[sy : sy+fw]
+			for c := range left {
+				row[c] = edge[0]
+			}
+			if left+right < bW {
+				copy(row[left:bW-right], edge[bx0+left:])
+			}
+			for c := bW - right; c < bW; c++ {
+				row[c] = edge[fw-1]
 			}
 		}
 		src, sstride = buf, bW
