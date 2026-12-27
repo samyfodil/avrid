@@ -32,6 +32,13 @@ func (r *Runtime) host() wjs.Value {
 	}
 	undef := wjs.Value{}
 	val := r.val
+	sval := func(s string) wjs.Value {
+		v, err := vm.String(s)
+		if err != nil {
+			panic(err)
+		}
+		return v
+	}
 	// num is argument i, a number the prelude passes.
 	num := func(c wjs.FunctionCall, i int) float64 {
 		f, err := c.Argument(i).ToNumber()
@@ -138,7 +145,7 @@ func (r *Runtime) host() wjs.Value {
 			panic(err)
 		}
 	}
-	set("now", func(wjs.FunctionCall) (wjs.Value, error) { return val(r.ms()), nil })
+	set("now", func(wjs.FunctionCall) (wjs.Value, error) { return vm.Number(r.ms()), nil })
 	set("viewport", func(wjs.FunctionCall) (wjs.Value, error) {
 		w, ht := p.Viewport()
 		return array(val(w), val(ht)), nil
@@ -463,7 +470,7 @@ func (r *Runtime) host() wjs.Value {
 	// Attributes.
 	set("getAttr", func(c wjs.FunctionCall) (wjs.Value, error) {
 		if v, ok := node(c, 0).Attr(str(c, 1)); ok {
-			return val(v), nil
+			return sval(v), nil
 		}
 		return val(nil), nil
 	})
@@ -798,12 +805,12 @@ func (r *Runtime) host() wjs.Value {
 		if !ok {
 			return val(nil), nil
 		}
-		return val(declsText(ds)), nil
+		return sval(declsText(ds)), nil
 	})
-	set("declText", func(c wjs.FunctionCall) (wjs.Value, error) { return val(cssom.Text(declsOf(str(c, 0)))), nil })
-	set("mathText", func(c wjs.FunctionCall) (wjs.Value, error) { return val(cssom.MathText(str(c, 0))), nil })
+	set("declText", func(c wjs.FunctionCall) (wjs.Value, error) { return sval(cssom.Text(declsOf(str(c, 0)))), nil })
+	set("mathText", func(c wjs.FunctionCall) (wjs.Value, error) { return sval(cssom.MathText(str(c, 0))), nil })
 	set("declValue", func(c wjs.FunctionCall) (wjs.Value, error) {
-		return val(cssom.Value(declsOf(str(c, 0)), str(c, 1))), nil
+		return sval(cssom.Value(declsOf(str(c, 0)), str(c, 1))), nil
 	})
 	set("declLonghands", func(c wjs.FunctionCall) (wjs.Value, error) {
 		return val(strings.Join(cssom.Longhands(str(c, 0)), "\x00")), nil

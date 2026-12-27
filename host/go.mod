@@ -17,7 +17,7 @@ require (
 	github.com/gogpu/naga v0.22.11 // indirect
 	github.com/gogpu/wgpu v0.35.15 // indirect
 	github.com/planetscale/vtprotobuf v0.6.1-0.20260702190614-8ae5a48058df // indirect
-	github.com/samyfodil/warp v0.3.0 // indirect
+	github.com/samyfodil/warp v0.3.1-0.20261227031758-9c129680196d // indirect
 	github.com/samyfodil/wazy v0.10.0 // indirect
 	golang.org/x/net v0.65.0 // indirect
 	golang.org/x/text v0.45.0 // indirect
