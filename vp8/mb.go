@@ -56,7 +56,7 @@ func (d *Decoder) frameRows() {
 		for i := range 4 {
 			p.y.buf[r+i] = p.y.buf[r-1]
 		}
-		if d.WebP && (d.fp.eof || tok.eof) {
+		if d.WebP && (d.fp.eof() || tok.eof()) {
 			d.err = ErrTruncated
 			return
 		}

@@ -130,7 +130,7 @@ func (d *Decoder) headers(first, rest []byte) error {
 			}
 		}
 	}
-	if fp.eof && d.WebP {
+	if fp.eof() && d.WebP {
 		return ErrTruncated
 	}
 	if f.level != 0 {
