@@ -192,9 +192,9 @@ func TestHardwareClips(t *testing.T) {
 	if acc == nil {
 		t.Skip("no hardware video decoder")
 	}
-	clips, _ := filepath.Glob("testdata/*.mp4")
+	clips, _ := filepath.Glob("testdata/*.*[4m]")
 	for _, clip := range clips {
-		name := strings.TrimSuffix(clip, ".mp4")
+		name := strings.TrimSuffix(clip, filepath.Ext(clip))
 		b, err := os.ReadFile(clip)
 		if err != nil {
 			t.Fatal(err)
@@ -304,9 +304,9 @@ func TestHardwarePlayer(t *testing.T) {
 	}
 	video.SetAccelerator(acc)
 	defer video.SetAccelerator(nil)
-	clips, _ := filepath.Glob("testdata/*.mp4")
+	clips, _ := filepath.Glob("testdata/*.*[4m]")
 	for _, clip := range clips {
-		name := strings.TrimSuffix(clip, ".mp4")
+		name := strings.TrimSuffix(clip, filepath.Ext(clip))
 		b, err := os.ReadFile(clip)
 		if err != nil {
 			t.Fatal(err)

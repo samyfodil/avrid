@@ -185,6 +185,10 @@ func (vtAccelerator) Decodes(c media.Codec, profile int) bool {
 		return profile == 66 || profile == 77 || profile == 100
 	case media.HEVC:
 		return vt.supported[cmCodecHEVC] && (profile == 1 || profile == 2)
+	case media.VP9:
+		return vt.supported[cmCodecVP9] && (profile == 0 || profile == 2 || profile < 0)
+	case media.AV1:
+		return vt.supported[cmCodecAV1] && profile <= 0
 	}
 	return false
 }
@@ -209,6 +213,16 @@ func (vtAccelerator) Decoder(t *media.Track) (video.HWDecoder, error) {
 			return nil, errHWVideo
 		}
 		return newVTStream(cmCodecHEVC, "hvcC", t, hevcReorder(t.Private))
+	case media.VP9:
+		if len(t.Private) > 4 && !(vtAccelerator{}).Decodes(media.VP9, int(t.Private[4])) || !vt.supported[cmCodecVP9] {
+			return nil, errHWVideo
+		}
+		return newVTStream(cmCodecVP9, "vpcC", t, 0)
+	case media.AV1:
+		if len(t.Private) < 4 || !(vtAccelerator{}).Decodes(media.AV1, int(t.Private[1]>>5)) {
+			return nil, errHWVideo
+		}
+		return newVTStream(cmCodecAV1, "av1C", t, 0)
 	}
 	return nil, errHWVideo
 }
@@ -235,8 +249,9 @@ type vtSession struct {
 }
 
 type vtImage struct {
-	ref   uintptr
-	image uintptr
+	ref    uintptr
+	image  uintptr
+	failed bool // no image for a failure, rather than a frame not shown
 }
 
 func newVTSession(format uintptr) (*vtSession, error) {
@@ -274,7 +289,7 @@ func (s *vtSession) output(ref uintptr, status int32, image uintptr) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if status != 0 || image == 0 {
-		s.out = append(s.out, vtImage{ref: ref})
+		s.out = append(s.out, vtImage{ref: ref, failed: status != 0})
 		return
 	}
 	s.out = append(s.out, vtImage{ref: ref, image: vt.retain(image)})
@@ -624,6 +639,7 @@ type vtStream struct {
 	atom    string
 	track   *media.Track
 	reorder int
+	config  []byte // the decoder configuration record
 	times   map[uintptr]media.Time
 	held    []vtHeld // decoded, waiting to be given in time order
 	pics    []video.HWPicture
@@ -643,15 +659,20 @@ func newVTStream(codec uint32, atom string, t *media.Track, reorder int) (*vtStr
 	if reorder < 0 {
 		reorder = 16
 	}
-	d := &vtStream{codec: codec, atom: atom, track: t, reorder: reorder, times: map[uintptr]media.Time{}}
-	if err := d.open(); err != nil {
-		return nil, err
+	d := &vtStream{codec: codec, atom: atom, track: t, reorder: reorder, times: map[uintptr]media.Time{}, config: t.Private}
+	if len(d.config) > 0 {
+		if err := d.open(); err != nil {
+			return nil, err
+		}
 	}
 	return d, nil
 }
 
 func (d *vtStream) open() error {
-	c := d.track.Private
+	c := d.config
+	if len(c) == 0 {
+		return errHWVideo
+	}
 	data := vt.dataCreate(0, &c[0], int64(len(c)))
 	key := cfString(d.atom)
 	atoms := dict(key, data)
@@ -679,6 +700,14 @@ func cfString(s string) uintptr {
 
 func (d *vtStream) Decode(data []byte, tag int, pts media.Time) error {
 	d.release()
+	if d.s == nil && len(d.config) == 0 && d.codec == cmCodecVP9 {
+		// A WebM track has no vpcC: VTVideoDecodeAccelerator makes one
+		// from the stream's configuration.
+		d.config = vp9Config(data, d.track)
+		if d.open() != nil {
+			d.config = nil
+		}
+	}
 	if d.s == nil {
 		return errHWVideo
 	}
@@ -704,6 +733,10 @@ func (d *vtStream) Flush() error {
 func (d *vtStream) collect(keep int) error {
 	var err error
 	for _, im := range d.s.take() {
+		if im.image == 0 && !im.failed {
+			delete(d.times, im.ref)
+			continue
+		}
 		if im.image == 0 || err != nil {
 			err = errHWVideo
 			if im.image != 0 {
@@ -783,4 +816,57 @@ func (d *vtStream) drop() {
 	}
 	d.held = d.held[:0]
 	clear(d.times)
+}
+
+// vp9Config is the vpcC (VP Codec ISO Media File Format Binding 2.2) of a
+// VP9 stream that starts with key frame data, from its color_config
+// (VP9 6.2.2): its profile, bit depth, subsampling and range; nil if
+// data is no key frame.
+func vp9Config(data []byte, t *media.Track) []byte {
+	r := &rbspReader{b: data}
+	if r.u(2) != 2 {
+		return nil
+	}
+	lo := r.u(1)
+	profile := int(r.u(1)<<1 | lo)
+	if profile == 3 {
+		r.u(1)
+	}
+	if r.u(1) == 1 || r.u(1) != 0 {
+		return nil // show_existing_frame, or not a key frame
+	}
+	r.u(2)
+	if r.u(24) != 0x498342 {
+		return nil
+	}
+	depth := 8
+	if profile >= 2 {
+		depth = 10 + 2*int(r.u(1))
+	}
+	sub, full := 1, uint32(1) // 4:2:0 colocated with luma
+	if cs := r.u(3); cs != 7 {
+		full = r.u(1)
+		if profile == 1 || profile == 3 {
+			x, y := r.u(1), r.u(1)
+			switch {
+			case x == 1 && y == 0:
+				sub = 2
+			case x == 0 && y == 0:
+				sub = 3
+			default:
+				return nil
+			}
+		}
+	} else if profile == 1 || profile == 3 {
+		sub = 3
+	}
+	if r.bad {
+		return nil
+	}
+	c := t.Color
+	prim, trc, mat := c.Primaries, c.Transfer, c.Matrix
+	if prim == 0 {
+		prim, trc, mat = 2, 2, 2
+	}
+	return []byte{1, 0, 0, 0, byte(profile), 0, byte(depth<<4|sub<<1) | byte(full), prim, trc, mat, 0, 0}
 }
