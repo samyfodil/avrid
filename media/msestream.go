@@ -22,6 +22,7 @@ type mseTrackInfo struct {
 	codec         Codec
 	width, height int
 	rate          int
+	color         Color
 }
 
 // mseSink is what a byte stream parser tells of what it parses:
@@ -248,7 +249,12 @@ func (p *webmStream) headers(b []byte, s mseSink) int {
 			def = t.duration
 		}
 		p.tracks = append(p.tracks, &webmTrackState{num: t.Number, kind: t.Kind, codec: t.Codec, defaultDur: def, maxDur: NoTime})
-		infos = append(infos, mseTrackInfo{id: t.Number, kind: t.Kind, codec: t.Codec, width: t.Width, height: t.Height, rate: t.Rate})
+		c := t.Color
+		if c == (Color{}) {
+			// WebMVideoClient takes BT.709 for a track with no Colour.
+			c = Color{Primaries: 1, Transfer: 1, Matrix: 1, Range: 1}
+		}
+		infos = append(infos, mseTrackInfo{id: t.Number, kind: t.Kind, codec: t.Codec, width: t.Width, height: t.Height, rate: t.Rate, color: c})
 	}
 	if !s.initSegment(infos, dur) {
 		return -1

@@ -339,6 +339,7 @@ shared.mseElement = {
 		const st = state(el);
 		if (!st.mse || st.readyState !== NOTHING) return;
 		[st.width, st.height, st.hasAudio, st.hasVideo] = shared.mseMedia(st.mse);
+		if (st.hasVideo) videos.add(el);
 		st.duration = shared.mseDuration(st.mse);
 		setReadyState(el, METADATA);
 		// The renderer has data a task after the metadata.
@@ -398,7 +399,7 @@ function setReadyState(el, s) {
 	st.readyState = ready || s <= METADATA ? s : CURRENT;
 	if (s > st.readyMax) st.readyMax = s;
 	// The pipeline has the frame at its time decoded by then.
-	if (s >= CURRENT && st.file && st.hasVideo) showFrame(el, st);
+	if (s >= CURRENT && (st.file || st.mse) && st.hasVideo) showFrame(el, st);
 	if (st.networkState === EMPTY) return;
 	s = st.readyState;
 	if (st.seeking) {
@@ -957,7 +958,7 @@ const vsync = 1 / 60;
 shared.videoFrames = () => {
 	for (const el of videos) {
 		const st = state(el);
-		if (!st.file) {
+		if (!st.file && !st.mse) {
 			videos.delete(el);
 			h.videoAt(ref(el), 0, 0, 0, 0, false, true);
 			continue;
@@ -969,7 +970,7 @@ function showFrame(el, st) {
 	const t = mediaTime(st);
 	const playing = st.anchor !== null && !st.ended && st.rate > 0;
 	const a = playing ? t + vsync * st.rate : t, b = playing ? t + 2 * vsync * st.rate : t;
-	const r = h.videoAt(ref(el), st.file, t, a, b, st.readyMax >= CURRENT, st.poster);
+	const r = h.videoAt(ref(el), st.file, t, a, b, st.readyMax >= CURRENT, st.poster, st.mse ? shared.mseId(st.mse) : 0);
 	if (r === 'decode') {
 		// WebMediaPlayerImpl::OnError stops the pipeline, and the player
 		// pauses.
@@ -1017,7 +1018,7 @@ shared.videoCallbacks = at => {
 // nothing then.
 shared.videoImage = el => {
 	const st = state(el);
-	if (!st.file || !st.hasVideo || st.readyMax < CURRENT) return null;
+	if (!st.file && !st.mse || !st.hasVideo || st.readyMax < CURRENT) return null;
 	const s = showFrame(el, st);
 	return s ? [s[0], s[1], st.opaque] : null;
 };

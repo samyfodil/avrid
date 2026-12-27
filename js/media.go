@@ -22,6 +22,8 @@ type mediaFile struct {
 	// decodes it once a picture is first asked for.
 	track  int
 	player *video.Player
+	// gen is a MediaSource's generation of the frames f holds.
+	gen int
 	// shown is the frame whose picture the element shows, -1 for none,
 	// and at the time it was picked for while paused; playing is whether
 	// it was picked for a playing element.
@@ -48,6 +50,52 @@ func (r *Runtime) videoPlayer(mf *mediaFile) *video.Player {
 		}
 	}
 	return mf.player
+}
+
+// mseFile is the video a MediaSource's buffers hold, nil if none.
+func (r *Runtime) mseFile(id int) *mediaFile {
+	d, _ := r.mse[id].(*media.Demuxer)
+	mf := r.mseVideo[id]
+	var f *media.File
+	var gen int
+	if d != nil {
+		f, gen = d.Video()
+	}
+	if f == nil {
+		if mf != nil && mf.player != nil {
+			mf.player.Close()
+		}
+		delete(r.mseVideo, id)
+		return nil
+	}
+	if mf == nil {
+		if r.mseVideo == nil {
+			r.mseVideo = map[int]*mediaFile{}
+		}
+		mf = &mediaFile{f: f, gen: gen, shown: -1}
+		r.mseVideo[id] = mf
+		r.hadVideo = true
+		return mf
+	}
+	if mf.gen == gen {
+		return mf
+	}
+	mf.f, mf.gen = f, gen
+	if mf.player == nil || mf.player.Extend(f, 0) {
+		return mf
+	}
+	pts := media.Time(-1)
+	if mf.shown >= 0 {
+		pts = mf.player.PTS(mf.shown)
+	}
+	mf.player.Close()
+	mf.player, mf.track, mf.shown = nil, 0, -1
+	if p := r.videoPlayer(mf); p != nil && pts >= 0 {
+		if i := p.At(pts); i >= 0 && p.PTS(i) == pts {
+			mf.shown = i
+		}
+	}
+	return mf
 }
 
 // videoTexture is the picture video element n shows as Chrome uploads it
@@ -161,7 +209,7 @@ func (r *Runtime) mediaHost(set func(string, func(c wjs.FunctionCall) (wjs.Value
 		return wjs.Value{}, nil
 	})
 	// videoAt(el, file, t, a, b, frame available, poster flag) has video
-	// element el show file's picture, as web.js's videoFrames reports, and
+	// element el show file's picture, or MediaSource mse's, as web.js's videoFrames reports, and
 	// is, if it shows one, the picture's size, the frames presented, the
 	// picture's time, and the frames decoded and dropped; "decode" once a
 	// frame fails to decode.
@@ -176,6 +224,9 @@ func (r *Runtime) mediaHost(set func(string, func(c wjs.FunctionCall) (wjs.Value
 		n := r.anyNode(uint32(f(0)))
 		avail, poster := c.Argument(5).ToBoolean(), c.Argument(6).ToBoolean()
 		mf := r.media[int(f(1))]
+		if id := int(f(7)); id > 0 {
+			mf = r.mseFile(id)
+		}
 		if mf == nil || mf.track < 0 {
 			n.SetVideoState(0, 0, poster, false)
 			return wjs.Value{}, nil

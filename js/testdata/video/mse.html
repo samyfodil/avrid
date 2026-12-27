@@ -1,0 +1,24 @@
+<!doctype html>
+<style>body { margin: 0 } video { display: block; width: 128px; height: 96px }</style>
+<video muted></video>
+<script>
+const v = document.querySelector('video');
+const out = [];
+const ms = new MediaSource();
+v.src = URL.createObjectURL(ms);
+ms.addEventListener('sourceopen', async () => {
+	const sb = ms.addSourceBuffer('video/webm; codecs="vp8"');
+	const data = await (await fetch('v.webm')).arrayBuffer();
+	sb.addEventListener('updateend', () => {
+		ms.endOfStream();
+		out.push('buffered ' + sb.buffered.start(0) + ' ' + sb.buffered.end(0));
+		v.currentTime = 0.55;
+		v.addEventListener('seeked', () => {
+			const q = v.getVideoPlaybackQuality();
+			out.push('seeked ' + v.currentTime + ' ' + v.readyState + ' ' + v.videoWidth + 'x' + v.videoHeight + ' ' + (q.totalVideoFrames > 0));
+			requestAnimationFrame(() => requestAnimationFrame(() => console.log(out.join('\n'))));
+		}, { once: true });
+	}, { once: true });
+	sb.appendBuffer(data);
+});
+</script>

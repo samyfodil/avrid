@@ -242,6 +242,7 @@ shared.mseDetach = ms => setState(source(ms), 'closed');
 shared.mseDuration = ms => duration(source(ms));
 shared.mseEnded = ms => source(ms).state === 'ended';
 shared.mseMedia = ms => h.mseMedia(source(ms).id);
+shared.mseId = ms => source(ms).id;
 shared.mseBuffered = ms => {
 	const s = source(ms);
 	if (s.state === 'closed') return [];

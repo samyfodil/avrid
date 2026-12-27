@@ -192,3 +192,38 @@ func TestSmooth(t *testing.T) {
 	}
 	t.Logf("%d of %d channels a level off", off, 3*pic.W*pic.H)
 }
+
+// TestExtend plays a clip whose frames arrive in two parts, as a
+// MediaSource's buffers grow, keeping what it decoded.
+func TestExtend(t *testing.T) {
+	full, want := open(t, "gop")
+	all := &media.File{Tracks: []media.Track{{Kind: media.Video, Codec: media.VP8}}, Frames: full.frames}
+	half := &media.File{Tracks: all.Tracks, Frames: all.Frames[:6]}
+	mem, err := pagemem.New(1 << 26)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { mem.Close() })
+	p := NewPlayer(half, 0, mem)
+	n := p.Frames()
+	pic, ok := p.Picture(n - 1)
+	if !ok || sum(pic) != want[n-1] {
+		t.Fatalf("frame %d before extending: %v", n-1, p.Err())
+	}
+	if p.Extend(&media.File{Tracks: all.Tracks, Frames: all.Frames[1:]}, 0) {
+		t.Error("extended by frames that do not follow")
+	}
+	decoded := p.Decoded
+	if !p.Extend(all, 0) || p.Frames() != len(want) {
+		t.Fatalf("not extended: %d frames", p.Frames())
+	}
+	for i := n; i < len(want); i++ {
+		pic, ok := p.Picture(i)
+		if !ok || sum(pic) != want[i] {
+			t.Fatalf("frame %d: %v", i, p.Err())
+		}
+	}
+	if d := p.Decoded - decoded; d != len(all.Frames)-6 {
+		t.Errorf("decoded %d frames after extending, want %d", d, len(all.Frames)-6)
+	}
+}

@@ -71,21 +71,66 @@ func NewPlayer(f *media.File, ti int, mem *pagemem.Memory) *Player {
 	}
 	p := &Player{last: -1, matrix: Matrix(t.Color)}
 	p.drop()
-	for _, fr := range f.Frames {
+	p.add(f.Frames, ti)
+	p.arena.Init(mem)
+	p.dec.Arena = &p.arena
+	return p
+}
+
+func (p *Player) add(fs []media.Frame, ti int) {
+	from := len(p.frames)
+	for _, fr := range fs {
 		if fr.Track == ti {
 			p.frames = append(p.frames, fr)
 		}
 	}
-	for i, fr := range p.frames {
+	k := len(p.shown)
+	for i := from; i < len(p.frames); i++ {
 		// RFC 6386 9.1: the frame tag's show_frame bit.
-		if len(fr.Data) >= 3 && fr.Data[0]&0x10 != 0 {
+		if d := p.frames[i].Data; len(d) >= 3 && d[0]&0x10 != 0 {
 			p.shown = append(p.shown, int32(i))
 		}
 	}
-	sort.SliceStable(p.shown, func(a, b int) bool { return p.frames[p.shown[a]].PTS < p.frames[p.shown[b]].PTS })
-	p.arena.Init(mem)
-	p.dec.Arena = &p.arena
-	return p
+	sort.SliceStable(p.shown[k:], func(a, b int) bool { return p.frames[p.shown[k+a]].PTS < p.frames[p.shown[k+b]].PTS })
+}
+
+// Extend has p play the frames of f's track ti, as a MediaSource's buffers
+// grow, keeping what it decoded: it is false, changing nothing, unless
+// they are p's followed by frames shown after p's.
+func (p *Player) Extend(f *media.File, ti int) bool {
+	n := 0
+	for i := range f.Frames {
+		fr := &f.Frames[i]
+		if fr.Track != ti {
+			continue
+		}
+		if n == len(p.frames) {
+			if len(p.shown) > 0 && fr.PTS <= p.frames[p.shown[len(p.shown)-1]].PTS {
+				return false
+			}
+			continue
+		}
+		old := &p.frames[n]
+		if fr.PTS != old.PTS || len(fr.Data) != len(old.Data) || len(fr.Data) > 0 && &fr.Data[0] != &old.Data[0] {
+			return false
+		}
+		n++
+	}
+	if n < len(p.frames) {
+		return false
+	}
+	var rest []media.Frame
+	for i := range f.Frames {
+		if f.Frames[i].Track == ti {
+			if n == 0 {
+				rest = f.Frames[i:]
+				break
+			}
+			n--
+		}
+	}
+	p.add(rest, ti)
+	return true
 }
 
 // Matrix is the libyuv matrix Chrome converts a picture of color space

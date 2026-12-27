@@ -17,6 +17,7 @@ type Demuxer struct {
 	state    int
 	status   string // the pipeline status of an error
 	message  string // the first error logged
+	gen      int    // counts the changes to what the buffers hold
 }
 
 const (
@@ -57,6 +58,8 @@ type SourceBuffer struct {
 	parsingMedia         bool
 	result               AppendResult
 	videoW, videoH       int
+	videoCodec           Codec
+	videoColor           Color
 	hasAudio, hasVideo   bool
 	removed              bool
 }
@@ -128,6 +131,7 @@ func (noParser) flush()                     {}
 
 // Remove forgets sb, which removeSourceBuffer took off its MediaSource.
 func (d *Demuxer) Remove(sb *SourceBuffer) {
+	d.gen++
 	for i, b := range d.buffers {
 		if b == sb {
 			d.buffers = append(d.buffers[:i], d.buffers[i+1:]...)
@@ -348,6 +352,7 @@ func (sb *SourceBuffer) SetWindow(start, end float64) {
 
 // Abort is SourceBufferState::ResetParserState: what was half parsed goes.
 func (sb *SourceBuffer) Abort() {
+	sb.d.gen++
 	sb.parser.flush()
 	sb.resetFrames()
 	sb.parsingMedia = false
@@ -368,6 +373,7 @@ func (sb *SourceBuffer) resetFrames() {
 // Evict is EvictCodedFrames: whether n more bytes fit, after freeing what
 // it can of what was played, the position at pos seconds.
 func (sb *SourceBuffer) Evict(pos float64, n int) bool {
+	sb.d.gen++
 	ok := true
 	for _, id := range sb.order {
 		t := sb.tracks[id]
@@ -389,6 +395,7 @@ func (sb *SourceBuffer) Evict(pos float64, n int) bool {
 // Append is RunSegmentParserLoop over b, newly appended.
 func (sb *SourceBuffer) Append(b []byte) AppendResult {
 	d := sb.d
+	d.gen++
 	sb.result = AppendResult{OK: true}
 	if d.state == dmxError || d.state == dmxEnded {
 		sb.result.OK = false
@@ -435,7 +442,7 @@ func (sb *SourceBuffer) initSegment(tracks []mseTrackInfo, dur Time) bool {
 			sb.tracks[t.id] = newMseTrack(t.kind)
 			sb.order = append(sb.order, t.id)
 			if t.kind == Video {
-				sb.hasVideo, sb.videoW, sb.videoH = true, t.width, t.height
+				sb.hasVideo, sb.videoW, sb.videoH, sb.videoCodec, sb.videoColor = true, t.width, t.height, t.codec, t.color
 			} else {
 				sb.hasAudio = true
 			}
@@ -722,6 +729,7 @@ func (sb *SourceBuffer) trim(pts, dts, dur *Time) bool {
 // Remove is remove(start, end) in seconds: SourceBufferStream::Remove on
 // each track.
 func (sb *SourceBuffer) Remove(start, end float64) {
+	sb.d.gen++
 	dur := sb.d.duration
 	if dur == NoTime {
 		dur = infinite
@@ -817,4 +825,29 @@ func intersect(a, b [][2]Time) [][2]Time {
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i][0] < out[j][0] })
 	return out
+}
+
+// Video is the video track the source buffers hold, in a File of its
+// own: the frames of its buffered ranges in decode order, which change
+// when gen does. It is nil if none holds video.
+func (d *Demuxer) Video() (f *File, gen int) {
+	for _, sb := range d.buffers {
+		if !sb.hasVideo {
+			continue
+		}
+		for _, id := range sb.order {
+			t := sb.tracks[id]
+			if t.kind != Video {
+				continue
+			}
+			f = &File{Tracks: []Track{{Kind: Video, Codec: sb.videoCodec, Width: sb.videoW, Height: sb.videoH, Color: sb.videoColor}}}
+			for _, r := range t.stream.ranges {
+				for _, fr := range r.frames {
+					f.Frames = append(f.Frames, Frame{PTS: fr.pts, DTS: fr.dts, Dur: fr.dur, Key: fr.key, Data: fr.data})
+				}
+			}
+			return f, d.gen
+		}
+	}
+	return nil, d.gen
 }
