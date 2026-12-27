@@ -15,6 +15,10 @@ type codedFrame struct {
 	data          []byte
 }
 
+// rec709 is VideoColorSpace::REC709, the color space Chrome's MP4 and
+// MPEG-2 TS stream parsers give H.264 configs.
+var rec709 = Color{Primaries: 1, Transfer: 1, Matrix: 1, Range: 1}
+
 // mseTrackInfo is a track an initialization segment describes.
 type mseTrackInfo struct {
 	id            int
@@ -513,6 +517,7 @@ type mp4StreamTrack struct {
 	edit                      int64
 	defDur, defSize, defFlags uint32
 	next                      int64
+	avcC                      []byte // an H.264 track's configuration record
 }
 
 // mp4Sample is a sample a movie fragment holds, at its offset in the
@@ -654,6 +659,12 @@ func (p *mp4Stream) moov(data []byte, s mseSink) bool {
 			st.edit = t.edits[0].media
 		}
 		st.info = mseTrackInfo{id: int(t.id), kind: t.Kind, codec: t.Codec, width: t.Width, height: t.Height, rate: t.Rate}
+		if t.Codec == H264 {
+			st.avcC = t.Private
+			// MP4StreamParser gives an H.264 config BT.709 without a colr
+			// box, which avrid does not read.
+			st.info.color = rec709
+		}
 		p.tracks = append(p.tracks, st)
 		infos = append(infos, st.info)
 	}
@@ -823,7 +834,16 @@ func (p *mp4Stream) emitFragment(s mseSink) bool {
 			s.logError("Sample data outside the buffer")
 			return false
 		}
-		sm.data = append([]byte(nil), p.buf[a:b]...)
+		if t := p.track(uint32(sm.track)); t != nil && t.avcC != nil {
+			d, key, ok := avcAnnexB(p.buf[a:b], t.avcC, sm.key)
+			if !ok {
+				s.logError("Failed to prepare video sample for decode")
+				return false
+			}
+			sm.data, sm.key = d, key
+		} else {
+			sm.data = append([]byte(nil), p.buf[a:b]...)
+		}
 		out = append(out, sm.codedFrame)
 	}
 	p.samples = nil

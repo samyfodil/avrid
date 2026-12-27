@@ -27,12 +27,13 @@ type videoPic struct {
 	changed       bool
 }
 
-// VideoFrame is a decoded picture a video element shows: 4:2:0 planes
-// and the matrix that converts them.
+// VideoFrame is a decoded picture a video element shows: its planes, as
+// kern.VideoToRGBA takes them, and the matrix that converts them.
 type VideoFrame struct {
 	Y, U, V          []byte
 	YStride, CStride int
 	W, H             int
+	Chroma, Depth    int
 	Matrix           *kern.YUVMatrix
 }
 
@@ -93,7 +94,7 @@ func (n Node) ShowVideoFrame(f *VideoFrame) {
 	im := (*layout.Image)(mem.Ptr(v.img))
 	stride := 4 * (f.W + 1)
 	pix := mem.Slice(im.Pix, uint32(stride*(f.H+1)))
-	kern.I420ToRGBA(pix, stride, f.Y, f.U, f.V, f.YStride, f.CStride, f.W, f.H, f.Matrix)
+	kern.VideoToRGBA(pix, stride, f.Y, f.U, f.V, f.YStride, f.CStride, f.W, f.H, f.Chroma, f.Depth, f.Matrix)
 	for y := range f.H {
 		copy(pix[y*stride+4*f.W:y*stride+4*f.W+4], pix[y*stride+4*(f.W-1):])
 	}

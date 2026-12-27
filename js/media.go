@@ -154,7 +154,7 @@ func (r *Runtime) showVideo(n page.Node, mf *mediaFile, t, a, b media.Time, play
 	if !ok {
 		return
 	}
-	n.ShowVideoFrame(&page.VideoFrame{Y: pic.Y, U: pic.U, V: pic.V, YStride: pic.YStride, CStride: pic.CStride, W: pic.W, H: pic.H, Matrix: pic.Matrix})
+	n.ShowVideoFrame(&page.VideoFrame{Y: pic.Y, U: pic.U, V: pic.V, YStride: pic.YStride, CStride: pic.CStride, W: pic.W, H: pic.H, Chroma: pic.Chroma, Depth: pic.Depth, Matrix: pic.Matrix})
 	// A seek, or the first frame, decodes from the key frame before; a
 	// video that plays on keeps maxAhead frames decoded, and drops those
 	// it passes by.

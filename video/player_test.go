@@ -15,7 +15,11 @@ import (
 )
 
 func open(t *testing.T, name string) (*Player, []string) {
-	b, err := os.ReadFile("testdata/" + name + ".webm")
+	ext := ".webm"
+	if strings.HasPrefix(name, "h264") {
+		ext = ".mp4"
+	}
+	b, err := os.ReadFile("testdata/" + name + ext)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -103,6 +107,49 @@ func TestPicture(t *testing.T) {
 	}
 	decoded = p.Decoded
 	for i := 1; i <= 4; i++ {
+		check(i)
+	}
+	if p.Decoded != decoded {
+		t.Errorf("decoded %d frames held", p.Decoded-decoded)
+	}
+}
+
+// TestPictureH264 decodes the frames of an H.264 clip with B-frames in
+// a pyramid and IDR pictures every five, in order, backwards and at
+// random, against FFmpeg's decode, and the frames read ahead without
+// decoding again.
+func TestPictureH264(t *testing.T) {
+	p, want := open(t, "h264gop")
+	if p.Frames() != len(want) {
+		t.Fatalf("%d frames, want %d", p.Frames(), len(want))
+	}
+	check := func(i int) {
+		t.Helper()
+		pic, ok := p.Picture(i)
+		if !ok {
+			t.Fatalf("frame %d: %v", i, p.Err())
+		}
+		if got := sum(pic); got != want[i] {
+			t.Fatalf("frame %d: md5 %s, want %s", i, got, want[i])
+		}
+	}
+	for i := range want {
+		check(i)
+	}
+	for i := len(want) - 1; i >= 0; i-- {
+		check(i)
+	}
+	rng := rand.New(rand.NewPCG(1, 2))
+	for range 50 {
+		check(rng.IntN(len(want)))
+	}
+	p.Close()
+	check(7)
+	if !p.Ahead(10) {
+		t.Fatal(p.Err())
+	}
+	decoded := p.Decoded
+	for i := 7; i <= 10; i++ {
 		check(i)
 	}
 	if p.Decoded != decoded {

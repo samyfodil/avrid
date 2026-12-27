@@ -328,6 +328,7 @@ type h264SPS struct {
 	cropL, cropR, cropT, cropB         int
 	sarW, sarH                         int
 	maxRefFrames                       int
+	bitDepth                           int
 }
 
 func (s *h264SPS) codedSize() (int, int, bool) {
@@ -382,10 +383,19 @@ var (
 	h264SarH = [...]int{0, 1, 11, 11, 11, 33, 11, 11, 11, 33, 11, 11, 33, 99, 3, 2, 1}
 )
 
-// parseSPS is H264Parser::ParseSPS, as far as it reads and checks.
 func (h *tsH264) parseSPS(d []byte) bool {
+	s, id, ok := parseH264SPS(d)
+	if ok {
+		h.sps[id] = s
+	}
+	return ok
+}
+
+// parseH264SPS is H264Parser::ParseSPS, as far as it reads and checks:
+// the SPS of NAL unit payload d, and its id.
+func parseH264SPS(d []byte) (*h264SPS, int, bool) {
 	r := newH264Bits(d)
-	s := &h264SPS{chromaFormat: 1}
+	s := &h264SPS{chromaFormat: 1, bitDepth: 8}
 	var ok bool
 	ue := func(limit int) int {
 		v, k := r.ue()
@@ -397,38 +407,38 @@ func (h *tsH264) parseSPS(d []byte) bool {
 	ok = true
 	s.profile, ok = r.bits(8)
 	if !ok {
-		return false
+		return nil, 0, false
 	}
 	if _, k := r.bits(16); !k {
-		return false
+		return nil, 0, false
 	}
 	id := ue(32)
 	if !ok {
-		return false
+		return nil, 0, false
 	}
 	separate := false
 	switch s.profile {
 	case 100, 110, 122, 244, 44, 83, 86, 118, 128:
 		s.chromaFormat = ue(4)
 		if !ok {
-			return false
+			return nil, 0, false
 		}
 		if s.chromaFormat == 3 {
 			if separate, ok = r.flag(); !ok {
-				return false
+				return nil, 0, false
 			}
 		}
-		ue(7)
+		s.bitDepth = ue(7) + 8
 		ue(7)
 		if !ok {
-			return false
+			return nil, 0, false
 		}
 		if _, k := r.flag(); !k {
-			return false
+			return nil, 0, false
 		}
 		matrix, k := r.flag()
 		if !k {
-			return false
+			return nil, 0, false
 		}
 		if matrix {
 			lists := 8
@@ -438,14 +448,14 @@ func (h *tsH264) parseSPS(d []byte) bool {
 			for i := range lists {
 				present, k := r.flag()
 				if !k {
-					return false
+					return nil, 0, false
 				}
 				n := 64
 				if i < 6 {
 					n = 16
 				}
 				if present && !h264ScalingList(r, n) {
-					return false
+					return nil, 0, false
 				}
 			}
 		}
@@ -457,76 +467,75 @@ func (h *tsH264) parseSPS(d []byte) bool {
 	ue(13)
 	poc := ue(3)
 	if !ok {
-		return false
+		return nil, 0, false
 	}
 	switch poc {
 	case 0:
 		if ue(13); !ok {
-			return false
+			return nil, 0, false
 		}
 	case 1:
 		if _, k := r.flag(); !k {
-			return false
+			return nil, 0, false
 		}
 		if _, k := r.se(); !k {
-			return false
+			return nil, 0, false
 		}
 		if _, k := r.se(); !k {
-			return false
+			return nil, 0, false
 		}
 		n := ue(255)
 		if !ok {
-			return false
+			return nil, 0, false
 		}
 		sum := int64(0)
 		for range n {
 			v, k := r.se()
 			if !k {
-				return false
+				return nil, 0, false
 			}
 			sum += int64(v)
 		}
 		if sum > 1<<31-1 || sum < -1<<31 {
-			return false
+			return nil, 0, false
 		}
 	}
 	s.maxRefFrames = ue(0)
 	if !ok {
-		return false
+		return nil, 0, false
 	}
 	if _, k := r.flag(); !k {
-		return false
+		return nil, 0, false
 	}
 	s.widthMbs1, s.heightUnits1 = ue(0), ue(0)
 	if !ok {
-		return false
+		return nil, 0, false
 	}
 	if s.frameMbsOnly, ok = r.flag(); !ok {
-		return false
+		return nil, 0, false
 	}
 	if !s.frameMbsOnly {
 		if _, k := r.flag(); !k {
-			return false
+			return nil, 0, false
 		}
 	}
 	if _, k := r.flag(); !k {
-		return false
+		return nil, 0, false
 	}
 	if s.crop, ok = r.flag(); !ok {
-		return false
+		return nil, 0, false
 	}
 	if s.crop {
 		s.cropL, s.cropR, s.cropT, s.cropB = ue(0), ue(0), ue(0), ue(0)
 		if !ok {
-			return false
+			return nil, 0, false
 		}
 	}
 	vui, k := r.flag()
 	if !k || vui && !h264VUI(r, s) {
-		return false
+		return nil, 0, false
 	}
-	h.sps[id] = s
-	return true
+	return s, id, true
 }
 
 // h264ScalingList is ParseScalingList, which only reads.

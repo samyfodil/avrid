@@ -627,7 +627,7 @@ func tsTracks(q *tsQueue) []mseTrackInfo {
 		out = append(out, mseTrackInfo{id: tsAudioTrack, kind: Audio, codec: a.codec, rate: a.ext})
 	}
 	if v := q.video; v != nil {
-		out = append(out, mseTrackInfo{id: tsVideoTrack, kind: Video, codec: H264, width: v.naturalW, height: v.naturalH})
+		out = append(out, mseTrackInfo{id: tsVideoTrack, kind: Video, codec: H264, width: v.naturalW, height: v.naturalH, color: rec709})
 	}
 	return out
 }

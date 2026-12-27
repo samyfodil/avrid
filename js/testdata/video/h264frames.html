@@ -1,0 +1,21 @@
+<!doctype html><video src="hb.mp4" muted></video>
+<script>
+const v = document.querySelector('video');
+const out = [];
+const q = () => { const p = v.getVideoPlaybackQuality(); return [p.totalVideoFrames, p.droppedVideoFrames, p.corruptedVideoFrames].join(' '); };
+v.addEventListener('loadeddata', () => setTimeout(() => {
+  out.push('ld ' + q());
+  v.currentTime = 0.55;
+  v.requestVideoFrameCallback((now, m) => {
+    out.push('cb ' + [m.mediaTime, m.presentedFrames, m.width, m.height].join(' '));
+    v.play();
+    let n = 0;
+    const f = (now, m) => {
+      out.push('play ' + [m.mediaTime, m.presentedFrames].join(' '));
+      if (++n < 4) v.requestVideoFrameCallback(f);
+      else { v.pause(); setTimeout(() => { out.push('q ' + q()); console.log(out.join('\n')); }, 300); }
+    };
+    v.requestVideoFrameCallback(f);
+  });
+}, 300), { once: true });
+</script>

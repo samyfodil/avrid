@@ -11,7 +11,6 @@ import (
 	"github.com/samyfodil/avrid/kern"
 	"github.com/samyfodil/avrid/media"
 	"github.com/samyfodil/avrid/pagemem"
-	"github.com/samyfodil/avrid/vp8"
 )
 
 // ErrDecode is a frame the decoder could not decode, which stops the
@@ -19,15 +18,18 @@ import (
 var ErrDecode = errors.New("video: decode error")
 
 // Plays reports whether frames of codec c decode here.
-func Plays(c media.Codec) bool { return c == media.VP8 }
+func Plays(c media.Codec) bool { return c == media.VP8 || c == media.H264 }
 
-// Picture is a decoded picture: I420 planes, valid until the player
-// decodes again, its pixel size, and the matrix that converts it.
+// Picture is a decoded picture, valid until the player decodes again: its
+// planes, of 8-bit samples or little-endian 16-bit ones where Depth is
+// more, its pixel size, and the matrix that converts it.
 type Picture struct {
 	Y, U, V          []byte
-	YStride, CStride int
+	YStride, CStride int // in bytes
 	W, H             int
-	Matrix           *kern.YUVMatrix
+	// Chroma is 1 for 4:2:0, 2 for 4:2:2 and 3 for 4:4:4.
+	Chroma, Depth int
+	Matrix        *kern.YUVMatrix
 	// Index is the frame's among those the track shows, in time order.
 	Index int
 	// PTS is the frame's presentation time.
@@ -38,12 +40,13 @@ type Picture struct {
 type Player struct {
 	frames []media.Frame // the track's, in decode order
 	shown  []int32       // the frames the decoder shows, in time order
-	matrix *kern.YUVMatrix
-	arena  pagemem.Arena
-	dec    vp8.Decoder
-	mbs    int // the decoder's size in macroblocks, 0 before a key frame
-	next   int // the next frame to decode
-	last   int // the last shown frame decoded, -1 for none
+	rank   []int32       // each frame's index in shown, -1 if not shown
+	arena  pagemem.Arena // the held pictures
+	dec    codec
+	next   int  // the next frame to decode
+	key    int  // the key frame the decoder started from, -1 before one
+	last   int  // the last shown frame the decoder gave, -1 for none
+	ended  bool // the decoder gave the pictures it held back at the end
 	// held are the pictures of the shown frames last decoded and asked
 	// for, shown frame i's at i%len(held).
 	held [maxHeld]held
@@ -52,32 +55,41 @@ type Player struct {
 	Decoded int
 }
 
-// NewPlayer is a player of track ti of f, keeping its pictures in mem,
-// or nil if its frames do not decode here.
 // maxHeld is how many decoded pictures a Player keeps: VideoRendererImpl
 // keeps limits::kMaxVideoFrames.
 const maxHeld = 4
 
 type held struct {
 	i       int // the shown frame's index, -1 for none
+	buf     []byte
 	y, u, v []byte
+	yStride int
+	cStride int
 	w, h    int
+	chroma  int
+	depth   int
+	matrix  *kern.YUVMatrix
 }
 
+// NewPlayer is a player of track ti of f, keeping its pictures in mem,
+// or nil if its frames do not decode here.
 func NewPlayer(f *media.File, ti int, mem *pagemem.Memory) *Player {
 	t := &f.Tracks[ti]
 	if t.Kind != media.Video || !Plays(t.Codec) {
 		return nil
 	}
-	p := &Player{last: -1, matrix: Matrix(t.Color)}
+	dec := newCodec(f, t, mem)
+	if dec == nil {
+		return nil
+	}
+	p := &Player{dec: dec, key: -1, last: -1}
 	p.drop()
-	p.add(f.Frames, ti)
+	p.add(f.Frames, ti, t.Codec)
 	p.arena.Init(mem)
-	p.dec.Arena = &p.arena
 	return p
 }
 
-func (p *Player) add(fs []media.Frame, ti int) {
+func (p *Player) add(fs []media.Frame, ti int, c media.Codec) {
 	from := len(p.frames)
 	for _, fr := range fs {
 		if fr.Track == ti {
@@ -86,12 +98,19 @@ func (p *Player) add(fs []media.Frame, ti int) {
 	}
 	k := len(p.shown)
 	for i := from; i < len(p.frames); i++ {
-		// RFC 6386 9.1: the frame tag's show_frame bit.
-		if d := p.frames[i].Data; len(d) >= 3 && d[0]&0x10 != 0 {
+		// RFC 6386 9.1: the frame tag's show_frame bit. An H.264 sample
+		// is a picture, shown at its time.
+		if d := p.frames[i].Data; c != media.VP8 || len(d) >= 3 && d[0]&0x10 != 0 {
 			p.shown = append(p.shown, int32(i))
 		}
 	}
 	sort.SliceStable(p.shown[k:], func(a, b int) bool { return p.frames[p.shown[k+a]].PTS < p.frames[p.shown[k+b]].PTS })
+	for len(p.rank) < len(p.frames) {
+		p.rank = append(p.rank, -1)
+	}
+	for j := k; j < len(p.shown); j++ {
+		p.rank[p.shown[j]] = int32(j)
+	}
 }
 
 // Extend has p play the frames of f's track ti, as a MediaSource's buffers
@@ -129,7 +148,11 @@ func (p *Player) Extend(f *media.File, ti int) bool {
 			n--
 		}
 	}
-	p.add(rest, ti)
+	p.add(rest, ti, f.Tracks[ti].Codec)
+	if p.ended {
+		// The decoder gave up what it held back: it starts again.
+		p.key, p.last, p.ended = -1, -1, false
+	}
 	return true
 }
 
@@ -138,8 +161,7 @@ func (p *Player) Extend(f *media.File, ti int) bool {
 // transfer and matrix are all known, and PaintCanvasVideoRenderer takes
 // BT.601 for none.
 func Matrix(c media.Color) *kern.YUVMatrix {
-	known := func(v uint8) bool { return v != 2 && v != 3 && v != 0 && v < 23 }
-	if !known(c.Primaries) || !known(c.Transfer) || c.Matrix == 2 || c.Matrix == 3 || c.Matrix > 14 {
+	if !valid(c) {
 		return &kern.YUVI601
 	}
 	full := c.Range == 2
@@ -161,17 +183,26 @@ func Matrix(c media.Color) *kern.YUVMatrix {
 	return &kern.YUVI601
 }
 
+// valid is whether VideoColorSpace::ToGfxColorSpace makes a color space
+// of c.
+func valid(c media.Color) bool {
+	known := func(v uint8) bool { return v != 2 && v != 3 && v != 0 && v < 23 }
+	return known(c.Primaries) && known(c.Transfer) && c.Matrix != 2 && c.Matrix != 3 && c.Matrix <= 14
+}
+
 // Close frees the player's pictures.
 func (p *Player) Close() {
+	p.dec.release()
 	p.arena.Reset()
-	p.dec = vp8.Decoder{Arena: &p.arena}
-	p.mbs, p.next, p.last = 0, 0, -1
-	p.drop()
+	p.next, p.key, p.last, p.ended = 0, -1, -1, false
+	for k := range p.held {
+		p.held[k] = held{i: -1}
+	}
 }
 
 func (p *Player) drop() {
 	for k := range p.held {
-		p.held[k] = held{i: -1}
+		p.held[k].i = -1
 	}
 }
 
@@ -211,22 +242,30 @@ func (p *Player) Covering(a, b media.Time) int {
 	return best
 }
 
-// KeyStart is the first shown frame of those decoded from the key frame
-// shown frame i is decoded from.
-func (p *Player) KeyStart(i int) int {
-	key := int(p.shown[i])
-	for key > 0 && !p.frames[key].Key {
-		key--
+// keyOf is the key frame frame i is decoded from.
+func (p *Player) keyOf(i int) int {
+	for i > 0 && !p.frames[i].Key {
+		i--
 	}
-	return sort.Search(len(p.shown), func(j int) bool { return int(p.shown[j]) >= key })
+	return i
+}
+
+// KeyStart is the first shown frame of the run of those decoded from the
+// key frame shown frame i is decoded from that ends with i.
+func (p *Player) KeyStart(i int) int {
+	key := int32(p.keyOf(int(p.shown[i])))
+	for i > 0 && p.shown[i-1] >= key {
+		i--
+	}
+	return i
 }
 
 // Err is the decode error that stopped the player, if any.
 func (p *Player) Err() error { return p.err }
 
-// Picture decodes shown frame i, from the key frame before it if it is
-// not ahead of what the player decoded last; false if it does not decode
-// or the player stopped.
+// Picture decodes shown frame i, from the key frame before it unless the
+// decoder is on its way to it; false if it does not decode or the player
+// stopped.
 func (p *Player) Picture(i int) (Picture, bool) {
 	if i < 0 || i >= len(p.shown) {
 		return Picture{}, false
@@ -238,12 +277,12 @@ func (p *Player) Picture(i int) (Picture, bool) {
 		return Picture{}, false
 	}
 	target := int(p.shown[i])
-	key := target
-	for key > 0 && !p.frames[key].Key {
-		key--
-	}
-	if target < p.next || p.next <= key || p.mbs == 0 {
-		p.next, p.last = key, -1
+	key := p.keyOf(target)
+	if p.key < 0 || target < p.key || i <= p.last || p.next <= key {
+		// A seek: Chrome resets the decoder and decodes from the key
+		// frame the demuxer seeks to.
+		p.dec.reset()
+		p.next, p.key, p.last, p.ended = key, key, -1, false
 	}
 	p.decode(i, i)
 	if h := &p.held[i%maxHeld]; h.i == i {
@@ -263,65 +302,73 @@ func (p *Player) Ahead(j int) bool {
 	return p.err == nil
 }
 
-// decode decodes the frames from p.next up to shown frame i, keeping the
-// pictures of the shown frames from from on.
+// decode decodes frames until the decoder gives shown frame i or the
+// track ends, keeping the pictures of the shown frames from from on.
 func (p *Player) decode(i, from int) {
-	target := int(p.shown[i])
-	for p.next <= target {
-		data := p.frames[p.next].Data
-		p.next++
-		// A key frame of another size takes pictures of its own.
-		if len(data) >= 10 && data[0]&1 == 0 {
-			if h, err := vp8.ParseKeyHeader(data); err == nil {
-				if mbs := (h.W+15)>>4<<16 | (h.H+15)>>4; mbs != p.mbs {
-					p.arena.Reset()
-					p.dec = vp8.Decoder{Arena: &p.arena}
-					p.mbs = mbs
-					p.drop()
-				}
+	for p.last < i && !p.ended {
+		if p.next == len(p.frames) {
+			p.dec.flush()
+			p.ended = true
+		} else {
+			data := p.frames[p.next].Data
+			p.next++
+			err := p.dec.decode(data, p.next-1)
+			p.Decoded++
+			if err != nil {
+				p.err = ErrDecode
+				return
 			}
 		}
-		fr, show, err := p.dec.Decode(data)
-		p.Decoded++
-		if err != nil {
-			p.err = ErrDecode
-			return
-		}
-		if !show {
-			continue
-		}
-		k := sort.Search(len(p.shown), func(k int) bool { return int(p.shown[k]) >= p.next-1 })
-		if k == len(p.shown) || int(p.shown[k]) != p.next-1 {
-			continue
-		}
-		p.last = k
-		if k >= from {
-			p.hold(k, &fr)
+		for o := range p.dec.outputs() {
+			fr := p.dec.output(o)
+			if fr.tag < 0 || fr.tag >= len(p.rank) || p.rank[fr.tag] < 0 {
+				continue
+			}
+			k := int(p.rank[fr.tag])
+			p.last = k
+			if k >= from {
+				p.hold(k, fr)
+			}
 		}
 	}
 }
 
 // hold copies the picture of shown frame k out of the decoder's buffers.
-func (p *Player) hold(k int, fr *vp8.Frame) {
+func (p *Player) hold(k int, fr *frame) {
 	h := &p.held[k%maxHeld]
-	cw, ch := (fr.W+1)/2, (fr.H+1)/2
-	if h.y == nil || h.w != fr.W || h.h != fr.H {
-		m := p.arena.Memory()
-		h.y = unsafe.Slice((*byte)(m.Ptr(p.arena.AllocUninit(uint32(fr.W*fr.H), 1))), fr.W*fr.H)
-		h.u = unsafe.Slice((*byte)(m.Ptr(p.arena.AllocUninit(uint32(cw*ch), 1))), cw*ch)
-		h.v = unsafe.Slice((*byte)(m.Ptr(p.arena.AllocUninit(uint32(cw*ch), 1))), cw*ch)
-		h.w, h.h = fr.W, fr.H
+	bps := 1
+	if fr.depth > 8 {
+		bps = 2
 	}
-	h.i = k
-	for y := range fr.H {
-		copy(h.y[y*fr.W:(y+1)*fr.W], fr.Y[y*fr.YStride:])
+	cw, ch := (fr.w+1)/2, (fr.h+1)/2
+	switch fr.chroma {
+	case 2:
+		ch = fr.h
+	case 3:
+		cw, ch = fr.w, fr.h
+	}
+	ys, cs := fr.w*bps, cw*bps
+	n := ys*fr.h + 2*cs*ch
+	if len(h.buf) < n {
+		// Grown by half again, so a track whose size changes back and
+		// forth takes little more memory than its largest picture.
+		c := max(n, len(h.buf)*3/2)
+		h.buf = unsafe.Slice((*byte)(p.arena.Memory().Ptr(p.arena.AllocUninit(uint32(c), 16))), c)
+	}
+	h.y = h.buf[:ys*fr.h]
+	h.u = h.buf[ys*fr.h : ys*fr.h+cs*ch]
+	h.v = h.buf[ys*fr.h+cs*ch : n]
+	h.i, h.w, h.h, h.yStride, h.cStride = k, fr.w, fr.h, ys, cs
+	h.chroma, h.depth, h.matrix = fr.chroma, fr.depth, fr.matrix
+	for y := range fr.h {
+		copy(h.y[y*ys:(y+1)*ys], fr.y[y*fr.yStride:])
 	}
 	for y := range ch {
-		copy(h.u[y*cw:(y+1)*cw], fr.U[y*fr.CStride:])
-		copy(h.v[y*cw:(y+1)*cw], fr.V[y*fr.CStride:])
+		copy(h.u[y*cs:(y+1)*cs], fr.u[y*fr.cStride:])
+		copy(h.v[y*cs:(y+1)*cs], fr.v[y*fr.cStride:])
 	}
 }
 
 func (p *Player) picture(h *held) Picture {
-	return Picture{Y: h.y, U: h.u, V: h.v, YStride: h.w, CStride: (h.w + 1) / 2, W: h.w, H: h.h, Matrix: p.matrix, Index: h.i, PTS: p.PTS(h.i)}
+	return Picture{Y: h.y, U: h.u, V: h.v, YStride: h.yStride, CStride: h.cStride, W: h.w, H: h.h, Chroma: h.chroma, Depth: h.depth, Matrix: h.matrix, Index: h.i, PTS: p.PTS(h.i)}
 }

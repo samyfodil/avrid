@@ -1,0 +1,29 @@
+<!doctype html>
+<style>
+body { margin: 0; font-size: 0 }
+video { vertical-align: top; margin: 0 2px 2px 0 }
+</style>
+<video src="hb.mp4"></video><video src="hb.mp4" data-t="0.15"></video><video src="hb.mp4" data-t="0.35"></video><video src="hb.mp4" data-t="0.55"></video><video src="hb.mp4" data-t="0.75"></video><video src="hb.mp4" data-t="1.15"></video><br>
+<video src="hodd.mp4" data-t="0.25"></video><video src="hcrop.mp4" data-t="0.1"></video><video src="hcrop16.mp4"></video><video src="hsar.mp4"></video><video src="c709.mp4"></video><video src="cj601.mp4"></video><video src="c2020.mp4"></video><video src="cfull.mp4"></video><video src="cgbr.mp4"></video><video src="cpart.mp4"></video><br>
+<video src="h422.mp4"></video><video src="h444.mp4"></video><video src="h10.mp4"></video><video src="h422_10.mp4"></video><video src="h444_10.mp4"></video><video src="gray.mp4"></video><video src="rgb.mp4"></video><video src="rgb709.mp4"></video><video src="c720.mp4"></video>
+<script>
+const vs = [...document.querySelectorAll('video')];
+let left = vs.length;
+const done = () => {
+	if (--left) return;
+	requestAnimationFrame(() => requestAnimationFrame(() => {
+		window.__result = vs.map(v => [v.getAttribute('src'), v.currentTime, v.videoWidth, v.videoHeight, v.clientWidth, v.clientHeight].join(' ') + (v.error ? ' error ' + v.error.code : '')).join('\n');
+		console.log(window.__result);
+	}));
+};
+for (const v of vs) {
+	v.muted = true;
+	v.addEventListener('error', done, { once: true });
+	v.addEventListener('loadeddata', () => {
+		if (v.dataset.t) {
+			v.addEventListener('seeked', done, { once: true });
+			v.currentTime = +v.dataset.t;
+		} else done();
+	}, { once: true });
+}
+</script>

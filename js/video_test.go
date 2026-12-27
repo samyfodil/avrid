@@ -24,7 +24,7 @@ import (
 // quality, and bad.html plays a clip whose sixth frame is corrupt; they
 // have no screenshot.
 func TestVideoChrome(t *testing.T) {
-	for _, name := range []string{"fit", "canvas", "frames", "bad", "mse"} {
+	for _, name := range []string{"fit", "canvas", "frames", "bad", "mse", "h264", "h264mse", "h264ts", "h264frames"} {
 		t.Run(name, func(t *testing.T) { videoPage(t, name) })
 	}
 }

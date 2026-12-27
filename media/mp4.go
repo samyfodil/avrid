@@ -1,6 +1,9 @@
 package media
 
-import "encoding/binary"
+import (
+	"encoding/binary"
+	"math/bits"
+)
 
 // rd reads big-endian fields from b, giving zeros past its end, which
 // it notes in short.
@@ -114,6 +117,7 @@ type mp4Track struct {
 	next                      int64
 	fragEnd                   int64
 	fragmented                bool
+	paspW, paspH              int64 // the pixel aspect ratio of the pasp box, 0 without one
 	frames                    []Frame
 	ok                        bool
 }
@@ -161,6 +165,9 @@ func openMP4(b []byte) (*File, error) {
 	for _, t := range p.tracks {
 		if !t.ok {
 			continue
+		}
+		if t.Codec == H264 {
+			t.avcSize()
 		}
 		i := len(f.Tracks)
 		f.Tracks = append(f.Tracks, t.Track)
@@ -397,8 +404,57 @@ func (t *mp4Track) video(e box) {
 		t.Codec, t.Private = AV1, child(ext, "av1C")
 	}
 	if pasp := child(ext, "pasp"); len(pasp) >= 8 {
-		t.Width, t.Height = naturalSize(t.CodedW, t.CodedH, int64(binary.BigEndian.Uint32(pasp)), int64(binary.BigEndian.Uint32(pasp[4:])))
+		t.paspW, t.paspH = int64(binary.BigEndian.Uint32(pasp)), int64(binary.BigEndian.Uint32(pasp[4:]))
+		t.Width, t.Height = naturalSize(t.CodedW, t.CodedH, t.paspW, t.paspH)
 	}
+}
+
+// avcSize sizes an H.264 track as Chrome shows the pictures FFmpeg
+// decodes for it (FFmpegVideoDecoder::OnNewFrame): those of its first
+// SPS, cropped, but for a left crop that would leave the planes unaligned,
+// which av_frame_apply_cropping rounds down; widened or heightened by the
+// container's pixel aspect ratio, or else the VUI's.
+func (t *mp4Track) avcSize() {
+	c := t.Private
+	if len(c) < 9 || c[5]&0x1f == 0 {
+		return
+	}
+	n := int(binary.BigEndian.Uint16(c[6:]))
+	if n < 2 || n > len(c)-8 {
+		return
+	}
+	s, _, ok := parseH264SPS(c[9 : 8+n])
+	if !ok {
+		return
+	}
+	x, _, w, h, ok := s.visibleRect()
+	if !ok {
+		return
+	}
+	if x > 0 {
+		sx, ps := 1, 1
+		if s.chromaArray == 1 || s.chromaArray == 2 {
+			sx = 2
+		}
+		if s.bitDepth > 8 {
+			ps = 2
+		}
+		minLog2 := 5
+		for _, off := range [2]int{x * ps, x / sx * ps} {
+			if off != 0 {
+				minLog2 = min(minLog2, bits.TrailingZeros(uint(off)))
+			}
+		}
+		if minLog2 < 5 {
+			cx := x &^ (1<<(5+bits.TrailingZeros(uint(x))-minLog2) - 1)
+			w += x - cx
+		}
+	}
+	pw, ph := t.paspW, t.paspH
+	if pw <= 0 || ph <= 0 {
+		pw, ph = int64(s.sarW), int64(s.sarH)
+	}
+	t.Width, t.Height = naturalSize(w, h, pw, ph)
 }
 
 // naturalSize is a picture of w by h with pixels num/den as wide as they
