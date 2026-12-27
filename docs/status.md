@@ -374,7 +374,9 @@ I and U, undo and redo, copy, cut and paste, and drag and drop. A gap remains: a
 - A text field's value that the bidi algorithm splits into runs of both directions is drawn in
   its runs only while the field has no caret or selection; one that has is drawn left to right,
   its caret placed as in left-to-right text. avrid marks no misspelled words, which
-  Chrome underlines in a field the user edits.
+  Chrome underlines in a field the user edits. The focus ring of a textarea or editable whose
+  line ends in preserved spaces past its edge stays at the edge, where Chrome's widens to take
+  in the spaces.
 - Canvas text and the width of a drop-down select are shaped word by word, as Blink's
   PlainTextNode shapes them when the font sets no kerning or ligatures of its own; with
   `text-rendering: optimizeLegibility` or `font-kerning: normal` Chrome shapes them whole when
