@@ -36,14 +36,17 @@ type aacChrome struct {
 
 // TestDecodeAACChrome decodes AAC files, and files with bits flipped in
 // their frames, and checks the samples against Chrome's, bit for bit.
-// Chrome stops at the first frame that fails to decode, and rejects
-// hev2_imp.m4a, whose implicit PS makes stereo of a stream that opened
-// mono.
+// ltp_tools.aac is ltp_mono.aac with long-term prediction and pulses of
+// random lags, gains and amplitudes written into its frames, which
+// FFmpeg's encoder does not use. Chrome stops at the first frame that
+// fails to decode, and rejects hev2_imp.m4a, whose implicit PS makes
+// stereo of a stream that opened mono.
 func TestDecodeAACChrome(t *testing.T) {
 	for _, c := range []aacChrome{
 		{"lc_st_22.aac", nil, 22050, 2, 17408, "f4d7d3f07eda73e4a0e6bec33ea07b8b"},
 		{"lc_30.aac", nil, 32000, 3, 14336, "cfed30dbfa0251e396cda6b4ab01bacd"},
 		{"ltp_mono.aac", nil, 48000, 1, 25600, "e166fa7c9b459cfb7ef4e53dba1248b7"},
+		{"ltp_tools.aac", nil, 48000, 1, 25600, "b14538303f689f8dfa7d2ca61c0c5f04"},
 		{"lc_cut.aac", nil, 22050, 2, 8192, "4f980e3dbe83623ddc83f8caf76f5ed9"},
 		{"lc_junk.aac", nil, 22050, 2, 17408, "f4d7d3f07eda73e4a0e6bec33ea07b8b"},
 		{"lc_id3.aac", nil, 22050, 2, 17408, "f4d7d3f07eda73e4a0e6bec33ea07b8b"},
