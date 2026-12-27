@@ -50,6 +50,7 @@ func TestDecodeAACChrome(t *testing.T) {
 		{"lc_cut.aac", nil, 22050, 2, 8192, "4f980e3dbe83623ddc83f8caf76f5ed9"},
 		{"lc_junk.aac", nil, 22050, 2, 17408, "f4d7d3f07eda73e4a0e6bec33ea07b8b"},
 		{"lc_id3.aac", nil, 22050, 2, 17408, "f4d7d3f07eda73e4a0e6bec33ea07b8b"},
+		{"lc_crc.aac", nil, 22050, 2, 17408, "f4d7d3f07eda73e4a0e6bec33ea07b8b"},
 		{"hev2_imp.m4a", nil, 44100, 0, 0, ""},
 		{"lc_st_22.aac", []int{48701}, 22050, 2, 17408, "f4d7d3f07eda73e4a0e6bec33ea07b8b"},
 		{"lc_st_22.aac", []int{9169, 22885, 32802}, 22050, 2, 17408, "f463f9a5fe58e5e09647dbe91cd4c5e8"},
