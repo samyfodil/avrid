@@ -276,10 +276,11 @@ their order; and Chrome's exceptions. What it lacks:
   never settles.
 - `decodeAudioData` decodes WAV (PCM of 8 to 32 bits, 32-bit float, A-law and μ-law), FLAC, AAC
   (LC, Main, LTP, LD and ELD, with spectral band replication and parametric stereo, so HE-AAC and
-  HE-AACv2) and Opus in Ogg, WebM and MP4 (SILK, CELT and hybrid, any frame size and packing,
-  channel mapping families 0, 1 and 255, damaged packets included), to Chrome's samples, resampled
-  as Chrome resamples them; MP3 and Vorbis, and WAV of 64-bit floats, which crash Chrome's
-  renderer, reject with an `EncodingError`.
+  HE-AACv2, in MP4 and ADTS) and Opus in Ogg, WebM and MP4 (SILK, CELT and hybrid, any frame size
+  and packing, channel mapping families 0, 1 and 255, damaged packets included), to Chrome's
+  samples, resampled as Chrome resamples them; AAC in Matroska and WebM is not trimmed as Chrome
+  trims it. MP3 and Vorbis, and WAV of 64-bit floats, which crash Chrome's renderer, reject with an
+  `EncodingError`, as do USAC (xHE-AAC) files, which Chrome's FFmpeg never decodes.
 - HRTF panning renders as equal-power.
 - An `AudioWorklet` runs none of its modules, so no `AudioWorkletNode` can be made;
   `ScriptProcessorNode` and the media element and stream nodes are silent and fire no
