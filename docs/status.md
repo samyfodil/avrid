@@ -459,6 +459,9 @@ no `@media print` rules: a program prints by its own means, a screenshot for one
   Chrome, but a script that kept it reads the initial document through it, and the timers and
   animation frames it sets through it do not run. An iframe that had no URL and gets one starts
   with a new window rather than keeping its about:blank one.
+- The window of an about:blank frame takes about 100 ms to make, where Chrome takes well under a
+  millisecond: its prelude and web.js run in a realm of its own, in the task that first reaches
+  the frame, and count against that task's script timeout where one is set.
 - Long animation frame entries have no `resolve-promise` script entries.
 - The favicons the server has none of are remembered by each process, so contexts that each run
   in a process of their own ask for them again, where Chrome asks once for the whole browser. An
