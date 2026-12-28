@@ -137,3 +137,42 @@ w.postMessage(21);
 		t.Fatalf("console:\n%s\nwant\n%s", got, want)
 	}
 }
+
+// TestWorkerEndedWhileBooting terminates a worker while its runtime still
+// boots on a goroutine of its own: the page closes it on its own
+// goroutine, at its first step once it has booted, and closing the page
+// closes one still booting, rather than a goroutine closing it, which the
+// race detector catches touching the group as the page does.
+func TestWorkerEndedWhileBooting(t *testing.T) {
+	l := &logger{t: t}
+	opt := l.opt()
+	opt.Fetch = func(*Request) (*Response, error) { return &Response{Body: []byte(`onmessage = () => {};`)}, nil }
+	for _, step := range []bool{true, false} {
+		r, err := Open([]byte(`<script>const w = new Worker('w.js');</script>`), page.Options{Width: 320, Height: 200, BaseURL: "https://e.test/p.html"}, opt)
+		if err != nil {
+			t.Fatal(err)
+		}
+		w := r.kids[0].rt
+		b := w.booting
+		if _, err := r.Run("", "w.terminate()"); err != nil {
+			t.Fatal(err)
+		}
+		select {
+		case <-b:
+			r.Close()
+			t.Skip("the worker booted before it was terminated")
+		default:
+		}
+		if step {
+			<-b
+			r.Advance(time.Millisecond)
+			if !w.closed.Load() {
+				t.Error("the page's step after the worker booted did not close it")
+			}
+		}
+		r.Close()
+		if !w.closed.Load() {
+			t.Errorf("step %v: closing the page did not close the worker", step)
+		}
+	}
+}

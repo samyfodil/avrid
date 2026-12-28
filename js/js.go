@@ -633,8 +633,11 @@ type Runtime struct {
 	// faulted is set once the engine took a fault, after which the
 	// runtime is dead.
 	faulted bool
-	// kids are the workers the runtime started, which run as it runs.
-	kids []kid
+	// kids are the workers the runtime started, which run as it runs, and
+	// ended those it terminated while they booted, which it closes once
+	// they have.
+	kids  []kid
+	ended []*Runtime
 	// sharedScope is set on a shared worker's runtime, and sharedOf to the
 	// shared worker it runs; sharedIn are the shared workers the runtime
 	// connected to.
@@ -1256,17 +1259,15 @@ func (r *Runtime) try(fetch func(*Request) (*Response, error), req *Request) (re
 	return resp, err
 }
 
-// Close releases the runtime and its page, a worker's still booting once
-// it has booted.
+// Close releases the runtime and its page. A worker still booting is
+// released once it has booted, by the runtime that started it, on that
+// one's goroutine (closeBooted): its close reads and changes the group.
 func (r *Runtime) Close() error {
 	if b := r.booting; b != nil {
 		select {
 		case <-b:
 		default:
-			panics.Go(func() {
-				<-b
-				r.close()
-			}, func(error) {})
+			r.owner.ended = append(r.owner.ended, r)
 			return nil
 		}
 	}
@@ -1287,6 +1288,7 @@ func (r *Runtime) close() error {
 		k.rt.Close()
 	}
 	r.kids = nil
+	r.closeBooted(true)
 	r.idbClose()
 	r.lockClose()
 	r.opfsClose()

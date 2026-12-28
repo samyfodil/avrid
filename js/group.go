@@ -486,9 +486,28 @@ func (r *Runtime) worker(id int) *Runtime {
 	return nil
 }
 
+// closeBooted closes the workers the runtime ended while they booted that
+// have booted since, or if wait, all of them once they have.
+func (r *Runtime) closeBooted(wait bool) {
+	r.ended = slices.DeleteFunc(r.ended, func(w *Runtime) bool {
+		if wait {
+			<-w.booting
+		} else {
+			select {
+			case <-w.booting:
+			default:
+				return false
+			}
+		}
+		w.close()
+		return true
+	})
+}
+
 // runKids runs the tasks of the workers the runtime started, by d, and
 // ends those that failed to boot.
 func (r *Runtime) runKids(d time.Duration) {
+	r.closeBooted(false)
 	for _, k := range slices.Clone(r.kids) {
 		if k.rt.bootFailed() {
 			r.report(k.rt.bootErr)
