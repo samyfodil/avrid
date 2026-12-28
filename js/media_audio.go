@@ -223,7 +223,7 @@ func (r *Runtime) newElementAudio(f *media.File, volume float32, report wjs.Valu
 	}
 	hw, dev := r.outputParams()
 	ea := &elementAudio{r: r, report: report, fake: dev == nil}
-	e, err := audio.NewElementRenderer(f, ti, hw, r.mediaClock(dev), ea.notify)
+	e, err := audio.NewElementRenderer(f, ti, false, hw, r.mediaClock(dev), ea.notify)
 	if err != nil {
 		return nil
 	}

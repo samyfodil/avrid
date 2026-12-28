@@ -37,11 +37,16 @@ type ElementRenderer struct {
 	mu  sync.Mutex
 	now func() time.Time
 
-	f     *media.File
-	track int
-	dec   PacketDecoder
-	cfg   DecoderConfig
-	next  int
+	codec     media.Codec
+	container string
+	track     int
+	dec       PacketDecoder
+	cfg       DecoderConfig
+	// frames are the track's frames the demuxer gave, next the one its
+	// DemuxerStream reads next, and more whether more may follow.
+	frames []media.Frame
+	next   int
+	more   bool
 	// The AudioDiscardHelper: frames to drop, its timestamp helper's
 	// base and frames, and Vorbis's padding, held for the next buffer.
 	discard int
@@ -58,15 +63,19 @@ type ElementRenderer struct {
 	clock *mediaClock
 	p     Params
 
-	playing, rendering, sinkPlaying, realNeedsStart, starving bool
-	rate                                                      float64
-	volume                                                    float32
-	lastRender, stopRender                                    time.Time
-	start, first, endedAt                                     time.Duration
-	eos, renderedEOS, endedPosted, decodeErr                  bool
+	playing, rendering, sinkPlaying, realNeedsStart bool
+	rate                                            float64
+	volume                                          float32
+	lastRender, stopRender                          time.Time
+	start, first, endedAt                           time.Duration
+	eos, renderedEOS, endedPosted, decodeErr        bool
+	// enough is its buffering state, BUFFERING_HAVE_ENOUGH, and changed
+	// whether it changed since it was last told of.
+	enough, changed bool
 
 	sink, null Sink
 	notify     func(ended bool, err error)
+	buffering  func()
 }
 
 // ElementParams is the format an element's audio renders at, as
@@ -79,10 +88,11 @@ func ElementParams(cfg DecoderConfig, hw Params) Params {
 
 // NewElementRenderer returns the renderer of track ti of f, at media
 // time 0 with a playback rate of 0, or ErrCodec where no decoder here
-// decodes it. now is the clock its renders are timed by; notify, which
-// it calls outside its lock, tells of the end of the audio played or of
-// a failed decode.
-func NewElementRenderer(f *media.File, ti int, hw Params, now func() time.Time, notify func(ended bool, err error)) (*ElementRenderer, error) {
+// decodes it. more is whether more of the file's frames may follow f's,
+// as Append gives them. now is the clock its renders are timed by;
+// notify, which it calls outside its lock, tells of the end of the audio
+// played or of a failed decode.
+func NewElementRenderer(f *media.File, ti int, more bool, hw Params, now func() time.Time, notify func(ended bool, err error)) (*ElementRenderer, error) {
 	dec, cfg, err := newPlaybackDecoder(f, ti, hw.Channels)
 	if err != nil {
 		return nil, err
@@ -90,12 +100,14 @@ func NewElementRenderer(f *media.File, ti int, hw Params, now func() time.Time, 
 	if cfg.Rate <= 0 || cfg.Channels < 1 || cfg.Channels > maxChannels {
 		return nil, ErrCodec
 	}
+	codec := f.Tracks[ti].Codec
 	e := &ElementRenderer{
-		now: now, f: f, track: ti, dec: dec, cfg: cfg, p: ElementParams(cfg, hw),
-		delayed: f.Tracks[ti].Codec == media.Vorbis, clip: planarFloat(f.Tracks[ti].Codec),
+		now: now, codec: codec, container: f.Container, track: ti, dec: dec, cfg: cfg, p: ElementParams(cfg, hw),
+		delayed: codec == media.Vorbis, clip: planarFloat(codec), more: more,
 		volume: 1, realNeedsStart: true,
 		algo: NewRendererAlgorithm(DefaultAlgorithmParams), notify: notify,
 	}
+	e.add(f.Frames)
 	e.algo.Initialize(cfg.Channels, cfg.Rate, e.p.Frames, f.Tracks[ti].Encrypted)
 	e.resetDecoder()
 	e.setMediaTime(0)
@@ -126,20 +138,87 @@ func (e *ElementRenderer) Stop() {
 	}
 }
 
+// SetBufferingNotify has it call f, outside its lock, as its buffering
+// state changes, which HaveEnough gives.
+func (e *ElementRenderer) SetBufferingNotify(f func()) {
+	e.mu.Lock()
+	e.buffering = f
+	e.mu.Unlock()
+}
+
+// add queues the frames of its track among fs, as its DemuxerStream has
+// them.
+func (e *ElementRenderer) add(fs []media.Frame) {
+	for i := range fs {
+		if fs[i].Track == e.track {
+			e.frames = append(e.frames, fs[i])
+		}
+	}
+}
+
+// Append gives it frames fs, the next the demuxer read of a file that
+// arrives as it plays, and whether more may follow, as a DemuxerStream's
+// pending read is answered: it decodes on as AttemptRead_Locked does.
+func (e *ElementRenderer) Append(fs []media.Frame, more bool) {
+	e.mu.Lock()
+	e.add(fs)
+	e.more = more
+	e.fill()
+	e.mu.Unlock()
+	e.flushNotes()
+}
+
 // Seek has it play from media time t, as RendererImpl's Flush and
 // StartPlayingFrom have the audio renderer do: it stops ticking,
 // flushes, takes the time and starts playing and ticking.
 func (e *ElementRenderer) Seek(t time.Duration) {
 	e.StopTicking()
 	e.mu.Lock()
-	e.algo.FlushBuffers()
-	e.resetDecoder()
-	e.next = e.seekIndex(t)
-	e.eos, e.renderedEOS, e.endedPosted, e.starving = false, false, false, false
-	e.setMediaTime(t)
+	e.flush(t)
 	e.mu.Unlock()
 	e.StartPlaying()
 	e.StartTicking()
+}
+
+// SeekStream has it play from media time t the frames fs, as many as the
+// demuxer has read where a seek had it read from, which more may follow:
+// it flushes, takes the time and starts playing, and its ticking waits
+// for the pipeline, which starts it once the renderers have enough. It
+// must not be ticking.
+func (e *ElementRenderer) SeekStream(t time.Duration, fs []media.Frame, more bool) {
+	e.mu.Lock()
+	e.frames = e.frames[:0]
+	e.add(fs)
+	e.more = more
+	e.flush(t)
+	e.mu.Unlock()
+	e.StartPlaying()
+}
+
+// flush is Flush, then SetMediaTime(t): the decoder and queue reset, it
+// reads from the frame a seek to t starts at.
+func (e *ElementRenderer) flush(t time.Duration) {
+	e.algo.FlushBuffers()
+	e.resetDecoder()
+	e.next = e.seekIndex(t)
+	e.eos, e.renderedEOS, e.endedPosted, e.enough = false, false, false, false
+	e.setMediaTime(t)
+}
+
+// HaveEnough is whether its buffering state is BUFFERING_HAVE_ENOUGH:
+// what it decoded is enough to play from, or the stream ended.
+func (e *ElementRenderer) HaveEnough() bool {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.enough
+}
+
+// PlaybackThreshold is how much audio its queue holds before it has
+// enough, which an underflow raises.
+func (e *ElementRenderer) PlaybackThreshold() time.Duration {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return framesToTime(int64(e.algo.QueuePlaybackThreshold()), e.cfg.Rate)
 }
 
 // seekIndex is the packet a seek to t decodes from, as av_seek_frame
@@ -148,9 +227,9 @@ func (e *ElementRenderer) seekIndex(t time.Duration) int {
 	// FFmpegDemuxer::SeekInternal seeks Opus its seek preroll early, the
 	// 80 ms FFmpeg's Ogg demuxer sets and WebM's SeekPreRoll carries, and
 	// MP3 within its first frame to the start.
-	switch e.f.Tracks[e.track].Codec {
+	switch e.codec {
 	case media.Opus:
-		if e.f.Container == "ogg" || e.f.Container == "webm" {
+		if e.container == "ogg" || e.container == "webm" {
 			t = max(0, t-80*time.Millisecond)
 		}
 	case media.MP3:
@@ -159,11 +238,8 @@ func (e *ElementRenderer) seekIndex(t time.Duration) int {
 		}
 	}
 	at := 0
-	for i := range e.f.Frames {
-		fr := &e.f.Frames[i]
-		if fr.Track != e.track {
-			continue
-		}
+	for i := range e.frames {
+		fr := &e.frames[i]
 		if time.Duration(fr.PTS)*time.Microsecond > t {
 			break
 		}
@@ -376,9 +452,11 @@ func (e *ElementRenderer) Render(bus [][]float32, delay time.Duration) int {
 			e.endedAt = e.clock.backTime()
 		}
 		after = requested
-	case written < requested && !e.eos && !e.starving:
+	case written < requested && !e.eos && e.enough:
+		// Not enough to fill the buffer, an underflow: the queue grows to
+		// refill.
 		e.algo.IncreasePlaybackThreshold()
-		e.starving = true
+		e.enough, e.changed = false, true
 	}
 	e.clock.wrote(written+after, requested, delayed, effective)
 	e.fill()
@@ -398,7 +476,15 @@ func (e *ElementRenderer) flushNotes() {
 	e.endedPosted = e.endedPosted || ended
 	failed := e.decodeErr
 	e.decodeErr = false
+	buffering := e.buffering
+	if !e.changed {
+		buffering = nil
+	}
+	e.changed = false
 	e.mu.Unlock()
+	if buffering != nil {
+		buffering()
+	}
 	if failed {
 		e.notify(false, ErrDecode)
 	}
@@ -417,30 +503,33 @@ func (e *ElementRenderer) resetDecoder() {
 }
 
 // fill is AttemptRead_Locked with a decoder that keeps up: it decodes
-// packets into the queue till the queue is full or the stream ends.
+// packets into the queue till the queue is full, the stream ends or its
+// frames run out till more come; then it has enough, as
+// HandleDecodedBuffer_Locked says, if the stream ended or the queue holds
+// its threshold.
 func (e *ElementRenderer) fill() {
-	for e.playing && !e.eos && !e.algo.IsQueueFull() {
-		e.decodeNext()
+	for e.playing && !e.eos && !e.algo.IsQueueFull() && e.decodeNext() {
 	}
-	if e.starving && (e.eos || e.algo.IsQueueAdequateForPlayback()) {
-		e.starving = false
+	if e.playing && !e.enough && (e.eos || e.algo.IsQueueAdequateForPlayback()) {
+		e.enough, e.changed = true, true
 	}
 }
 
 // decodeNext decodes the track's next packet and queues what
 // HandleDecodedBuffer_Locked keeps of it, or marks the end of the
-// stream. A packet that fails before it gives a frame fails the decoder,
-// as avcodec_send_packet's error does FFmpegAudioDecoder, and ends the
-// stream; one that fails later keeps the frames before, and decoding goes
-// on, as FFmpegDecodingLoop does with continue_on_decoding_errors.
-func (e *ElementRenderer) decodeNext() {
-	mp3 := e.f.Container == "mp3"
-	for e.next < len(e.f.Frames) {
-		fr := &e.f.Frames[e.next]
-		e.next++
-		if fr.Track != e.track {
-			continue
+// stream; it is false if it waits for more frames. A packet that fails
+// before it gives a frame fails the decoder, as avcodec_send_packet's
+// error does FFmpegAudioDecoder, and ends the stream; one that fails
+// later keeps the frames before, and decoding goes on, as
+// FFmpegDecodingLoop does with continue_on_decoding_errors.
+func (e *ElementRenderer) decodeNext() bool {
+	mp3 := e.container == "mp3"
+	for e.next < len(e.frames) || e.more {
+		if e.next == len(e.frames) {
+			return false
 		}
+		fr := &e.frames[e.next]
+		e.next++
 		pkt := fr.Data
 		if mp3 {
 			// FFmpegDemuxerStream::EnqueuePacket drops an MP3 packet whose
@@ -461,7 +550,7 @@ func (e *ElementRenderer) decodeNext() {
 		}
 		if lo, hi, ts, ok := e.trim(fr, frames); ok {
 			e.queue(planes, lo, hi, ts)
-			return
+			return true
 		}
 	}
 	e.eos = true
@@ -469,6 +558,7 @@ func (e *ElementRenderer) decodeNext() {
 	if e.first == noTime {
 		e.renderedEOS = true
 	}
+	return true
 }
 
 // trim is AudioDiscardHelper::ProcessBuffers for a decoder with no delay

@@ -29,7 +29,7 @@ func playElement(t *testing.T, data []byte, hw Params) [][]float32 {
 	ti := slices.IndexFunc(f.Tracks, func(t media.Track) bool { return t.Kind == media.Audio })
 	clock := time.Unix(0, 0)
 	ended := false
-	e, err := NewElementRenderer(f, ti, hw, func() time.Time { return clock }, func(end bool, err error) {
+	e, err := NewElementRenderer(f, ti, false, hw, func() time.Time { return clock }, func(end bool, err error) {
 		if err != nil {
 			t.Error(err)
 		}
@@ -183,7 +183,7 @@ func TestElementDecodeErrors(t *testing.T) {
 	}
 	clock := time.Unix(0, 0)
 	var errs []error
-	e, err := NewElementRenderer(f, 0, FakeParams, func() time.Time { return clock }, func(_ bool, err error) {
+	e, err := NewElementRenderer(f, 0, false, FakeParams, func() time.Time { return clock }, func(_ bool, err error) {
 		errs = append(errs, err)
 	})
 	if err != nil {

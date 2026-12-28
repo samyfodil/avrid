@@ -52,7 +52,7 @@ func TestElementRenderer(t *testing.T) {
 	clock := time.Unix(0, 0)
 	now := func() time.Time { return clock }
 	ends := 0
-	e, err := NewElementRenderer(f, 0, FakeParams, now, func(ended bool, err error) {
+	e, err := NewElementRenderer(f, 0, false, FakeParams, now, func(ended bool, err error) {
 		if err != nil {
 			t.Error(err)
 		}
@@ -122,5 +122,92 @@ func TestElementRenderer(t *testing.T) {
 	render()
 	if ends != 1 {
 		t.Errorf("ended %d times", ends)
+	}
+}
+
+// TestElementStream plays a WAV whose packets come as it plays, as
+// AudioRendererImpl plays a file still arriving: it has enough once its
+// queue holds 200 ms, underflows where the packets run out, every frame
+// that came played, doubling its threshold, has enough again once more
+// come and plays on from the next frame; a seek into packets given anew
+// plays from the frame sought.
+func TestElementStream(t *testing.T) {
+	const rate, frames = 44100, 30000
+	f, err := media.Open(rampWAV(frames, rate))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := len(f.Frames[0].Data); n != 4096 {
+		t.Fatalf("packets of %d bytes, want wav_read_packet's 4096", n)
+	}
+	part := *f
+	part.Frames = f.Frames[:12]
+	clock := time.Unix(0, 0)
+	ends, changes := 0, 0
+	e, err := NewElementRenderer(&part, 0, true, FakeParams, func() time.Time { return clock }, func(ended bool, err error) {
+		if err != nil {
+			t.Error(err)
+		}
+		if ended {
+			ends++
+		}
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.SetBufferingNotify(func() { changes++ })
+	e.SetSinks(&stubSink{}, &stubSink{})
+	e.StartPlaying()
+	if !e.HaveEnough() || changes != 1 {
+		t.Fatalf("enough %v after %d changes, want true after 1", e.HaveEnough(), changes)
+	}
+	e.StartTicking()
+	e.SetPlaybackRate(1)
+	bus := [][]float32{make([]float32, e.Params().Frames), make([]float32, e.Params().Frames)}
+	next := 0
+	// play renders a buffer and checks it goes on from frame next.
+	play := func() int {
+		n := e.Render(bus, 0)
+		for i := range n {
+			if want := s16Float(int16(next % 20000)); bus[0][i] != want {
+				t.Fatalf("frame %d: %v, want %v", next, bus[0][i], want)
+			}
+			next++
+		}
+		clock = clock.Add(framesToTime(int64(len(bus[0])), rate))
+		return n
+	}
+	for play() == len(bus[0]) {
+	}
+	if next != 12*1024 || e.HaveEnough() || changes != 2 {
+		t.Fatalf("underflowed after %d frames, enough %v, %d changes; want %d, false, 2", next, e.HaveEnough(), changes, 12*1024)
+	}
+	if th := e.PlaybackThreshold(); th != 400*time.Millisecond {
+		t.Errorf("threshold %v after the underflow, want 400ms", th)
+	}
+	if play() != 0 || changes != 2 {
+		t.Errorf("an underflowed renderer played on or changed again")
+	}
+	e.Append(f.Frames[12:20], true)
+	if e.HaveEnough() {
+		t.Errorf("enough with less than its threshold")
+	}
+	e.Append(f.Frames[20:], false)
+	if !e.HaveEnough() || changes != 3 {
+		t.Fatalf("enough %v after %d changes, want true after 3", e.HaveEnough(), changes)
+	}
+	for ends == 0 && next < 2*frames {
+		play()
+	}
+	if next != frames || ends != 1 {
+		t.Errorf("played %d frames, ended %d times; want %d, once", next, ends, frames)
+	}
+	e.StopTicking()
+	e.SeekStream(300*time.Millisecond, f.Frames[10:], false)
+	e.StartTicking()
+	next = 13230
+	play()
+	if next <= 13230 {
+		t.Errorf("nothing played after the seek")
 	}
 }
