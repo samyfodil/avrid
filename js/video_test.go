@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/samyfodil/avrid/page"
+	"github.com/samyfodil/avrid/video"
 )
 
 // TestVideoChrome runs the pages of testdata/video and checks what they
@@ -36,6 +37,11 @@ import (
 // first frame, one broken later, frames and containers over Chrome's
 // size limits, and the spatial layers it outputs.
 func TestVideoChrome(t *testing.T) {
+	// Chrome gave the references on a machine of 20 processors. AV1's
+	// frame threads, and so the frame a stream with spatial layers shows,
+	// follow the count.
+	defer func(n func() int) { video.NumCPU = n }(video.NumCPU)
+	video.NumCPU = func() int { return 20 }
 	for _, name := range []string{"fit", "canvas", "frames", "bad", "mse", "h264", "h264mse", "h264ts", "h264frames", "h264cont", "vp9", "vp9mse", "alpha", "av1", "av1mse", "av1err"} {
 		t.Run(name, func(t *testing.T) { videoPage(t, name) })
 	}

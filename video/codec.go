@@ -287,6 +287,11 @@ func VP9Color(f *vp9.Frame, cfg media.Color) media.Color {
 // beyond: limits::kMaxCanvas.
 const av1MaxPixels = 1<<29 - 1
 
+// NumCPU is the processor count Chrome sizes decoder threads by,
+// base::SysInfo::NumberOfProcessors. Tests whose references Chrome gave
+// on another machine set it to that machine's.
+var NumCPU = runtime.NumCPU
+
 // av1FrameThreads is how many frames dav1d decodes at once for a track
 // coded height high, as Dav1dVideoDecoder::Initialize sets its threads:
 // GetDecoderThreadCounts, GetRecommendedThreadCount, then dav1d's
@@ -299,7 +304,7 @@ func av1FrameThreads(height int) int {
 	case height >= 300:
 		tile, frame = 3, 2
 	}
-	n := min(max(min(frame*(tile+1), runtime.NumCPU()), 2), 16)
+	n := min(max(min(frame*(tile+1), NumCPU()), 2), 16)
 	fc := 1
 	for fc*fc < n {
 		fc++
