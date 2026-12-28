@@ -1263,11 +1263,14 @@ function seek(el, time) {
 // prerollSeek has the pipeline decode the frame at the seek's time. One
 // of another size has WebMediaPlayerImpl::OnVideoNaturalSizeChange queue
 // resize while the element still seeks, and the seek completes in a task
-// after it, as Chrome's renderer prerolls before the seek completes.
+// after it, as Chrome's renderer prerolls before the seek completes. A
+// frame the renderer prerolls that fails to decode stops the pipeline,
+// and the seek never completes.
 function prerollSeek(el) {
 	const st = state(el);
 	const w = st.width, h = st.height;
 	if ((st.file || st.mse) && st.hasVideo) showFrame(el, st);
+	if (st.error) return;
 	if (w === st.width && h === st.height) return completeSeek(el);
 	const gen = st.gen;
 	st.seekTask = task(() => {

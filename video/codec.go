@@ -78,7 +78,7 @@ func newCodec(f *media.File, t *media.Track, mem *pagemem.Memory) codec {
 		c.dec.FrameThreads = av1FrameThreads(t.CodedH)
 		return c
 	case media.H264:
-		c := &h264Codec{track: t, guess: f.Container != ""}
+		c := &h264Codec{track: t, guess: f.Container != "", threads: h264FrameThreads(t.CodedW, t.CodedH)}
 		c.dec.Memory = mem
 		c.dec.MaxBitDepth = 12
 		if len(t.Private) > 0 && c.dec.Configure(t.Private) != nil {
@@ -432,23 +432,82 @@ func hwMatrix(p *HWPicture, t *media.Track, guess bool) *kern.YUVMatrix {
 	return Matrix(c)
 }
 
+// h264FrameThreads is the frame threads FFmpegVideoDecoder has FFmpeg
+// decode a w×h track with (GetFFmpegVideoDecoderThreadCount).
+func h264FrameThreads(w, h int) int {
+	return min(max(min(w*h*3/1920/1080, NumCPU()), 2), 16)
+}
+
+// h264Codec decodes H.264 as FFmpegVideoDecoder has FFmpeg decode it,
+// with frame threads: a packet's error is given as the packet threads-1
+// later is sent, and its pictures and those of the packets between never
+// come out.
 type h264Codec struct {
-	dec   h264.Decoder
-	track *media.Track
-	guess bool
-	out   frame
+	dec     h264.Decoder
+	track   *media.Track
+	guess   bool
+	out     frame
+	threads int
+	failed  error // the error the threads have yet to give
+	wait    int   // the packets until they give it
 }
 
 func (c *h264Codec) decode(data []byte, tag int) error {
-	return c.dec.Decode(data, int64(tag))
+	if c.failed != nil {
+		if c.wait--; c.wait > 0 {
+			return nil
+		}
+		return c.failed
+	}
+	err := c.dec.Decode(data, int64(tag))
+	// A picture's reference marking is done as the next packet is
+	// submitted (ff_h264_update_thread_context), which fails at once.
+	if err == nil || err == h264.ErrMarking {
+		return err
+	}
+	c.failed, c.wait = err, c.threads-1
+	return nil
 }
 
-func (c *h264Codec) flush() error { c.dec.Flush(); return nil }
-func (c *h264Codec) outputs() int { return c.dec.Frames() }
-func (c *h264Codec) reset()       { c.dec.Reset() }
+// flush drains the decoder at the end of the stream. An error the
+// threads still hold comes from avcodec_receive_frame then, which
+// FFmpegVideoDecoder logs only at debug level.
+func (c *h264Codec) flush() error {
+	if c.failed != nil {
+		return c.failed
+	}
+	return c.dec.Flush()
+}
+
+func (c *h264Codec) outputs() int {
+	if c.failed != nil {
+		return 0
+	}
+	return c.dec.Frames()
+}
+
+func (c *h264Codec) reset() {
+	c.dec.Reset()
+	c.failed = nil
+}
+
+// failure is what FFmpegVideoDecoder::FFmpegDecode logs when
+// avcodec_send_packet fails sending frame fr.
+func (c *h264Codec) failure(err error, fr *media.Frame) string {
+	key := 0
+	if fr.Key {
+		key = 1
+	}
+	dur := fr.Dur
+	if dur == 0 {
+		dur = media.NoTime
+	}
+	return fmt.Sprintf("Failed to send video packet for decoding: {timestamp=%d duration=%d size=%d is_key_frame=%d encrypted=0}", int64(fr.PTS), int64(dur), len(fr.Data), key)
+}
 
 func (c *h264Codec) release() {
 	c.dec.Release()
+	c.failed = nil
 	if len(c.track.Private) > 0 {
 		c.dec.Configure(c.track.Private)
 	}

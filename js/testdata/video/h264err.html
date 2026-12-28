@@ -1,0 +1,63 @@
+<!doctype html>
+<body>
+<script>
+// Each video seeks to the frames it names, one after another.
+const clips = [['heflip', 2, 3, 4, 7], ['hecut', 0, 1], ['hbcut', 2, 3, 4, 6], ['hbflip', 0, 1], ['helost', 1], ['hegap', 2, 3, 5], ['helen', 0, 1], ['helast', 2, 5], ['hefirst', 1], ['hcflip', 1, 3, 5], ['hcbad', 3, 6, 8], ['hdflip', 1, 2, 4], ['hsei', 1]];
+const out = [];
+const hash = v => {
+	const c = document.createElement('canvas');
+	c.width = v.videoWidth;
+	c.height = v.videoHeight;
+	const g = c.getContext('2d');
+	g.drawImage(v, 0, 0);
+	const d = g.getImageData(0, 0, c.width, c.height).data;
+	let h = 2166136261;
+	for (let i = 0; i < d.length; i++) h = Math.imul(h ^ d[i], 16777619) >>> 0;
+	return h.toString(16);
+};
+const run = i => {
+	if (i === clips.length) {
+		console.log(out.join('\n'));
+		return;
+	}
+	const [name, ...frames] = clips[i];
+	const v = document.createElement('video');
+	v.muted = true;
+	document.body.append(v);
+	const log = s => out.push(name + ' ' + s);
+	let k = 0, finished = false;
+	const fin = () => {
+		if (finished) return;
+		finished = true;
+		v.remove();
+		setTimeout(() => run(i + 1), 50);
+	};
+	const timer = setTimeout(() => {
+		log('timeout ' + v.readyState);
+		fin();
+	}, 3000);
+	const next = () => {
+		if (k === frames.length) {
+			clearTimeout(timer);
+			fin();
+			return;
+		}
+		v.currentTime = (frames[k++] + 0.5) / 25;
+	};
+	v.addEventListener('error', () => {
+		log('error ' + v.readyState + ' ' + v.error.code + ' ' + v.error.message);
+		clearTimeout(timer);
+		fin();
+	});
+	v.addEventListener('seeked', () => {
+		log('frame ' + frames[k - 1] + ' ' + hash(v));
+		next();
+	});
+	v.addEventListener('loadeddata', () => {
+		log('loadeddata ' + v.readyState);
+		next();
+	}, { once: true });
+	v.src = name + '.mp4';
+};
+run(0);
+</script>
