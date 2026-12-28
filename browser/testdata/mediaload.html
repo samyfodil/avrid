@@ -1,0 +1,292 @@
+<!doctype html>
+<title>media loads as it arrives</title>
+<body>
+<script>
+const other = new URLSearchParams(location.search).get('other');
+const out = [];
+let last = '';
+function line(s) {
+	if (s !== last) out.push(s);
+	last = s;
+}
+const fmt = (x, d = 3) => Number.isFinite(x) ? String(Math.round(x * 10 ** d) / 10 ** d) : String(x);
+function ranges(r) {
+	const a = [];
+	for (let i = 0; i < r.length; i++) a.push(fmt(r.start(i)) + '-' + fmt(r.end(i)));
+	return '[' + a.join(',') + ']';
+}
+const state = el => `rs=${el.readyState} ns=${el.networkState} d=${fmt(el.duration)} b=${ranges(el.buffered)} t=${fmt(el.currentTime, 1)}`;
+const events = ['loadstart', 'progress', 'suspend', 'abort', 'error', 'emptied', 'stalled', 'loadedmetadata', 'loadeddata',
+	'canplay', 'canplaythrough', 'playing', 'waiting', 'seeking', 'seeked', 'ended', 'durationchange', 'play', 'pause'];
+// watch logs el's events but progress and suspend, which fire as the
+// network goes, which at says whether they fired since it last said.
+function watch(name, el) {
+	el.progressed = el.suspended = 0;
+	for (const e of events) el.addEventListener(e, () => {
+		if (el.quiet) return;
+		if (e === 'progress') el.progressed++;
+		else if (e === 'suspend') el.suspended++;
+		else line(`${name} ${e}${e === 'error' ? ' code=' + el.error.code + ' ' + el.error.message : ''}`);
+	});
+	return el;
+}
+function at(name, label, el, flags = true) {
+	line(`${name} ${label} ${state(el)}` + (flags ? ` progressed=${el.progressed > 0} suspended=${el.suspended > 0}` : ''));
+	el.progressed = el.suspended = 0;
+}
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+async function until(name, f, ms = 20000) {
+	const end = performance.now() + ms;
+	while (!f()) {
+		if (performance.now() > end) {
+			line(name + ' timeout');
+			return false;
+		}
+		await sleep(20);
+	}
+	return true;
+}
+const allow = (id, to) => fetch(`/allow?id=${id}&to=${to}`);
+async function requests(name) {
+	// The server sees a request end and the next begin in no set order.
+	const t = await (await fetch('/log')).text();
+	for (const l of t.split('\n').sort()) if (l) line(name + ' net ' + l);
+}
+async function done(name, el) {
+	at(name, 'end', el, false);
+	el.quiet = true;
+	el.removeAttribute('src');
+	el.load();
+	await sleep(300);
+	await requests(name);
+	// Whether an entry has its sizes and status, and one of a request let
+	// go is there yet, race the end of a load with the data source letting
+	// it go; that another origin's entry hides them does not.
+	const timed = new Set();
+	for (const e of performance.getEntriesByType('resource')) {
+		if (e.name.includes('/m/')) timed.add(`${name} timing ${e.initiatorType} ${e.name.replace(/^.*\/m\//, '')} hidden=${e.transferSize === 0}`);
+	}
+	for (const l of timed) line(l);
+	performance.clearResourceTimings();
+}
+
+const scenarios = {
+	// A WebM file as it arrives, its preload metadata.
+	async webm() {
+		const v = watch('webm', document.createElement('video'));
+		v.src = '/m/clip.webm?id=webm';
+		await sleep(600);
+		at('webm', 'at 0', v);
+		await allow('webm', 16384);
+		await sleep(600);
+		at('webm', 'at 16384', v);
+		await allow('webm', 40000);
+		await until('webm', () => v.readyState >= 3);
+		await sleep(800);
+		at('webm', 'at 40000', v);
+		await allow('webm', 1e9);
+		await until('webm', () => v.networkState === 1);
+		await sleep(600);
+		await requests('webm');
+		await done('webm', v);
+	},
+	// A WAV file, whose metadata FFmpeg has only once it read 50 packets,
+	// then a seek past what arrived.
+	async wav() {
+		const a = watch('wav', new Audio());
+		a.src = '/m/gen10.wav?id=wav';
+		await sleep(400);
+		for (const n of [100000, 196608, 229376, 262144]) {
+			await allow('wav', n);
+			await sleep(800);
+			at('wav', 'at ' + n, a);
+		}
+		await requests('wav');
+		a.currentTime = 8;
+		await sleep(600);
+		at('wav', 'seeking', a);
+		await requests('wav');
+		await allow('wav', 1e9);
+		await until('wav', () => !a.seeking && a.networkState === 1);
+		await sleep(800);
+		at('wav', 'seeked', a, false);
+		await requests('wav');
+		await done('wav', a);
+	},
+	// A server without ranges: the file streams, and seeks only to 0.
+	async norange() {
+		// How far the stream loads before its data source preloads no more
+		// than the metadata races Chrome's network with its demuxer.
+		const a = watch('norange', new Audio());
+		a.preload = 'auto';
+		a.src = '/m/gen5.wav?range=0&id=norange';
+		await sleep(400);
+		await allow('norange', 1e9);
+		await until('norange', () => a.readyState >= 4 && a.networkState === 1);
+		await sleep(800);
+		line('norange seekable ' + ranges(a.seekable));
+		// The seek has the data source preload as the element says again,
+		// past the metadata a stream preloads first.
+		a.currentTime = 3;
+		await sleep(600);
+		at('norange', 'seeked', a, false);
+		await requests('norange');
+		await done('norange', a);
+	},
+	// A response of no length, without ranges.
+	async nolength() {
+		const v = watch('nolength', document.createElement('video'));
+		v.src = '/m/clip.webm?len=0&range=0&id=nolength';
+		await sleep(400);
+		await allow('nolength', 40000);
+		await until('nolength', () => v.readyState >= 3);
+		await sleep(800);
+		at('nolength', 'at 40000', v);
+		await allow('nolength', 1e9);
+		await until('nolength', () => v.readyState >= 4 && v.networkState === 1);
+		await sleep(800);
+		at('nolength', 'loaded', v);
+		line('nolength seekable ' + ranges(v.seekable));
+		await requests('nolength');
+		await done('nolength', v);
+	},
+	// preload none waits, till preload asks for metadata.
+	async none() {
+		const v = watch('none', document.createElement('video'));
+		v.preload = 'none';
+		v.src = '/m/clip.mp4?id=none';
+		await sleep(600);
+		at('none', 'waits', v);
+		await requests('none');
+		v.preload = 'metadata';
+		await sleep(400);
+		at('none', 'asked', v);
+		await allow('none', 1e9);
+		await until('none', () => v.readyState >= 4 && v.networkState === 1);
+		await sleep(800);
+		at('none', 'loaded', v);
+		await requests('none');
+		await done('none', v);
+	},
+	// Playback faster than the download: it waits for the data.
+	async play() {
+		const v = watch('play', document.createElement('video'));
+		v.muted = true;
+		v.src = '/m/clip.webm?id=play';
+		await new Promise(r => v.addEventListener('loadstart', r, { once: true }));
+		v.play().catch(e => line('play rejected ' + e.name));
+		await sleep(300);
+		await allow('play', 40000);
+		await until('play', () => v.readyState >= 3);
+		at('play', 'plays', v, false);
+		await until('play', () => v.readyState < 3 || v.ended);
+		await sleep(400);
+		at('play', 'underflow', v);
+		await allow('play', 1e9);
+		await until('play', () => v.ended);
+		await sleep(400);
+		at('play', 'ended', v, false);
+		await requests('play');
+		await done('play', v);
+	},
+	// Redirects: within the origin, and to another without CORS.
+	async redirect() {
+		const v = watch('redirect', document.createElement('video'));
+		v.src = '/m/clip.webm?to=' + encodeURIComponent('/m/clip.webm?r=1&id=redirect');
+		await sleep(400);
+		await allow('redirect', 1e9);
+		await until('redirect', () => v.readyState >= 4 && v.networkState === 1);
+		await sleep(600);
+		await requests('redirect');
+		await done('redirect', v);
+		const w = watch('redirect2', document.createElement('video'));
+		w.src = '/m/clip.webm?to=' + encodeURIComponent('other:/m/clip.webm?r=2&id=redirect2');
+		await sleep(400);
+		await allow('redirect2', 1e9);
+		await until('redirect2', () => w.readyState >= 4 && w.networkState === 1);
+		await sleep(600);
+		await requests('redirect2');
+		await done('redirect2', w);
+	},
+	// CORS: allowed, not, and none.
+	async cors() {
+		const v = watch('cors', document.createElement('video'));
+		v.crossOrigin = 'anonymous';
+		v.src = other + '/m/clip.webm?acao=1&id=cors';
+		await sleep(400);
+		await allow('cors', 1e9);
+		await until('cors', () => v.readyState >= 4 && v.networkState === 1);
+		await sleep(600);
+		await requests('cors');
+		await done('cors', v);
+		const w = watch('cors2', document.createElement('video'));
+		w.crossOrigin = 'anonymous';
+		w.src = other + '/m/clip.webm?r=3';
+		await until('cors2', () => w.error);
+		await sleep(400);
+		await requests('cors2');
+		await done('cors2', w);
+		const x = watch('nocors', document.createElement('video'));
+		x.src = other + '/m/clip.webm?r=4&id=nocors';
+		await sleep(400);
+		await allow('nocors', 40000);
+		await until('nocors', () => x.readyState >= 3);
+		await sleep(800);
+		at('nocors', 'at 40000', x);
+		await allow('nocors', 1e9);
+		await until('nocors', () => x.readyState >= 4 && x.networkState === 1);
+		await sleep(600);
+		await requests('nocors');
+		await done('nocors', x);
+	},
+	// MP4 with its movie box at the end, which FFmpeg reads before it has
+	// metadata.
+	async mp4end() {
+		const v = watch('mp4end', document.createElement('video'));
+		v.src = '/m/clipend.mp4?id=mp4end';
+		await sleep(600);
+		await allow('mp4end', 40000);
+		await sleep(800);
+		at('mp4end', 'at 40000', v);
+		await allow('mp4end', 1e9);
+		await until('mp4end', () => v.readyState >= 4 && v.networkState === 1);
+		await sleep(800);
+		at('mp4end', 'loaded', v, false);
+		await requests('mp4end');
+		await done('mp4end', v);
+	},
+	async mp4() {
+		const v = watch('mp4', document.createElement('video'));
+		v.src = '/m/clip.mp4?id=mp4';
+		await sleep(600);
+		await allow('mp4', 16384);
+		await sleep(600);
+		at('mp4', 'at 16384', v);
+		await allow('mp4', 40000);
+		await until('mp4', () => v.readyState >= 3);
+		await sleep(800);
+		at('mp4', 'at 40000', v);
+		await requests('mp4');
+		await done('mp4', v);
+	},
+	async missing() {
+		const v = watch('missing', document.createElement('video'));
+		v.src = '/m/missing.webm';
+		await until('missing', () => v.error);
+		await sleep(400);
+		await requests('missing');
+		await done('missing', v);
+	},
+};
+
+(async () => {
+	await requests('start');
+	out.length = 0;
+	const only = new URLSearchParams(location.search).get('only');
+	for (const [name, run] of Object.entries(scenarios)) {
+		if (only && only !== name) continue;
+		await run();
+	}
+	fetch('/result', {method: 'POST', body: out.join('\n')});
+})();
+</script>

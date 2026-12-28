@@ -944,6 +944,12 @@ func scriptRequest(req *js.Request, from string) *Request {
 			delete(h, k)
 		}
 	}
+	if req.Range != "" && (req.Dest == "audio" || req.Dest == "video") {
+		// ResourceMultiBufferDataProvider::Start asks for a range of bytes
+		// that no content coding changes.
+		h.Set("Range", req.Range)
+		h.Set("Accept-Encoding", "identity;q=1, *;q=0")
+	}
 	kind := page.KindOther
 	switch {
 	case req.Document:

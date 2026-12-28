@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/samyfodil/avrid/page"
 	"github.com/samyfodil/avrid/panics"
 	wjs "github.com/samyfodil/warp/js"
 )
@@ -17,9 +18,13 @@ type Stream struct {
 	// Status is the HTTP status, 200 if 0.
 	Status int
 	Header http.Header
-	// URL is where the response came from, after redirects.
-	URL  string
-	Body io.ReadCloser
+	// URL is where the response came from, after redirects, and Type the
+	// response's type: basic, cors or opaque.
+	URL, Type string
+	Body      io.ReadCloser
+	// Timing, if set, is how the request went, once its body was read to
+	// its end if whole, else once it was given up.
+	Timing func(whole bool) page.Timing
 }
 
 // A stream is an event stream of an EventSource of the runtime's

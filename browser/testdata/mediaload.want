@@ -1,0 +1,162 @@
+webm loadstart
+webm at 0 rs=0 ns=2 d=NaN b=[] t=0 progressed=false suspended=false
+webm at 16384 rs=0 ns=2 d=NaN b=[] t=0 progressed=true suspended=false
+webm durationchange
+webm loadedmetadata
+webm loadeddata
+webm canplay
+webm at 40000 rs=3 ns=2 d=8.008 b=[0-4.611] t=0 progressed=true suspended=false
+webm canplaythrough
+webm net self GET /m/clip.webm?id=webm range="bytes=0-" ae="identity;q=1, *;q=0" accept="*/*" dest=video mode=no-cors site=same-origin origin="" -> 206
+webm end rs=4 ns=1 d=8.008 b=[0-8.008] t=0
+webm timing video clip.webm?id=webm hidden=false
+wav loadstart
+wav at 100000 rs=0 ns=2 d=NaN b=[] t=0 progressed=true suspended=false
+wav at 196608 rs=0 ns=2 d=NaN b=[] t=0 progressed=true suspended=false
+wav durationchange
+wav loadedmetadata
+wav loadeddata
+wav canplay
+wav at 229376 rs=3 ns=2 d=10 b=[0-1.3] t=0 progressed=true suspended=false
+wav at 262144 rs=3 ns=2 d=10 b=[0-1.486] t=0 progressed=true suspended=false
+wav net self GET /m/gen10.wav?id=wav range="bytes=0-" ae="identity;q=1, *;q=0" accept="*/*" dest=audio mode=no-cors site=same-origin origin="" -> 206
+wav seeking
+wav seeking rs=1 ns=2 d=10 b=[0-1.486] t=8 progressed=false suspended=false
+wav net closed /m/gen10.wav?id=wav at 262144
+wav net self GET /m/gen10.wav?id=wav range="bytes=1409024-" ae="identity;q=1, *;q=0" accept="*/*" dest=audio mode=no-cors site=same-origin origin="" -> 206
+wav seeked
+wav canplay
+wav canplaythrough
+wav seeked rs=4 ns=1 d=10 b=[0-1.486,7.987-10] t=8
+wav end rs=4 ns=1 d=10 b=[0-1.486,7.987-10] t=8
+wav timing audio gen10.wav?id=wav hidden=false
+norange loadstart
+norange durationchange
+norange loadedmetadata
+norange loadeddata
+norange canplay
+norange canplaythrough
+norange seekable [0-0]
+norange seeking
+norange seeked
+norange canplay
+norange canplaythrough
+norange seeked rs=4 ns=1 d=5 b=[0-5] t=0
+norange net self GET /m/gen5.wav?range=0&id=norange range="bytes=0-" ae="identity;q=1, *;q=0" accept="*/*" dest=audio mode=no-cors site=same-origin origin="" -> 200
+norange end rs=4 ns=1 d=5 b=[0-5] t=0
+norange timing audio gen5.wav?range=0&id=norange hidden=false
+nolength loadstart
+nolength durationchange
+nolength loadedmetadata
+nolength loadeddata
+nolength canplay
+nolength at 40000 rs=3 ns=2 d=8.008 b=[0-2.2] t=0 progressed=true suspended=false
+nolength canplaythrough
+nolength loaded rs=4 ns=1 d=8.008 b=[0-2.2] t=0 progressed=true suspended=true
+nolength seekable [0-0]
+nolength net self GET /m/clip.webm?len=0&range=0&id=nolength range="bytes=0-" ae="identity;q=1, *;q=0" accept="*/*" dest=video mode=no-cors site=same-origin origin="" -> 200
+nolength end rs=4 ns=1 d=8.008 b=[0-2.2] t=0
+nolength timing video clip.webm?len=0&range=0&id=nolength hidden=false
+none loadstart
+none waits rs=0 ns=1 d=NaN b=[] t=0 progressed=false suspended=true
+none asked rs=0 ns=2 d=NaN b=[] t=0 progressed=false suspended=false
+none durationchange
+none loadedmetadata
+none loadeddata
+none canplay
+none canplaythrough
+none loaded rs=4 ns=1 d=8 b=[0-8] t=0 progressed=true suspended=true
+none net self GET /m/clip.mp4?id=none range="bytes=0-" ae="identity;q=1, *;q=0" accept="*/*" dest=video mode=no-cors site=same-origin origin="" -> 206
+none end rs=4 ns=1 d=8 b=[0-8] t=0
+none timing video clip.mp4?id=none hidden=false
+play loadstart
+play play
+play waiting
+play durationchange
+play loadedmetadata
+play loadeddata
+play canplay
+play playing
+play plays rs=3 ns=2 d=8.008 b=[0-4.611] t=0
+play waiting
+play underflow rs=2 ns=2 d=8.008 b=[0-4.611] t=3.7 progressed=true suspended=false
+play canplay
+play playing
+play canplaythrough
+play pause
+play ended
+play ended rs=4 ns=1 d=8.008 b=[0-8.008] t=8
+play net self GET /m/clip.webm?id=play range="bytes=0-" ae="identity;q=1, *;q=0" accept="*/*" dest=video mode=no-cors site=same-origin origin="" -> 206
+play end rs=4 ns=1 d=8.008 b=[0-8.008] t=8
+play timing video clip.webm?id=play hidden=false
+redirect loadstart
+redirect durationchange
+redirect loadedmetadata
+redirect loadeddata
+redirect canplay
+redirect canplaythrough
+redirect net self GET /m/clip.webm?r=1&id=redirect range="bytes=0-" ae="identity;q=1, *;q=0" accept="*/*" dest=video mode=no-cors site=same-origin origin="" -> 206
+redirect net self GET /m/clip.webm?to=%2Fm%2Fclip.webm%3Fr%3D1%26id%3Dredirect range="bytes=0-" ae="identity;q=1, *;q=0" accept="*/*" dest=video mode=no-cors site=same-origin origin="" -> 302
+redirect end rs=4 ns=1 d=8.008 b=[0-8.008] t=0
+redirect timing video clip.webm?to=%2Fm%2Fclip.webm%3Fr%3D1%26id%3Dredirect hidden=false
+redirect2 loadstart
+redirect2 durationchange
+redirect2 loadedmetadata
+redirect2 loadeddata
+redirect2 canplay
+redirect2 canplaythrough
+redirect2 net other GET /m/clip.webm?r=2&id=redirect2 range="bytes=0-" ae="identity;q=1, *;q=0" accept="*/*" dest=video mode=no-cors site=same-site origin="" -> 206
+redirect2 net self GET /m/clip.webm?to=other%3A%2Fm%2Fclip.webm%3Fr%3D2%26id%3Dredirect2 range="bytes=0-" ae="identity;q=1, *;q=0" accept="*/*" dest=video mode=no-cors site=same-origin origin="" -> 302
+redirect2 end rs=4 ns=1 d=8.008 b=[0-8.008] t=0
+redirect2 timing video clip.webm?to=other%3A%2Fm%2Fclip.webm%3Fr%3D2%26id%3Dredirect2 hidden=true
+cors loadstart
+cors durationchange
+cors loadedmetadata
+cors loadeddata
+cors canplay
+cors canplaythrough
+cors net other GET /m/clip.webm?acao=1&id=cors range="bytes=0-" ae="identity;q=1, *;q=0" accept="*/*" dest=video mode=cors site=same-site origin="self" -> 206
+cors end rs=4 ns=1 d=8.008 b=[0-8.008] t=0
+cors timing video clip.webm?acao=1&id=cors hidden=true
+cors2 loadstart
+cors2 error code=4 MEDIA_ELEMENT_ERROR: Format error
+cors2 net other GET /m/clip.webm?r=3 range="bytes=0-" ae="identity;q=1, *;q=0" accept="*/*" dest=video mode=cors site=same-site origin="self" -> 206
+cors2 end rs=0 ns=3 d=NaN b=[] t=0
+cors2 timing video clip.webm?r=3 hidden=true
+nocors loadstart
+nocors durationchange
+nocors loadedmetadata
+nocors loadeddata
+nocors canplay
+nocors at 40000 rs=3 ns=2 d=8.008 b=[0-4.611] t=0 progressed=true suspended=false
+nocors canplaythrough
+nocors net other GET /m/clip.webm?r=4&id=nocors range="bytes=0-" ae="identity;q=1, *;q=0" accept="*/*" dest=video mode=no-cors site=same-site origin="" -> 206
+nocors end rs=4 ns=1 d=8.008 b=[0-8.008] t=0
+nocors timing video clip.webm?r=4&id=nocors hidden=true
+mp4end loadstart
+mp4end at 40000 rs=0 ns=2 d=NaN b=[] t=0 progressed=true suspended=false
+mp4end durationchange
+mp4end loadedmetadata
+mp4end loadeddata
+mp4end canplay
+mp4end canplaythrough
+mp4end loaded rs=4 ns=1 d=8 b=[0-8] t=0
+mp4end net self GET /m/clipend.mp4?id=mp4end range="bytes=0-" ae="identity;q=1, *;q=0" accept="*/*" dest=video mode=no-cors site=same-origin origin="" -> 206
+mp4end end rs=4 ns=1 d=8 b=[0-8] t=0
+mp4end timing video clipend.mp4?id=mp4end hidden=false
+mp4 loadstart
+mp4 at 16384 rs=0 ns=2 d=NaN b=[] t=0 progressed=true suspended=false
+mp4 durationchange
+mp4 loadedmetadata
+mp4 loadeddata
+mp4 canplay
+mp4 at 40000 rs=3 ns=2 d=8 b=[0-4.661] t=0 progressed=true suspended=false
+mp4 net self GET /m/clip.mp4?id=mp4 range="bytes=0-" ae="identity;q=1, *;q=0" accept="*/*" dest=video mode=no-cors site=same-origin origin="" -> 206
+mp4 end rs=3 ns=2 d=8 b=[0-4.661] t=0
+mp4 net closed /m/clip.mp4?id=mp4 at 40000
+mp4 timing video clip.mp4?id=mp4 hidden=false
+missing loadstart
+missing error code=4 MEDIA_ELEMENT_ERROR: Format error
+missing net self GET /m/missing.webm range="bytes=0-" ae="identity;q=1, *;q=0" accept="*/*" dest=video mode=no-cors site=same-origin origin="" -> 404
+missing end rs=0 ns=3 d=NaN b=[] t=0
+missing timing video missing.webm hidden=false

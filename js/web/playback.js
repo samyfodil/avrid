@@ -65,6 +65,11 @@ function state(el, byParser = false) {
 			// framed is whether the pipeline has played since the load,
 			// which gives the compositor the frames a capture takes.
 			framed: false,
+			// net is the load of a file as it arrives, netIdle whether its
+			// data source does not load, streaming whether it has no ranges
+			// or length; progressAt is when progress last fired, stalled
+			// whether stalled fired since.
+			net: 0, netIdle: false, streaming: false, progressAt: 0, stalled: false,
 		};
 		states.set(el, st);
 	}
@@ -173,6 +178,9 @@ function currentTime(st) {
 }
 function seekable(st) {
 	if (st.mse) return shared.mseSeekable(st.mse);
+	// WebMediaPlayerImpl::Seekable: a stream of finite duration seeks only
+	// to its start.
+	if (st.net) return st.readyState >= METADATA && st.file ? [[0, st.streaming && Number.isFinite(st.duration) ? 0 : st.duration]] : [];
 	return st.readyState >= METADATA && st.file && Number.isFinite(st.duration) ? [[0, st.duration]] : [];
 }
 function addPlayed(st, a, b) {
@@ -220,8 +228,9 @@ const active = new Set();
 // playing or not, as HTMLMediaElement::UpdatePlayState does.
 function updatePlayState(el) {
 	const st = state(el);
-	// A MediaSource's pipeline plays only while it has data.
-	const should = potentiallyPlaying(el, st) && !st.pipeSeeking && (!st.mse || st.readyState >= FUTURE);
+	// A MediaSource's pipeline, or one of a file still arriving, plays only
+	// while it has data.
+	const should = potentiallyPlaying(el, st) && !st.pipeSeeking && (!st.mse && !st.net || st.readyState >= FUTURE);
 	if (st.paused) active.delete(el);
 	else active.add(el);
 	if (should) {
@@ -232,6 +241,10 @@ function updatePlayState(el) {
 			armEnd(el);
 			st.poster = false;
 			marchesOn(el);
+			if (st.net) {
+				netPlayback(st);
+				netClock(st);
+			}
 		}
 		if (!st.tickTimer) st.tickTimer = setTimer(() => tick(el), timeupdateMs, [], true);
 		st.playing = true;
@@ -240,6 +253,7 @@ function updatePlayState(el) {
 			rebase(st);
 			st.anchor = null;
 			st.stream?.sink?.pause();
+			netClock(st);
 		}
 		clearTimer(st.endTimer);
 		st.endTimer = 0;
@@ -398,6 +412,9 @@ function setReadyState(el, s) {
 	st.tracksReady = ready;
 	st.readyState = ready || s <= METADATA ? s : CURRENT;
 	if (s > st.readyMax) st.readyMax = s;
+	// HTMLMediaElement::SetReadyState asks the player again for the network
+	// state, which it hid while the media was opaque.
+	if (st.net && st.netIdle && old < METADATA && st.readyState >= METADATA && st.networkState === LOADING) loadingToIdle(el, h.mediaProgressed(st.net));
 	// The pipeline has the frame at its time decoded by then.
 	if (s >= CURRENT && (st.file || st.mse) && st.hasVideo) showFrame(el, st);
 	if (st.networkState === EMPTY) return;
@@ -467,7 +484,7 @@ function loadingToIdle(el, progressed) {
 	const st = state(el);
 	clearTimer(st.progressTimer);
 	st.progressTimer = 0;
-	if (st.opaque) return;
+	if (st.net ? shouldBeOpaque(el, st) : st.opaque) return;
 	if (progressed) schedule(el, 'progress');
 	schedule(el, 'suspend');
 	st.networkState = IDLE;
@@ -582,8 +599,9 @@ function invokeLoad(el) {
 function resetPlayer(el) {
 	const st = state(el);
 	st.gen++;
-	if (st.file) h.mediaFree(st.file);
-	st.file = 0;
+	if (st.file || st.net) h.mediaFree(st.file || st.net);
+	st.file = st.net = 0;
+	st.streaming = st.netIdle = false;
 	closeSource(st);
 	st.anchor = null;
 	st.pos = 0;
@@ -894,13 +912,22 @@ function loadResource(el, url) {
 }
 function startProgress(el) {
 	const st = state(el);
+	if (!st.progressTimer) st.progressAt = now();
 	if (!st.progressTimer) st.progressTimer = setTimer(() => {
+		if (st.net) return netProgress(el, st);
 		// A stream's player has always made progress.
 		if (st.networkState === LOADING && !st.opaque && (st.fetched || st.stream)) {
 			st.fetched = false;
 			schedule(el, 'progress');
 		}
 	}, progressMs, [], true);
+}
+// setPlayerPreload is HTMLMediaElement::SetPlayerPreload: the data source
+// is told of the preload, and a load preload none held back starts.
+function setPlayerPreload(el) {
+	const st = state(el);
+	if (st.net) h.mediaPreload(st.net, effectivePreload(el));
+	if (st.deferred && effectivePreload(el) !== 'none') runDeferred(el);
 }
 // runDeferred starts a load preload none held back, as play or a change
 // of preload ask.
@@ -920,6 +947,11 @@ function startLoad(el) {
 	const cors = attr(el, 'crossorigin');
 	const mode = cors === null ? '' : cors.toLowerCase() === 'use-credentials' ? 'use-credentials' : 'anonymous';
 	st.fetched = false;
+	st.stalled = false;
+	st.net = h.mediaStream(st.src, mode, isVideo(el) ? 'video' : 'audio', effectivePreload(el), (what, a) => {
+		if (st.gen === gen) netEvent(el, what, a);
+	});
+	if (st.net) return;
 	h.mediaLoad(st.src, mode, isVideo(el) ? 'video' : 'audio', res => {
 		if (st.gen !== gen) {
 			if (Array.isArray(res)) h.mediaFree(res[0]);
@@ -959,6 +991,98 @@ function loaded(el, res) {
 			if (st.gen === gen && !st.pipeSeeking) setReadyState(el, ENOUGH);
 		});
 	});
+}
+
+// shouldBeOpaque is HTMLMediaElement::MediaShouldBeOpaque: the element
+// tells nothing of the load of media from another origin without CORS
+// till it has its metadata.
+const shouldBeOpaque = (el, st) => h.mediaOpaque(st.net) && st.readyState < METADATA && effectivePreload(el) !== 'none';
+
+// netPlayback is WebMediaPlayerImpl::MaybeUpdateBufferSizesForPlayback,
+// which tells the data source of the playback rate once the element had
+// enough data.
+function netPlayback(st) {
+	if (st.net && st.readyMax >= ENOUGH) h.mediaPlayback(st.net, st.rate, st.paused);
+}
+// netClock tells the pipeline of a file arriving where playback is.
+function netClock(st) {
+	if (st.net) h.mediaClock(st.net, mediaTime(st), st.rate, st.anchor !== null);
+}
+// netReady is the ready state a file arriving has as its renderers have
+// enough: HAVE_ENOUGH_DATA if it can play through
+// (WebMediaPlayerImpl::CanPlayThrough), else HAVE_FUTURE_DATA.
+function netReady(st) {
+	return st.netIdle || h.mediaCanPlayThrough(st.net, currentTime(st), st.rate || 1) ? ENOUGH : FUTURE;
+}
+// netProgress is HTMLMediaElement::ProgressEventTimerFired for a file
+// arriving: progress as it does, stalled after three seconds without.
+function netProgress(el, st) {
+	if (st.networkState !== LOADING || shouldBeOpaque(el, st)) return;
+	const t = now();
+	if (h.mediaProgressed(st.net)) {
+		schedule(el, 'progress');
+		st.progressAt = t;
+		st.stalled = false;
+	} else if (t - st.progressAt > 3000 && !st.stalled) {
+		schedule(el, 'stalled');
+		st.stalled = true;
+		setDelaying(el, false);
+	}
+}
+// netEvent is what the load of a file arriving tells the element.
+function netEvent(el, what, a) {
+	const st = state(el);
+	switch (what) {
+	case 'net':
+		// WebMediaPlayerImpl::NotifyDownloading.
+		st.netIdle = !a;
+		if (!a && st.networkState === LOADING) loadingToIdle(el, h.mediaProgressed(st.net));
+		else if (a && st.networkState === IDLE && !st.error) {
+			st.networkState = LOADING;
+			startProgress(el);
+		}
+		if (!a && st.readyState === FUTURE) setReadyState(el, ENOUGH);
+		return;
+	case 'progress':
+		// WebMediaPlayerImpl::OnProgress.
+		if (st.readyMax >= FUTURE && st.readyState === FUTURE && netReady(st) === ENOUGH) setReadyState(el, ENOUGH);
+		return;
+	case 'meta':
+		st.file = st.net;
+		[st.duration, st.width, st.height, st.hasAudio, st.hasVideo, st.opaque, st.streaming] = a;
+		if (st.hasVideo) videos.add(el);
+		setReadyState(el, METADATA);
+		return;
+	case 'buffer':
+		// WebMediaPlayerImpl::OnBufferingStateChange.
+		if (a[0]) {
+			if (st.pipeSeeking) completeSeek(el);
+			else setReadyState(el, netReady(st));
+			netPlayback(st);
+			// A paused element that preloads metadata lets its data source
+			// stop.
+			if (!couldPlay(el, st) && effectivePreload(el) === 'metadata' && !st.streaming) h.mediaStopPreloading(st.net);
+			return;
+		}
+		if (st.anchor !== null) rebase(st);
+		st.anchor = null;
+		st.pos = a[1];
+		setReadyState(el, CURRENT);
+		netClock(st);
+		return;
+	case 'duration':
+		return durationChanged(el, a);
+	case 'error':
+		switch (a) {
+		case 'format':
+			return loadingFailed(el, 'format', 'PipelineStatus::DEMUXER_ERROR_COULD_NOT_OPEN: FFmpegDemuxer: open context failed');
+		case 'streams':
+			return loadingFailed(el, 'format', 'PipelineStatus::DEMUXER_ERROR_NO_SUPPORTED_STREAMS: FFmpegDemuxer: no supported streams');
+		case 'read':
+			return loadingFailed(el, 'network', 'PipelineStatus::PIPELINE_ERROR_READ: FFmpegDemuxer: data source error');
+		}
+		return loadingFailed(el, 'network', '');
+	}
 }
 
 // videos are the video elements that loaded a file with video, whose
@@ -1100,6 +1224,7 @@ function seek(el, time) {
 	const st = state(el);
 	if (!st.file && !st.mse || st.readyState === NOTHING) return;
 	st.ignorePreloadNone = true;
+	setPlayerPreload(el);
 	const was = currentTime(st);
 	st.seeking = true;
 	time = Math.min(time, st.duration);
@@ -1126,6 +1251,8 @@ function seek(el, time) {
 	const gen = st.gen;
 	if (st.readyState > METADATA) setReadyState(el, METADATA);
 	clearTimer(st.seekTask);
+	// A file arriving seeks once its renderers have enough at time.
+	if (st.net) return h.mediaSeek(st.net, time);
 	st.seekTask = task(() => {
 		st.seekTask = 0;
 		if (st.gen !== gen || !st.pipeSeeking || st.readyState < METADATA) return;
@@ -1152,7 +1279,7 @@ function completeSeek(el) {
 	const st = state(el);
 	st.pipeSeeking = false;
 	if (Number.isFinite(st.duration) && st.pos >= st.duration) st.ended = true;
-	setReadyState(el, ENOUGH);
+	setReadyState(el, st.net ? netReady(st) : ENOUGH);
 	if (st.ended && !st.paused) timeChanged(el);
 }
 function finishSeek(el) {
@@ -1197,7 +1324,7 @@ function playInternal(el) {
 	} else if (st.readyState >= FUTURE) scheduleResolve(el);
 	st.canAutoplay = false;
 	st.ignorePreloadNone = true;
-	runDeferred(el);
+	setPlayerPreload(el);
 	updatePlayState(el);
 }
 function pauseInternal(el, why) {
@@ -1220,6 +1347,8 @@ function setRate(el, rate) {
 		st.rate = rate;
 		schedule(el, 'ratechange');
 		armEnd(el);
+		netClock(st);
+		netPlayback(st);
 		tracks()?.rateChanged(el);
 	}
 }
@@ -1326,6 +1455,11 @@ const members = {
 	buffered: el => {
 		const st = state(el);
 		if (st.mse) return TimeRanges(shared.mseBuffered(st.mse));
+		if (st.net) {
+			const b = h.mediaBuffered(st.net), out = [];
+			for (let i = 0; i < b.length; i += 2) out.push([b[i], b[i + 1]]);
+			return TimeRanges(out);
+		}
 		return TimeRanges(st.file && st.readyState >= METADATA && Number.isFinite(st.duration) ? [[0, st.duration]] : []);
 	},
 	seekable: el => TimeRanges(seekable(state(el))),
@@ -1402,10 +1536,7 @@ const members = {
 	},
 	play,
 	pause: el => pauseInternal(el, 'pause'),
-	preloadChanged(el) {
-		const st = state(el);
-		if (st.deferred && effectivePreload(el) !== 'none') runDeferred(el);
-	},
+	preloadChanged: setPlayerPreload,
 	srcChanged, sourceAdded, sourceRemoved, connected, removed, parsed,
 	// captureStream is HTMLMediaElementCapture::captureStream.
 	captureStream(el) {

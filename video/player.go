@@ -70,6 +70,7 @@ type Player struct {
 	key    int        // the key frame the decoder started from, -1 before one
 	last   int        // the last shown frame the decoder gave, -1 for none
 	ended  bool       // the decoder gave the pictures it held back at the end
+	more   bool       // more frames may follow, which the decoder waits for
 	// gave is whether the decoder gave a picture since the player was
 	// made, DecoderStream's decoder_produced_a_frame_.
 	gave bool
@@ -205,6 +206,42 @@ func (p *Player) Extend(f *media.File, ti int) bool {
 		p.key, p.last, p.ended = -1, -1, false
 	}
 	return true
+}
+
+// Append has p play frames fs of f's track ti too, the next of the file
+// as it is demuxed while it arrives; more is whether more may follow, till
+// which the decoder keeps the pictures it holds back rather than giving
+// them up at the end.
+func (p *Player) Append(f *media.File, fs []media.Frame, ti int, more bool) {
+	k := len(p.shown)
+	p.add(fs, ti, f.Tracks[ti].Codec)
+	if k > 0 && k < len(p.shown) {
+		// Frames reordered across the frames appended go where their times
+		// put them, and the pictures held from there on are let go.
+		j := k
+		first := p.frames[p.shown[k]].PTS
+		for j > 0 && p.frames[p.shown[j-1]].PTS > first {
+			j--
+		}
+		if j < k {
+			sort.SliceStable(p.shown[j:], func(a, b int) bool { return p.frames[p.shown[j+a]].PTS < p.frames[p.shown[j+b]].PTS })
+			for i := j; i < len(p.shown); i++ {
+				p.rank[p.shown[i]] = int32(i)
+			}
+			for i := range p.held {
+				if p.held[i].i >= j {
+					p.held[i].i = -1
+				}
+			}
+			if p.last >= j {
+				p.key = -1
+			}
+		}
+	}
+	p.more = more
+	if p.ended && len(fs) > 0 {
+		p.key, p.last, p.ended = -1, -1, false
+	}
 }
 
 // Matrix is the libyuv matrix Chrome converts a picture of color space
@@ -368,6 +405,9 @@ func (p *Player) decode(i, from int) {
 	for p.last < i && !p.ended {
 		var err error
 		if p.next == len(p.frames) {
+			if p.more {
+				return
+			}
 			err = p.dec.flush()
 			p.ended = true
 		} else {

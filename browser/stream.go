@@ -10,10 +10,12 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"net/http/httptrace"
 	"net/url"
 
 	"github.com/samyfodil/avrid/brotli"
 	"github.com/samyfodil/avrid/js"
+	"github.com/samyfodil/avrid/page"
 	"github.com/samyfodil/avrid/zstd"
 )
 
@@ -31,21 +33,60 @@ func (n *network) stream(ctx context.Context, r *Request) (*js.Stream, error) {
 		return nil, errUnsafePort
 	}
 	f := newFlight(r, p)
+	if r.Timing != nil {
+		f.clock = newClock(r.Timing.Start)
+	}
 	req, _, err := n.request(f, p)
 	if err != nil {
 		return nil, err
 	}
-	resp, err := n.streams.Do(req.WithContext(context.WithValue(ctx, requestKey{}, f)))
+	c := context.WithValue(ctx, requestKey{}, f)
+	if f.clock != nil {
+		c = httptrace.WithClientTrace(c, f.clock.trace())
+	}
+	resp, err := n.streams.Do(req.WithContext(c))
 	if err != nil {
 		return nil, err
 	}
 	n.takeCookies(f, resp)
+	raw := &counted{r: resp.Body}
+	resp.Body = struct {
+		io.Reader
+		io.Closer
+	}{raw, resp.Body}
 	body, err := n.decoding(resp)
 	if err != nil {
 		resp.Body.Close()
 		return nil, err
 	}
-	return &js.Stream{Status: resp.StatusCode, Header: resp.Header, URL: resp.Request.URL.String(), Body: body}, nil
+	s := &js.Stream{Status: resp.StatusCode, Header: resp.Header, URL: resp.Request.URL.String()}
+	if f.clock == nil {
+		s.Body = body
+		return s, nil
+	}
+	dec := &countedCloser{ReadCloser: body}
+	s.Body = dec
+	s.Timing = func(whole bool) page.Timing {
+		if !whole {
+			// A load given up has a status of 0 and none of its body.
+			t := f.clock.done(f, resp, 0, 0)
+			t.Status = 0
+			return t
+		}
+		return f.clock.done(f, resp, raw.n, dec.n)
+	}
+	return s, nil
+}
+
+type countedCloser struct {
+	io.ReadCloser
+	n int
+}
+
+func (c *countedCloser) Read(p []byte) (int, error) {
+	n, err := c.ReadCloser.Read(p)
+	c.n += n
+	return n, err
 }
 
 // decoding is resp's body, undoing the content codings it names as it is

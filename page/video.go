@@ -61,6 +61,10 @@ func (p *Page) VideoPlayer(f *media.File, ti int) *video.Player {
 	return video.NewPlayerOn(f, ti, p.mem, p.opt.HWVideo)
 }
 
+// Memory is the page's memory, which media bytes are kept in as they
+// arrive.
+func (p *Page) Memory() *pagemem.Memory { return p.mem }
+
 // HWVideo is when the page's videos decode on hardware.
 func (p *Page) HWVideo() video.HWMode { return p.opt.HWVideo }
 

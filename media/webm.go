@@ -560,7 +560,13 @@ func (p *webmParser) block(b []byte, key bool, dur, discard int64, inGroup bool,
 	if !inGroup {
 		key = flags&0x80 != 0
 	}
-	frames := lace(b[n+3:], flags>>1&3)
+	var one [1][]byte
+	frames := one[:]
+	if mode := flags >> 1 & 3; mode == 0 {
+		one[0] = b[n+3:]
+	} else {
+		frames = lace(b[n+3:], mode)
+	}
 	if frames == nil {
 		p.err = true
 		return

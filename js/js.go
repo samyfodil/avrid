@@ -647,6 +647,11 @@ type Runtime struct {
 	videoPix []byte
 	// mseVideo is the video each MediaSource's buffers hold, by its id.
 	mseVideo map[int]*mediaFile
+	// mediaNets are the loads of media arriving, by their files' ids, and
+	// mediaURLs what the page has of the resources they load, by URL and
+	// CORS mode (Chrome's UrlIndex).
+	mediaNets map[int]*mediaNet
+	mediaURLs map[string]*mediaURL
 	// mse are the demuxers of the page's MediaSources and their source
 	// buffers, by id.
 	mse   map[int]any
@@ -1279,6 +1284,7 @@ func (r *Runtime) close() error {
 	r.cookieClose()
 	r.socketClose()
 	r.streamClose()
+	r.mediaNetClose()
 	r.rtc.close()
 	for _, fd := range r.frames {
 		fd.stop(r)

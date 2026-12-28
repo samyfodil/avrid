@@ -51,6 +51,9 @@ type Request struct {
 	// Upload identifies what a frame's navigation posts (Tab.Post), whose
 	// response the HTTP cache keeps under it, 0 for none.
 	Upload uint64
+	// Range is the bytes an audio or video element asks for, as
+	// "bytes=N-", "" for a request of the whole resource.
+	Range string
 }
 
 // Referrer is the referrer a request to `to` from the page at from

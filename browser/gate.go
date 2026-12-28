@@ -357,14 +357,25 @@ func (g *gate) stream(ctx context.Context, r *Request) (s *js.Stream, err error)
 			g.tell(e)
 		}
 	}
-	if !r.download {
+	if !r.download && r.Dest != "audio" && r.Dest != "video" {
 		r.initiator = "eventsource"
+	} else if !r.download && r.Timing == nil {
+		r.Timing = new(page.Timing)
 	}
 	if err := g.corsBegin(r); err != nil {
 		return nil, err
 	}
 	end := g.begin()
 	tell(netEvent{kind: netRequest, req: r})
+	// A media request that fails still has a resource timing entry, of
+	// status 0, as in Chrome.
+	began := mono.Now()
+	failed := func(err error) error {
+		if r.Timing == nil {
+			return err
+		}
+		return &js.FailedFetch{Err: err, Timing: page.Timing{Start: began, FetchStart: began, End: mono.Now()}}
+	}
 	var a *routeAnswer
 	if !r.download {
 		a = g.intercept(r)
@@ -390,15 +401,18 @@ func (g *gate) stream(ctx context.Context, r *Request) (s *js.Stream, err error)
 		if !r.download {
 			g.logFailed(0, "", err)
 		}
-		return nil, err
+		return nil, failed(err)
 	}
 	if err := g.corsResponse(r, Reply{Status: s.Status, Header: s.Header, URL: s.URL}); err != nil {
 		s.Body.Close()
 		end()
 		tell(netEvent{kind: netFailed, req: r.last(), err: err})
-		return nil, err
+		return nil, failed(err)
 	}
 	last := r.last()
+	if r.cors != nil {
+		s.Type = r.cors.typ()
+	}
 	if !r.download {
 		g.responded(last, Reply{Status: s.Status, Header: s.Header, URL: s.URL}, nil, false)
 		g.logFailed(s.Status, "", nil)

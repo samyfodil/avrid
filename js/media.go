@@ -37,6 +37,11 @@ type mediaFile struct {
 	// would have decoded, dropped those it would have dropped; ahead is
 	// the last frame it would have decoded.
 	presented, decoded, dropped, ahead int
+	// net is the load of a file still arriving, whose frames demuxed the
+	// player has seen; more is whether it was told more follow.
+	net  *mediaNet
+	seen int
+	more bool
 }
 
 // maxAhead is how many frames VideoRendererImpl keeps decoded past the
@@ -46,10 +51,16 @@ const maxAhead = 3
 // videoPlayer is mf's player, made the first time it is asked for; nil if
 // its video does not decode here.
 func (r *Runtime) videoPlayer(mf *mediaFile) *video.Player {
+	if mf.net != nil {
+		mf.net.syncPlayer(mf)
+	}
 	if mf.player == nil && mf.track >= 0 {
 		mf.player = r.page.VideoPlayer(mf.f, mf.track)
 		if mf.player == nil {
 			mf.track = -1
+		} else if mf.net != nil {
+			mf.seen, mf.more = len(mf.f.Frames), false
+			mf.net.syncPlayer(mf)
 		}
 	}
 	return mf.player
@@ -225,6 +236,9 @@ func (r *Runtime) mediaHost(set func(string, func(c wjs.FunctionCall) (wjs.Value
 	})
 	set("mediaFree", func(c wjs.FunctionCall) (wjs.Value, error) {
 		f, _ := c.Argument(0).ToNumber()
+		if n := r.mediaNets[int(f)]; n != nil {
+			n.stop()
+		}
 		if mf := r.media[int(f)]; mf != nil && mf.player != nil {
 			mf.player.Close()
 			for h, m := range r.videoOf {
@@ -293,6 +307,7 @@ func (r *Runtime) mediaHost(set func(string, func(c wjs.FunctionCall) (wjs.Value
 		}
 		return wjs.Value{}, nil
 	})
+	r.mediaNetHost(set)
 }
 
 // mediaLoaded is what mediaLoad tells its element of resp, the response
