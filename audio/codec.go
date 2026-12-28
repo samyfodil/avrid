@@ -12,7 +12,8 @@ import (
 type PacketDecoder interface {
 	// Decode decodes packet pkt into the samples it completes, one slice
 	// per channel, which the decoder owns and keeps until it is called
-	// again; none for a packet that completes none.
+	// again; none for a packet that completes none. With an error, it may
+	// give those of the frames of pkt before the one that failed.
 	Decode(pkt []byte) ([][]float32, error)
 	// Reset forgets the stream, before a seek, as avcodec_flush_buffers
 	// does.

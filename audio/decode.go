@@ -84,13 +84,16 @@ func decodeTrack(f *media.File, ti int, dec PacketDecoder, cfg DecoderConfig) ([
 	out := make([][]float32, cfg.Channels)
 	aac := f.Tracks[ti].Codec == media.MPEG4AAC || f.Tracks[ti].Codec == media.MPEG2AAC
 	skip, total := cfg.Skip, 0
-	for i := range f.Frames {
+	failed := false
+	for i := 0; i < len(f.Frames) && !failed; i++ {
 		fr := &f.Frames[i]
 		if fr.Track != ti || f.Container == "mp3" && !mpegFrame(fr.Data) {
 			continue
 		}
 		planes, err := dec.Decode(fr.Data)
-		if err != nil {
+		// The frames of a packet decoded before one that fails reach
+		// OnNewFrame, from avcodec_receive_frame, before the failure does.
+		if failed = err != nil; failed && len(planes) == 0 {
 			break
 		}
 		if d, ok := dec.(decoderSkipper); ok {
