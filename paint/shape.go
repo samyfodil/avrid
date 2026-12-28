@@ -565,11 +565,14 @@ func (k *gradCache) fill(g *layout.Gradient) {
 // dither steps through the pixel coordinates Skia dithers a gradient
 // with: those of the bitmap Chrome draws in, a tile or a layer Skia saves
 // in it, sv, or, where Blink repeats a background's tile, those of the
-// tile, which it draws into an image of its own to repeat.
+// tile, which it draws into an image of its own to repeat. Skia's dither
+// stage (SkRasterPipeline's dither) takes the column and row in that
+// bitmap, from its corner, which in a layer reaching left of the page is
+// at a negative page column.
 type dither struct {
-	x, y, w int
+	x, y, w int // w is the width of a repeated tile, 0 outside one
 	flat    bool
-	page    int // the page column, or -1 in a repeated tile
+	page    int // the page column, outside a repeated tile
 	fr      *frame
 	sv      *saved
 	row     int // the frame's row
@@ -584,7 +587,7 @@ func newDither(g *layout.Gradient, sh *layout.Shape, c *layout.Cmd, x, y int, fr
 	}
 	t := &sh.Tile
 	tw, th := int(t[2]), int(t[3])
-	return dither{x: wrap(x-int(c.X)-int(t[0]), tw), y: wrap(y-int(c.Y)-int(t[1]), th), w: tw, page: -1, fr: fr, flat: g.Flat != 0}
+	return dither{x: wrap(x-int(c.X)-int(t[0]), tw), y: wrap(y-int(c.Y)-int(t[1]), th), w: tw, fr: fr, flat: g.Flat != 0}
 }
 
 // offsets is the dither offsets of d's row.
@@ -607,7 +610,7 @@ func (d *dither) origin(v, axis int) int {
 }
 
 func (d *dither) next() {
-	if d.page >= 0 {
+	if d.w == 0 {
 		d.page++
 		d.x = d.page - d.origin(d.page, 0)
 	} else if d.x++; d.x == d.w {
@@ -624,7 +627,7 @@ func (d *dither) fill(ds []float32) { ditherFill(d, ds, d.offsets()) }
 func ditherFill[T any](d *dither, out []T, by *[8]T) {
 	for i := 0; i < len(out); {
 		n := d.w - d.x
-		if d.page >= 0 {
+		if d.w == 0 {
 			n = d.fr.grid.TileCoreEnd(0, d.page) - d.page
 		}
 		n = min(n, len(out)-i)
@@ -639,7 +642,7 @@ func ditherFill[T any](d *dither, out []T, by *[8]T) {
 		}
 		copy(seg, pat[:])
 		i += n
-		if d.page >= 0 {
+		if d.w == 0 {
 			d.page += n
 			d.x = d.page - d.fr.origin(d.page, 0)
 		} else if d.x += n; d.x == d.w {

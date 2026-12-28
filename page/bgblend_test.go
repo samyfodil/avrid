@@ -156,6 +156,12 @@ func TestGradientNoneChrome(t *testing.T) {
 	shapesChrome(t, "gradnone2")
 }
 
+// TestGradientLayerLeftChrome checks gradients in boxes whose filters'
+// layers reach left of the page against Chrome's pixels: each is dithered
+// from the column of the layer's bitmap that Skia draws it at, counted from
+// the layer's corner left of the page.
+func TestGradientLayerLeftChrome(t *testing.T) { shapesChrome(t, "gradleft") }
+
 // TestSelectMultipleChrome lays out a select multiple of size 1, which
 // Chrome 143 shows as a drop-down: with the text of its one selected
 // option, or how many are selected, as wide as either may be.
