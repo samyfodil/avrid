@@ -616,6 +616,18 @@ A script-heavy page's memory is well above Chrome's renderer and GPU processes t
 same page, most of it the JavaScript heap and what lives as long as the page does. Allocation is
 being cut where it is measured.
 
+A YouTube watch page fills in its masthead icons and like, share and save buttons about four times
+later than Chrome does (19 s against 5 on a lightly loaded 4-core Xeon). A fifth of the page's time
+went to warp compiling every function of a script before it runs, where V8 compiles a function when
+it is first called (YouTube's 8.8 MB app script takes 4 to 5 s against V8's 0.4 to 0.6 s); scripts
+now compile off the page's goroutine as they arrive, but the page still waits for those it needs
+next. Every layout a script forces (`clientWidth`, `offsetWidth`, `getBoundingClientRect` after a
+change) styles and lays out the whole document again, where Blink redoes only what changed: about a
+sixth of the page's time. Videos decode on the page's goroutine as their frames are shown. The
+script timeout stops a task Chrome would let finish: on a loaded machine YouTube's task that
+renders the watch page runs past the default 5 s, and what it was rendering is left unfinished for
+good.
+
 ### Tests
 
 `TestSandboxStorage`, `TestDocumentCookie` and `TestStorageEvents` (`js`), `TestCookieStore` and
