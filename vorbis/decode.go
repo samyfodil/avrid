@@ -97,7 +97,7 @@ func (d *Decoder) audio(r *reader) (int, bool) {
 		res := d.res[int(resChan[j])*vlen:][:vlen]
 		f := d.chans[j][:vlen]
 		for k := range f {
-			f[k] *= res[k]
+			f[k] = float32(f[k] * res[k])
 		}
 		d.mdct[bf].transform(res, f)
 	}
@@ -325,8 +325,10 @@ func renderLine(x0, y0, x1, y1 int, buf []float32) {
 }
 
 // floor0 decodes a floor 0 curve into vec as vorbis_floor0_decode does,
-// with libm's double functions, and reports whether the channel is
-// unused.
+// and reports whether the channel is unused. Go's math stands in for
+// libm's double cos and exp, and may differ from glibc's in a double's
+// last bit, which rounding to float hides in all but at most about one
+// value in 2^29.
 func (d *Decoder) floor0(r *reader, f *floor, vec []float32, bf int) (unused, ok bool) {
 	if f.ampBits == 0 {
 		return true, true
@@ -370,13 +372,14 @@ func (d *Decoder) floor0(r *reader, f *floor, vec []float32, bf int) (unused, ok
 			q *= lsp[j] - w
 			p *= lsp[j+1] - w
 		}
+		// The products are rounded before p+q, which may not fuse them.
 		if j == f.order {
-			p *= p * (2 - w)
-			q *= q * (2 + w)
+			p = float32(p * (p * (2 - w)))
+			q = float32(q * (q * (2 + w)))
 		} else {
 			q *= w - lsp[j]
-			p *= p * (4 - float32(w*w))
-			q *= q
+			p = float32(p * (p * (4 - float32(w*w))))
+			q = float32(q * q)
 		}
 		if p+q == 0 {
 			return false, false
