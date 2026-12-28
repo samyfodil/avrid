@@ -918,7 +918,11 @@ func (w *titleWindow) Poll(wait time.Duration) []window.Event {
 		wait = 10 * time.Millisecond
 	}
 	time.Sleep(wait)
-	if w.title == w.want || time.Since(w.start) > 3*time.Second {
+	give := 3 * time.Second
+	if underRace {
+		give = 30 * time.Second
+	}
+	if w.title == w.want || time.Since(w.start) > give {
 		return []window.Event{{Kind: window.Close}}
 	}
 	return nil
@@ -971,7 +975,7 @@ func TestNavigateWhileParsing(t *testing.T) {
 	defer b.Close()
 	limit := time.Second
 	if underRace {
-		limit = 2500 * time.Millisecond
+		limit = 10 * time.Second
 	}
 	start := time.Now()
 	if err := b.Run("http://test/a"); err != nil {
