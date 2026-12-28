@@ -74,8 +74,10 @@ function state(el, byParser = false) {
 			// audio is the file's audio renderer, 0 for none; audioLast
 			// the last time it gave while playing, which time does not go
 			// back from, as PipelineImpl::GetMediaTime keeps it; audioDone
-			// whether it ended before the video; pitch preservesPitch.
-			audio: 0, audioLast: 0, audioDone: false, pitch: true,
+			// whether it ended before the video; audioWait whether it
+			// underflowed while playing, its clock running on to the end
+			// of what it played; pitch preservesPitch.
+			audio: 0, audioLast: 0, audioDone: false, audioWait: false, pitch: true,
 		};
 		states.set(el, st);
 	}
@@ -167,7 +169,7 @@ function mediaTime(st) {
 	if (st.readyState === NOTHING) return 0;
 	if (st.stream) return st.stream.time;
 	let t = st.pos;
-	if (st.anchor !== null && st.audio) t = st.audioLast = Math.max(st.audioLast, h.mediaAudioTime(st.audio));
+	if ((st.anchor !== null || st.audioWait) && st.audio) t = st.audioLast = Math.max(st.audioLast, h.mediaAudioTime(st.audio));
 	else if (st.anchor !== null) t += (now() - st.anchor) / 1000 * st.rate;
 	if (st.ended && st.duration !== Infinity) return st.duration;
 	return Number.isNaN(st.duration) ? t : Math.max(0, Math.min(t, st.duration));
@@ -245,6 +247,7 @@ function updatePlayState(el) {
 		if (st.anchor === null) {
 			st.anchor = now();
 			st.audioLast = st.pos;
+			st.audioWait = false;
 			if (st.audio) h.mediaAudioRate(st.audio, st.rate);
 			st.framed = true;
 			armEnd(el);
@@ -263,6 +266,11 @@ function updatePlayState(el) {
 			st.anchor = null;
 			if (st.audio) h.mediaAudioRate(st.audio, 0);
 			st.stream?.sink?.pause();
+			netClock(st);
+		} else if (st.audioWait) {
+			st.pos = mediaTime(st);
+			st.audioWait = false;
+			h.mediaAudioRate(st.audio, 0);
 			netClock(st);
 		}
 		clearTimer(st.endTimer);
@@ -647,6 +655,7 @@ function resetPlayer(el) {
 	st.gen++;
 	if (st.audio) h.mediaAudioFree(st.audio);
 	st.audio = 0;
+	st.audioWait = false;
 	if (st.file || st.net) h.mediaFree(st.file || st.net);
 	st.file = st.net = 0;
 	st.streaming = st.netIdle = false;
@@ -1100,6 +1109,7 @@ function netEvent(el, what, a) {
 		st.file = st.net;
 		[st.duration, st.width, st.height, st.hasAudio, st.hasVideo, st.opaque, st.streaming] = a;
 		if (st.hasVideo) videos.add(el);
+		if (st.hasAudio) startAudio(el, st);
 		setReadyState(el, METADATA);
 		return;
 	case 'buffer':
@@ -1113,6 +1123,9 @@ function netEvent(el, what, a) {
 			if (!couldPlay(el, st) && effectivePreload(el) === 'metadata' && !st.streaming) h.mediaStopPreloading(st.net);
 			return;
 		}
+		// Where the audio renderer underflowed, time is its clock's, which
+		// runs on to the end of the audio it played.
+		st.audioWait = st.anchor !== null && !!st.audio;
 		if (st.anchor !== null) rebase(st);
 		st.anchor = null;
 		st.pos = a[1];
@@ -1298,8 +1311,10 @@ function seek(el, time) {
 	st.pos = time;
 	st.ended = false;
 	st.pipeSeeking = true;
+	st.audioWait = false;
 	if (st.audio) {
-		h.mediaAudioSeek(st.audio, time);
+		// A file arriving has its pipeline seek the audio renderer.
+		if (!st.net) h.mediaAudioSeek(st.audio, time);
 		st.audioLast = time;
 		st.audioDone = false;
 	}

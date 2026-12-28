@@ -1,0 +1,144 @@
+<!doctype html>
+<title>media element audio as it arrives</title>
+<body style="margin:0;height:100vh">
+<script>
+// Audio elements play a WAV file as its bytes come, through a
+// MediaElementAudioSourceNode whose output a ScriptProcessorNode records.
+// The file says where in it each frame is: its left channel is
+// 1000 + i % 30000 at frame i, its right 1000 + i / 30000, so what is heard
+// is told as the runs of frames heard one after the other, between
+// silences. Chrome's graph drops or silences a quantum now and then on a
+// loaded machine, so runs a short silence or skip apart are taken as one.
+const out = [];
+const line = s => out.push(s);
+const fmt = (x, d = 1) => Number.isFinite(x) ? String(Math.round(x * 10 ** d) / 10 ** d) : String(x);
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+// canplaythrough races the download-rate estimate with the gate.
+const events = ['loadstart', 'loadedmetadata', 'loadeddata', 'canplay', 'playing', 'waiting', 'seeking',
+	'seeked', 'ended', 'play', 'pause', 'stalled', 'error'];
+function watch(name, el) {
+	for (const e of events) el.addEventListener(e, () => line(`${name} ${e}`));
+	return el;
+}
+const at = (name, label, el) => line(`${name} ${label} rs=${el.readyState} t=${fmt(el.currentTime)} paused=${el.paused}`);
+const event = (el, name) => new Promise(r => el.addEventListener(name, r, { once: true }));
+async function until(name, f, ms = 30000) {
+	const end = performance.now() + ms;
+	while (!f()) {
+		if (performance.now() > end) {
+			line(name + ' timeout');
+			return false;
+		}
+		await sleep(10);
+	}
+	return true;
+}
+const allow = (id, to) => fetch(`/allow?id=${id}&to=${to}`);
+async function requests(name) {
+	const t = await (await fetch('/log')).text();
+	for (const l of t.split('\n').sort()) if (l) line(name + ' net ' + l.replace(/ ae=.*/, ''));
+}
+// record has a ScriptProcessorNode record what node plays.
+function record(c, node) {
+	const sp = c.createScriptProcessor(4096, 2, 1);
+	const got = [];
+	sp.onaudioprocess = e => got.push([e.inputBuffer.getChannelData(0).slice(), e.inputBuffer.getChannelData(1).slice()]);
+	node.connect(sp);
+	sp.connect(c.destination);
+	return got;
+}
+// heard is the runs of the file's frames in what was recorded, from-to,
+// and how many frames were neither the file's nor silence.
+function heard(got) {
+	const runs = [];
+	let run = null, silent = 0, other = 0;
+	for (const [l, r] of got) {
+		for (let i = 0; i < l.length; i++) {
+			const a = Math.round(l[i] * 32767), b = Math.round(r[i] * 32767);
+			if (a === 0 && b === 0) {
+				silent++;
+				continue;
+			}
+			if (a < 1000 || a >= 31000 || b < 1000 || Math.abs(l[i] * 32767 - a) > 0.01 || Math.abs(r[i] * 32767 - b) > 0.01) {
+				other++;
+				continue;
+			}
+			const f = (b - 1000) * 30000 + a - 1000;
+			if (run && f === run[1] + 1 && !silent) run[1] = f;
+			else if (run && f > run[1] && f - run[1] <= 4097 && silent < 4410) run[1] = f;
+			else runs.push(run = [f, f]);
+			silent = 0;
+		}
+	}
+	return runs.map(([a, b]) => a + '-' + b).join(' ') + (other ? ` other=${other}` : '');
+}
+const scenarios = {
+	// Playback outruns the download: the audio renderer underflows at the
+	// end of what came, the element waits, and plays on as the rest comes.
+	async stall(c) {
+		const a = watch('stall', new Audio());
+		a.src = '/m/ramp6.wav?id=stall';
+		const got = record(c, c.createMediaElementSource(a));
+		await allow('stall', 300000);
+		await event(a, 'canplay');
+		// It plays once the bytes let out are there, nine blocks of 32 KiB.
+		await until('stall', () => a.buffered.length && a.buffered.end(a.buffered.length - 1) > 1.6);
+		await a.play();
+		await event(a, 'waiting');
+		at('stall', 'underflow', a);
+		const t = a.currentTime;
+		await sleep(500);
+		at('stall', 'waits', a);
+		line(`stall held ${a.currentTime - t < 0.1}`);
+		await allow('stall', 1e9);
+		await event(a, 'ended');
+		at('stall', 'ended', a);
+		await sleep(500);
+		line('stall heard ' + heard(got));
+		await requests('stall');
+		a.removeAttribute('src');
+		a.load();
+		await sleep(300);
+	},
+	// A seek past what came: a request from there, the audio renderer
+	// flushed, and the audio from the time sought on.
+	async seek(c) {
+		const a = watch('seek', new Audio());
+		a.src = '/m/ramp6.wav?id=seek';
+		const got = record(c, c.createMediaElementSource(a));
+		await allow('seek', 300000);
+		await event(a, 'canplay');
+		await a.play();
+		await until('seek', () => a.currentTime >= 0.5);
+		a.currentTime = 4;
+		await sleep(500);
+		at('seek', 'seeking', a);
+		await requests('seek');
+		await allow('seek', 1e9);
+		await event(a, 'ended');
+		at('seek', 'ended', a);
+		await sleep(500);
+		// Where the seek cut in moves with how late the page runs.
+		line('seek heard ' + heard(got).replace(/^0-\d+ /, '0-? '));
+		a.removeAttribute('src');
+		a.load();
+		await sleep(300);
+	},
+};
+
+async function run() {
+	await requests('start');
+	out.length = 0;
+	const c = new AudioContext({ sampleRate: 44100 });
+	await c.resume();
+	const only = new URLSearchParams(location.search).get('only');
+	for (const [name, f] of Object.entries(scenarios)) {
+		if (only && only !== name) continue;
+		await f(c);
+	}
+	await c.close();
+	fetch('/result', { method: 'POST', body: out.join('\n') });
+}
+if (new URLSearchParams(location.search).get('auto')) run();
+else document.addEventListener('mousedown', run, { once: true });
+</script>

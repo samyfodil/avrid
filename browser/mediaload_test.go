@@ -18,8 +18,8 @@ import (
 // media element loads them as they arrive: /m/<file>?id=<gate> sends what
 // /allow?id=<gate>&to=<bytes> allows, range=0 answers without ranges,
 // len=0 without a length, to=<url> redirects there, acao=<origin> allows
-// CORS; gen<N>.wav is N seconds of silence. /log is the requests since it
-// was last asked.
+// CORS; gen<N>.wav is N seconds of silence, ramp<N>.wav N seconds that say
+// where they are (rampWAV). /log is the requests since it was last asked.
 type mediaServer struct {
 	mu     sync.Mutex
 	cond   *sync.Cond
@@ -32,8 +32,8 @@ type mediaServer struct {
 	other, self string
 }
 
-func newMediaServer(t *testing.T) *mediaServer {
-	page, err := os.ReadFile("testdata/mediaload.html")
+func newMediaServer(t *testing.T, name string) *mediaServer {
+	page, err := os.ReadFile("testdata/" + name)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -52,6 +52,28 @@ func silentWAV(secs int) []byte {
 	rate, ch := 44100, 2
 	n := secs * rate * ch * 2
 	b := make([]byte, 44+n)
+	wavHeader(b, rate, ch, n)
+	return b
+}
+
+// rampWAV is secs seconds of 44.1 kHz stereo whose frame i is
+// 1000 + i % 30000 on the left and 1000 + i / 30000 on the right.
+func rampWAV(secs int) []byte {
+	rate, ch := 44100, 2
+	n := secs * rate * ch * 2
+	b := make([]byte, 44+n)
+	wavHeader(b, rate, ch, n)
+	for i := range secs * rate {
+		l, r := 1000+i%30000, 1000+i/30000
+		p := 44 + 4*i
+		b[p], b[p+1], b[p+2], b[p+3] = byte(l), byte(l>>8), byte(r), byte(r>>8)
+	}
+	return b
+}
+
+// wavHeader writes the header of n bytes of 16-bit PCM at rate in ch
+// channels.
+func wavHeader(b []byte, rate, ch, n int) {
 	le32 := func(p int, v uint32) { b[p], b[p+1], b[p+2], b[p+3] = byte(v), byte(v>>8), byte(v>>16), byte(v>>24) }
 	copy(b, "RIFF")
 	le32(4, uint32(36+n))
@@ -63,13 +85,16 @@ func silentWAV(secs int) []byte {
 	b[32], b[34] = byte(ch*2), 16
 	copy(b[36:], "data")
 	le32(40, uint32(n))
-	return b
 }
 
 func (s *mediaServer) file(name string) []byte {
 	if n, ok := strings.CutPrefix(name, "gen"); ok && strings.HasSuffix(n, ".wav") {
 		secs, _ := strconv.Atoi(strings.TrimSuffix(n, ".wav"))
 		return silentWAV(secs)
+	}
+	if n, ok := strings.CutPrefix(name, "ramp"); ok && strings.HasSuffix(n, ".wav") {
+		secs, _ := strconv.Atoi(strings.TrimSuffix(n, ".wav"))
+		return rampWAV(secs)
 	}
 	if strings.ContainsAny(name, "/\\") {
 		return nil
@@ -213,9 +238,14 @@ func (s *mediaServer) media(w http.ResponseWriter, r *http.Request, self string)
 	}
 }
 
-// startMediaServers starts the page's origin and the other one.
+// startMediaServers starts the origin of mediaload.html and the other one.
 func startMediaServers(t *testing.T) (*mediaServer, *httptest.Server, *httptest.Server) {
-	s := newMediaServer(t)
+	return startMediaServersOn(t, "mediaload.html")
+}
+
+// startMediaServersOn starts the origin of testdata page and the other one.
+func startMediaServersOn(t *testing.T, page string) (*mediaServer, *httptest.Server, *httptest.Server) {
+	s := newMediaServer(t, page)
 	a := httptest.NewUnstartedServer(s.handler("self"))
 	b := httptest.NewUnstartedServer(s.handler("other"))
 	a.Start()

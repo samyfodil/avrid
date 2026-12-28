@@ -7,6 +7,7 @@ import (
 
 	wjs "github.com/samyfodil/warp/js"
 
+	"github.com/samyfodil/avrid/audio"
 	"github.com/samyfodil/avrid/media"
 	"github.com/samyfodil/avrid/video"
 )
@@ -49,6 +50,15 @@ type mediaNet struct {
 	threshold, pos, dur                                media.Time
 	speed                                              float64
 	since, due                                         time.Duration
+	// ea is the audio renderer, which takes the audio track's frames as
+	// they are demuxed, FFmpegDemuxerStream's reads: it has those of the
+	// demuxer's stretch aGen up to aSeen, and was told whether more follow,
+	// aMore; aFrom is where it last seeked to, and ticking whether the
+	// pipeline has it tick (RendererImpl::time_ticking_).
+	ea             *elementAudio
+	aGen, aSeen    int
+	aMore, ticking bool
+	aFrom          media.Time
 }
 
 // mediaSample is an entry of the download history: the bytes downloaded
@@ -133,6 +143,11 @@ func (n *mediaNet) stop() {
 	}
 	n.stopped = true
 	n.dropReader()
+	if e := n.renderer(); e != nil {
+		// Its frames are the bytes the resource lets go.
+		e.Stop()
+		n.ea = nil
+	}
 	u := n.u
 	u.users--
 	u.used = n.r.now
@@ -440,15 +455,17 @@ func (n *mediaNet) step() {
 	// The renderers have their thresholds, and say so, before the demuxer
 	// reads on to its streams' capacity.
 	short := n.met && !n.enough
-	until := n.now() + demuxAhead + n.threshold
+	until := n.now() + demuxAhead + n.thresh()
 	if short {
-		until = n.now() + n.threshold
+		until = n.now() + n.thresh()
 	}
 	pos, starved := p.Demux(n.u, until)
+	n.feed()
 	if short && !starved && pos >= 0 {
 		if enough, _ := n.have(n.now()); !enough {
 			short = false
-			pos, starved = p.Demux(n.u, n.now()+demuxAhead+n.threshold)
+			pos, starved = p.Demux(n.u, n.now()+demuxAhead+n.thresh())
+			n.feed()
 		}
 	}
 	n.starved = starved
@@ -583,12 +600,78 @@ func (n *mediaNet) opaque() bool {
 	return n.u.typ == "opaque" || n.u.cors == "" && !n.u.single
 }
 
-// now is where playback is.
+// now is where playback is: the audio renderer's time, where it plays.
 func (n *mediaNet) now() media.Time {
 	if !n.playing {
 		return n.pos
 	}
+	if e := n.renderer(); e != nil {
+		return media.Time(e.CurrentMediaTime() / time.Microsecond)
+	}
 	return n.pos + media.Time(float64((n.r.now-n.since)/time.Microsecond)*n.speed)
+}
+
+// renderer is the audio renderer, nil if there is none.
+func (n *mediaNet) renderer() *audio.ElementRenderer {
+	if n.ea == nil {
+		return nil
+	}
+	return n.ea.e
+}
+
+// thresh is how much audio the audio renderer needs to have enough.
+func (n *mediaNet) thresh() media.Time {
+	if e := n.renderer(); e != nil {
+		return media.Time(e.PlaybackThreshold() / time.Microsecond)
+	}
+	return n.threshold
+}
+
+// listen has ea, the renderer of the audio track made from the frames
+// demuxed so far, play the frames as they are demuxed; it ticks once the
+// renderers have enough.
+func (n *mediaNet) listen(ea *elementAudio) {
+	n.ea, n.aGen, n.aSeen, n.aMore, n.ticking, n.aFrom = ea, n.p.Gen, len(n.p.Frames), !n.p.Done, false, 0
+	ea.e.SetBufferingNotify(func() {
+		// AudioRendererImpl::SetBufferingState_Locked posts the change to
+		// the pipeline.
+		task := func() {
+			if n.ea == ea && !n.stopped {
+				n.pump()
+			}
+		}
+		if !ea.fake {
+			n.r.toMail(task)
+		} else if n.pumping {
+			n.again = true
+		} else {
+			n.r.queueTask(task)
+		}
+	})
+	n.pumpLater()
+}
+
+// feed gives the audio renderer the frames demuxed since it last had
+// any; a demuxer that started again where a seek had it read from gives
+// them from there.
+func (n *mediaNet) feed() {
+	e := n.renderer()
+	if e == nil {
+		return
+	}
+	p := n.p
+	switch {
+	case n.aGen != p.Gen:
+		if n.ticking {
+			e.StopTicking()
+			n.ticking, n.enough = false, false
+		}
+		n.aGen, n.aSeen, n.aMore = p.Gen, len(p.Frames), !p.Done
+		e.SeekStream(time.Duration(n.aFrom)*time.Microsecond, p.Frames, n.aMore)
+	case n.aSeen < len(p.Frames) || n.aMore != !p.Done:
+		e.Append(p.Frames[n.aSeen:], !p.Done)
+		n.aSeen, n.aMore = len(p.Frames), !p.Done
+	}
 }
 
 // have is whether the renderers have enough to play from t, and where
@@ -596,7 +679,10 @@ func (n *mediaNet) now() media.Time {
 // demuxed.
 func (n *mediaNet) have(t media.Time) (bool, media.Time) {
 	enough, end := true, media.Time(math.MaxInt64)
-	if n.audio >= 0 {
+	if e := n.renderer(); e != nil {
+		// The audio renderer says itself, and underflows as it plays out.
+		enough = e.HaveEnough()
+	} else if n.audio >= 0 {
 		e, _ := n.p.Through(n.audio, t)
 		if e == media.NoTime {
 			e = t
@@ -625,13 +711,28 @@ func (n *mediaNet) have(t media.Time) (bool, media.Time) {
 func (n *mediaNet) buffering() {
 	t := n.now()
 	enough, end := n.have(t)
+	e := n.renderer()
 	switch {
 	case !n.enough && enough:
 		n.enough = true
+		// RendererImpl::StartPlayback.
+		if e != nil && !n.ticking {
+			n.ticking = true
+			e.StartTicking()
+		}
 		n.send("buffer", []any{true, 0})
-	case n.enough && n.playing && end != math.MaxInt64 && t >= end:
+	case n.enough && (e != nil && !e.HaveEnough() || n.playing && end != math.MaxInt64 && t >= end):
 		n.enough = false
-		if n.audio >= 0 {
+		switch {
+		case e != nil:
+			// RendererImpl::PausePlayback: time stops where the audio
+			// renderer's clock is.
+			if n.ticking {
+				n.ticking = false
+				e.StopTicking()
+			}
+			end = n.now()
+		case n.audio >= 0:
 			n.threshold = min(2*n.threshold, audioMax)
 		}
 		n.pos, n.playing = end, false
@@ -689,6 +790,16 @@ func (n *mediaNet) seek(t media.Time) {
 	n.pos, n.playing, n.enough = t, false, false
 	if n.p != nil {
 		n.p.Seek(t)
+	}
+	if e := n.renderer(); e != nil {
+		// RendererImpl::Flush and StartPlayingFrom.
+		if n.ticking {
+			n.ticking = false
+			e.StopTicking()
+		}
+		p := n.p
+		n.aGen, n.aSeen, n.aMore, n.aFrom = p.Gen, len(p.Frames), !p.Done, t
+		e.SeekStream(time.Duration(t)*time.Microsecond, p.Frames, n.aMore)
 	}
 	n.pumpLater()
 }

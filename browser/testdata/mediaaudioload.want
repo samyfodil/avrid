@@ -1,0 +1,36 @@
+stall loadstart
+stall loadedmetadata
+stall loadeddata
+stall canplay
+stall play
+stall playing
+stall waiting
+stall underflow rs=2 t=1.6 paused=false
+stall waits rs=2 t=1.6 paused=false
+stall held true
+stall canplay
+stall playing
+stall pause
+stall ended
+stall ended rs=4 t=6 paused=true
+stall heard 0-72703 72704-264599
+stall net self GET /m/ramp6.wav?id=stall range="bytes=0-"
+seek loadstart
+seek loadedmetadata
+seek loadeddata
+seek canplay
+seek play
+seek playing
+seek seeking
+seek waiting
+seek seeking rs=1 t=4 paused=false
+seek net closed /m/ramp6.wav?id=seek at 300000
+seek net self GET /m/ramp6.wav?id=seek range="bytes=0-"
+seek net self GET /m/ramp6.wav?id=seek range="bytes=688128-"
+seek seeked
+seek canplay
+seek playing
+seek pause
+seek ended
+seek ended rs=4 t=6 paused=true
+seek heard 0-? 176400-264599

@@ -114,18 +114,21 @@ load and resource selection algorithms with `<source>` children; ready and netwo
 the events, in Chrome's order; `play()` and `pause()` with their promises and Chrome's
 autoplay policy, which lets a muted video play without a user activation; seeking,
 `loop` and the end of playback; the playback rate and volume; and the time ranges.
-Time runs on the page's clock, and `canPlayType` answers as Chrome on Linux does, for HEVC as the
-machine's hardware decoders have it.
+Time runs on the clock of an element's audio where it plays (below), else on the page's, and
+`canPlayType` answers as Chrome on Linux does, for HEVC as the machine's hardware decoders have it.
 Media from http and https loads as Chrome's MultiBufferDataSource loads it, in 32 KiB blocks:
 `Range: bytes=N-` requests, a new one for a seek past what has come and none for one within it;
 206, 200 and 416 answers and servers without ranges; redirects, and the origin a response without
 CORS must keep across requests; and a resource kept for the next element that loads it. WebM, MP4
 and WAV are demuxed as their bytes come, so an element has its metadata from the first blocks,
-plays before the file has come and waits when playback catches up with the download. `buffered`,
-`progress`, `suspend` and `stalled`, the network and ready states, and where a load defers, stops
-or goes on for `preload` none, metadata and auto, follow Chrome's data source, its download-rate
-estimate and its renderers' thresholds; a file without ranges or a length is a stream, which
-preloads no more than its metadata and is not seekable.
+plays before the file has come and waits when playback catches up with the download: its audio
+renderer takes the audio's packets, cut as FFmpeg cuts them, as they are demuxed and underflows
+where they run out, so the element waits with its clock stopped at the end of the audio played and
+plays on from the next frame once the renderer has enough again; a seek past what has come flushes
+it. `buffered`, `progress`, `suspend` and `stalled`, the network and ready states, and where a load
+defers, stops or goes on for `preload` none, metadata and auto, follow Chrome's data source, its
+download-rate estimate and its renderers' thresholds; a file without ranges or a length is a
+stream, which preloads no more than its metadata and is not seekable.
 Text tracks behave as Chrome's too: `<track>` elements load WebVTT files, parsed as Chrome
 parses them (no regions, which Chrome does not enable), and `addTextTrack` makes tracks;
 default tracks are selected automatically, `getCueAsHTML` builds Chrome's tree, and the
@@ -227,10 +230,10 @@ files and from WebM and fragmented MP4 through a MediaSource. What they lack:
   delay, is the element's time, which the video's frames follow, and the end of the audio heard
   ends playback; given to a `MediaElementAudioSourceNode`, it plays into the graph instead, which
   then drives that clock. Audio through a MediaSource or a MediaStream plays no sound, and time
-  runs on the page's clock. The decoders keep up, so the audio never underflows to `waiting`; and
-  with a device the device resamples it, where Chrome resamples it to the device's rate itself.
-  Stereo Opus to a mono device, which Chrome decodes without phase inversion, as here, is
-  unchecked against Chrome, as is the audio after a seek.
+  runs on the page's clock. The decoders keep up, so the audio underflows only where a file still
+  arriving runs out; and with a device the device resamples it, where Chrome resamples it to the
+  device's rate itself. Stereo Opus to a mono device, which Chrome decodes without phase
+  inversion, as here, is unchecked against Chrome, as is the audio after a seek but in PCM.
 - An AV1 error dav1d meets in a tile, which it reports as a later picture is taken (Chrome's
   `dav1d_get_picture() failed`), is reported as the frame is sent (`dav1d_send_data() failed`).
   dav1d's low-delay mode, one frame thread, which Chrome takes for real-time streams, is not

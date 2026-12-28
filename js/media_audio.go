@@ -82,6 +82,9 @@ type elementAudio struct {
 	provider *audio.SourceProvider
 	fake     bool
 	report   wjs.Value
+	// net is the load of a file arriving whose frames it plays as they
+	// are demuxed, nil for a file fetched whole.
+	net *mediaNet
 	// node is the MediaElementAudioSourceNode that takes the audio,
 	// guarded by the graphs' lock.
 	node *audio.Node
@@ -213,17 +216,20 @@ func (r *Runtime) returnMixer(mo *mixerOut) {
 	}
 }
 
-// newElementAudio is the renderer of f's first audio track, as
+// newElementAudio is the renderer of the first audio track of mf, as
 // RendererImpl makes it for the stream the demuxer gives, with its
-// sinks; nil where no decoder here decodes it.
-func (r *Runtime) newElementAudio(f *media.File, volume float32, report wjs.Value) *elementAudio {
+// sinks; nil where no decoder here decodes it. That of a file arriving
+// plays its frames as they are demuxed.
+func (r *Runtime) newElementAudio(mf *mediaFile, volume float32, report wjs.Value) *elementAudio {
+	f := mf.f
 	ti := slices.IndexFunc(f.Tracks, func(t media.Track) bool { return t.Kind == media.Audio && t.Codec.Plays() })
 	if ti < 0 {
 		return nil
 	}
 	hw, dev := r.outputParams()
-	ea := &elementAudio{r: r, report: report, fake: dev == nil}
-	e, err := audio.NewElementRenderer(f, ti, false, hw, r.mediaClock(dev), ea.notify)
+	ea := &elementAudio{r: r, report: report, fake: dev == nil, net: mf.net}
+	more := mf.net != nil && !mf.net.p.Done
+	e, err := audio.NewElementRenderer(f, ti, more, hw, r.mediaClock(dev), ea.notify)
 	if err != nil {
 		return nil
 	}
@@ -247,6 +253,10 @@ func (r *Runtime) newElementAudio(f *media.File, volume float32, report wjs.Valu
 	ea.provider.SetVolume(volume)
 	e.SetSinks(ea.provider, null)
 	e.StartPlaying()
+	if ea.net != nil {
+		ea.net.listen(ea)
+		return ea
+	}
 	e.StartTicking()
 	return ea
 }
@@ -282,6 +292,9 @@ func (ea *elementAudio) free() {
 	h.mu.Unlock()
 	ea.e.Stop()
 	ea.e = nil
+	if ea.net != nil && ea.net.ea == ea {
+		ea.net.ea = nil
+	}
 }
 
 // elementAudioHost gives playback.js media elements' audio renderers.
@@ -308,7 +321,7 @@ func (r *Runtime) elementAudioHost(set func(string, func(c wjs.FunctionCall) (wj
 		if mf == nil {
 			return r.val(0), nil
 		}
-		ea := r.newElementAudio(mf.f, float32(num(c, 1)), c.Argument(2).Keep())
+		ea := r.newElementAudio(mf, float32(num(c, 1)), c.Argument(2).Keep())
 		if ea == nil {
 			return r.val(0), nil
 		}
