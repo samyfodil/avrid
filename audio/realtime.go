@@ -29,6 +29,10 @@ const (
 	maxBufferFrames = 8192
 )
 
+// GOOS is the system whose AudioLatency rules size buffers. Tests whose
+// references Chrome gave on another system set it to that system's.
+var GOOS = runtime.GOOS
+
 // BufferFrames is RendererWebAudioDeviceImpl::GetOutputBufferSize: the
 // frames of each buffer a context at rate asks of an output of format hw,
 // as its latency hint has it.
@@ -58,7 +62,7 @@ func BufferFrames(hint Latency, rate int, hw Params) int {
 
 // rtcBufferSize is AudioLatency::GetRtcBufferSize.
 func rtcBufferSize(rate, hw int) int {
-	if hw == 0 || runtime.GOOS != "windows" {
+	if hw == 0 || GOOS != "windows" {
 		return rate / 100
 	}
 	return hw
@@ -69,7 +73,7 @@ func rtcBufferSize(rate, hw int) int {
 // preferred size.
 func highLatencyBufferSize(rate, preferred int) int {
 	twenty := 2.0 * float64(rate) / 100
-	if runtime.GOOS == "windows" {
+	if GOOS == "windows" {
 		preferred = max(preferred, 1)
 		return max(preferred, int(math.Ceil(twenty/float64(preferred)))*preferred)
 	}
@@ -97,7 +101,7 @@ func exactBufferSize(seconds float64, rate, hw, minHW, maxHW, maxAllowed int) in
 		return hw
 	}
 	mult := hw
-	if runtime.GOOS != "windows" && minHW > 0 {
+	if GOOS != "windows" && minHW > 0 {
 		mult = minHW
 	}
 	size := int(math.Ceil(float64(want)/float64(mult))) * mult

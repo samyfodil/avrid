@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/samyfodil/avrid/audio"
 	"github.com/samyfodil/avrid/gpu"
 	"github.com/samyfodil/avrid/page"
 	wjs "github.com/samyfodil/warp/js"
@@ -3080,6 +3081,10 @@ func testdataFetch(origin string) func(*Request) (*Response, error) {
 // followed by 100ms.
 func chromeDrive(t *testing.T, name string) {
 	t.Helper()
+	// Chrome gave the references on Linux, whose AudioLatency sizes
+	// differ from Windows'.
+	defer func(s string) { audio.GOOS = s }(audio.GOOS)
+	audio.GOOS = "linux"
 	name, frag, ok := strings.Cut(name, "#")
 	if ok {
 		frag = "#" + frag

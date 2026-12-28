@@ -1,7 +1,6 @@
 package audio
 
 import (
-	"runtime"
 	"testing"
 	"time"
 )
@@ -9,6 +8,8 @@ import (
 // TestBufferFrames checks the callback sizes of contexts on Chrome's fake
 // output, from their baseLatency in Chrome 143 on Linux.
 func TestBufferFrames(t *testing.T) {
+	defer func(s string) { GOOS = s }(GOOS)
+	GOOS = "linux"
 	for _, c := range []struct {
 		hint Latency
 		rate int
@@ -23,9 +24,6 @@ func TestBufferFrames(t *testing.T) {
 		{Latency{}, 22050, 221},
 		{Latency{}, 96000, 961},
 	} {
-		if runtime.GOOS == "windows" && (c.hint.Category == LatencyPlayback || c.hint.Category == LatencyExact && c.hint.Seconds == 0.05) {
-			continue
-		}
 		if got := BufferFrames(c.hint, c.rate, FakeParams); got != c.want {
 			t.Errorf("%+v at %d: %d frames, want %d", c.hint, c.rate, got, c.want)
 		}
