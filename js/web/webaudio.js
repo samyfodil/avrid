@@ -347,6 +347,7 @@ class AudioContext extends BaseAudioContext {
 		const c = ctx(this);
 		const pre = exec('createMediaElementSource', 'AudioContext');
 		required(pre, 1, arguments.length);
+		if (mediaElement instanceof g.HTMLMediaElement) taken(mediaElement, pre);
 		return new MediaElementAudioSourceNode(this, { mediaElement });
 	}
 	createMediaStreamSource(mediaStream) {
@@ -829,9 +830,6 @@ function node(C, c, v, extra = {}) {
 }
 function make(n, c, pre, kind, ...args) {
 	return node(n, c, call(pre, h.waNode(c.id, kind, ...args)));
-}
-function silent(n, c, ins, outs, channels) {
-	return make(n, c, '', 'silence', ins, outs, channels);
 }
 
 // channelRules are, by interface, how its nodes' channel options may
@@ -1563,6 +1561,12 @@ for (const k of pannerSettings)
 	}) });
 channelRules.set(PannerNode, pairOnly('PannerNode', "Panner: 'max' is not allowed"));
 
+// taken is MediaElementAudioSourceNode::Create's test: an element gives
+// its audio to one node.
+function taken(el, pre) {
+	if (shared.load('playback').members.sourceNode(el))
+		throw new DOMException(pre + 'HTMLMediaElement already connected previously to a different MediaElementSourceNode.', 'InvalidStateError');
+}
 class MediaElementAudioSourceNode extends AudioNode {
 	constructor(context, options) {
 		const pre = making('MediaElementAudioSourceNode');
@@ -1575,9 +1579,11 @@ class MediaElementAudioSourceNode extends AudioNode {
 				return v;
 			}, undefined, true],
 		]);
+		taken(o.mediaElement, pre);
 		super(made);
-		silent(this, c, 0, 1, 2);
+		make(this, c, '', 'elementsrc');
 		nodeOf(this).element = o.mediaElement;
+		shared.load('playback').members.setSourceNode(o.mediaElement, this, nodeOf(this).id);
 	}
 	get mediaElement() { return nodeOf(this).element; }
 }

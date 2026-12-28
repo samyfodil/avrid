@@ -318,10 +318,10 @@ func (r *Runtime) webAudioHost(hostSet func(string, func(c wjs.FunctionCall) (wj
 		case "panner":
 			n, p := ctx.NewPanner()
 			return node(n, p[:]...), nil
-		case "silence":
-			return node(ctx.NewSilence(integer(c, 2), integer(c, 3), integer(c, 4))), nil
 		case "script":
 			return node(ctx.NewScriptProcessor(integer(c, 2), integer(c, 3), integer(c, 4))), nil
+		case "elementsrc":
+			return node(ctx.NewElementSource()), nil
 		case "streamdest":
 			n, _ := ctx.NewStreamDestination(integer(c, 2))
 			return node(n), nil

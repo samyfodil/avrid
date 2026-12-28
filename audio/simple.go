@@ -137,29 +137,3 @@ func (k *constant) process(n *Node, frames int) {
 		d[i] = v
 	}
 }
-
-// silence is a node whose outputs are silent: what a
-// MediaElementAudioSourceNode or ScriptProcessorNode gives without the
-// media or script behind it.
-type silence struct{ base }
-
-func (*silence) process(n *Node, frames int) {
-	for _, o := range n.outputs {
-		o.bus.zero()
-	}
-}
-
-// NewSilence is a node of inputs inputs and outputs outputs of channels
-// channels, every one silent.
-func (c *Context) NewSilence(inputs, outputs, channels int) *Node {
-	ins := make([]int, inputs)
-	outs := make([]int, outputs)
-	for i := range outs {
-		outs[i] = channels
-	}
-	n := c.newNode(&silence{}, ins, outs)
-	if outputs == 0 && inputs > 0 {
-		c.AutoPull(n)
-	}
-	return n
-}

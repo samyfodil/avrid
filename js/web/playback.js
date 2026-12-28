@@ -312,6 +312,7 @@ function startAudio(el, st) {
 	});
 	st.audioDone = false;
 	if (st.audio) h.mediaAudioPitch(st.audio, st.pitch);
+	if (st.audio && st.sourceNode) h.mediaAudioClient(st.audio, st.sourceNodeID, st.opaque);
 }
 // audioEnded ends playback as the audio heard ends, as
 // AudioRendererImpl::OnPlaybackEnded has the pipeline end, or once the
@@ -1603,6 +1604,15 @@ const members = {
 	pause: el => pauseInternal(el, 'pause'),
 	preloadChanged: setPlayerPreload,
 	srcChanged, sourceAdded, sourceRemoved, connected, removed, parsed,
+	sourceNode: el => state(el).sourceNode,
+	// setSourceNode is HTMLMediaElement::SetAudioSourceNode: node, the
+	// host's id, takes the audio of the element's players from now on.
+	setSourceNode(el, node, id) {
+		const st = state(el);
+		st.sourceNode = node;
+		st.sourceNodeID = id;
+		if (st.audio) h.mediaAudioClient(st.audio, id, st.opaque);
+	},
 	// captureStream is HTMLMediaElementCapture::captureStream.
 	captureStream(el) {
 		const st = state(el);

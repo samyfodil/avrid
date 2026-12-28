@@ -77,10 +77,14 @@ func (s *fakeStream) tick(gen int) {
 // elementAudio is a media element's audio renderer and what it reports
 // to playback.js.
 type elementAudio struct {
-	r      *Runtime
-	e      *audio.ElementRenderer
-	fake   bool
-	report wjs.Value
+	r        *Runtime
+	e        *audio.ElementRenderer
+	provider *audio.SourceProvider
+	fake     bool
+	report   wjs.Value
+	// node is the MediaElementAudioSourceNode that takes the audio,
+	// guarded by the graphs' lock.
+	node *audio.Node
 }
 
 // nullSink is a NullAudioSink: a fake output on the page's clock that
@@ -237,9 +241,11 @@ func (r *Runtime) newElementAudio(f *media.File, volume float32, report wjs.Valu
 	null := &nullSink{bus: bus, s: &fakeStream{r: r, p: p, null: true}}
 	null.s.render = func(delay time.Duration, _ time.Time) { e.Render(bus, delay) }
 	// The element's volume is the player's before its pipeline starts,
-	// which SetVolume only keeps.
+	// which SetVolume only keeps; InitializeSink gives it the sink.
+	ea.provider = audio.NewSourceProvider(e, sink)
 	e.SetVolume(volume)
-	e.SetSinks(sink, null)
+	ea.provider.SetVolume(volume)
+	e.SetSinks(ea.provider, null)
 	e.StartPlaying()
 	e.StartTicking()
 	return ea
@@ -263,6 +269,19 @@ func (ea *elementAudio) notify(ended bool, err error) {
 		return
 	}
 	ea.r.toMail(task)
+}
+
+// free stops the renderer for good, and takes it from the node that took
+// its audio.
+func (ea *elementAudio) free() {
+	h := &ea.r.audio
+	h.mu.Lock()
+	if ea.node != nil {
+		ea.node.DropElementProvider(ea.provider)
+	}
+	h.mu.Unlock()
+	ea.e.Stop()
+	ea.e = nil
 }
 
 // elementAudioHost gives playback.js media elements' audio renderers.
@@ -304,9 +323,33 @@ func (r *Runtime) elementAudioHost(set func(string, func(c wjs.FunctionCall) (wj
 		id := int(num(c, 0))
 		if ea := h.elements[id]; ea != nil {
 			delete(h.elements, id)
-			ea.e.Stop()
-			ea.e = nil
+			ea.free()
 		}
+		return none, nil
+	})
+	// mediaAudioClient(id, node, tainted) has MediaElementAudioSourceNode
+	// node take the element's audio, as HTMLMediaElement's
+	// AudioSourceProviderImpl::SetClient does: the element's sink stops,
+	// and the node takes the format in a task, as OnSetFormat is posted.
+	set("mediaAudioClient", func(c wjs.FunctionCall) (wjs.Value, error) {
+		ea := h.elements[int(num(c, 0))]
+		h.mu.Lock()
+		n, _ := h.objs[int(num(c, 1))].(*audio.Node)
+		if ea != nil && n != nil {
+			ea.node = n
+			n.SetElementProvider(ea.provider)
+		}
+		h.mu.Unlock()
+		if ea == nil || n == nil {
+			return none, nil
+		}
+		channels, rate := ea.provider.SetClient()
+		tainted := c.Argument(2).ToBoolean()
+		r.queueTask(func() {
+			h.mu.Lock()
+			n.SetElementFormat(channels, float32(rate), tainted)
+			h.mu.Unlock()
+		})
 		return none, nil
 	})
 	set("mediaAudioRate", func(c wjs.FunctionCall) (wjs.Value, error) {
@@ -346,8 +389,7 @@ func (r *Runtime) elementAudioHost(set func(string, func(c wjs.FunctionCall) (wj
 func (h *audioHandles) closeElements() {
 	for id, ea := range h.elements {
 		delete(h.elements, id)
-		ea.e.Stop()
-		ea.e = nil
+		ea.free()
 	}
 	for p, mo := range h.mixers {
 		delete(h.mixers, p)

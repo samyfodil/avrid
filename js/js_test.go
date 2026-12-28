@@ -3103,7 +3103,7 @@ func chromeDrive(t *testing.T, name string) {
 	l := &logger{t: t}
 	origin := "http://127.0.0.1:48777/"
 	opt := l.opt()
-	opt.Fetch = testdataFetch(origin)
+	opt.Fetch = crossOrigin(testdataFetch(origin), "127.0.0.1:48777")
 	r, err := Open(src, page.Options{Width: 800, Height: 600, Scrolled: true, BaseURL: origin + name + ".html" + frag, Resources: func(u string, _ page.Kind) ([]byte, error) {
 		if p, ok := strings.CutPrefix(u, origin); ok {
 			return os.ReadFile("testdata/" + p)

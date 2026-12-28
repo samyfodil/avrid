@@ -1,0 +1,122 @@
+<!doctype html>
+<title>MediaElementAudioSourceNode</title>
+<body style="height:100vh;margin:0">
+<script>
+// A media element's audio goes into the graph of the
+// MediaElementAudioSourceNode made of it, which pulls it: scaled by the
+// element's volume, silent while it is muted or another origin's,
+// resampled where the rates differ, and the element's time runs as the
+// graph takes its audio.
+// When the element starts against the graph's quanta depends on how late
+// the page runs, so the samples are checked against the file's, delayed
+// by whatever frames.
+const out = [];
+const log = s => out.push(s);
+const wait = ms => new Promise(r => setTimeout(r, ms));
+const size = 4096;
+const load = src => new Promise((resolve, reject) => {
+  const a = new Audio(src);
+  a.onloadedmetadata = () => resolve(a);
+  a.onerror = () => reject(new Error('load ' + src));
+});
+const decoded = async (c, src) => c.decodeAudioData(await (await fetch(src)).arrayBuffer());
+// record has a ScriptProcessorNode record the first buffers of node's
+// output.
+function record(c, node, channels, buffers) {
+  const sp = c.createScriptProcessor(size, channels, 1);
+  const got = [...Array(channels)].map(() => new Float32Array(size * buffers));
+  let n = 0;
+  const done = new Promise(resolve => {
+    sp.onaudioprocess = e => {
+      if (n === buffers) return;
+      for (let ch = 0; ch < channels; ch++) got[ch].set(e.inputBuffer.getChannelData(ch), n * size);
+      if (++n === buffers) resolve(got);
+    };
+  });
+  node.connect(sp);
+  sp.connect(c.destination);
+  return done;
+}
+// matches is whether got, past its first silence, is ref times k from
+// some frame on.
+function matches(got, ref, k) {
+  let d = 0;
+  while (d < got.length && got[d] === 0) d++;
+  if (d === got.length) return 'silent';
+  const at = [];
+  for (let s = 0; s < ref.length; s++) if (Math.fround(ref[s] * k) === got[d]) at.push(s);
+  for (const s of at) {
+    let ok = true;
+    for (let i = 0; d + i < got.length && s + i < ref.length && ok; i++) ok = Math.fround(ref[s + i] * k) === got[d + i];
+    if (ok) return 'exact';
+  }
+  return 'differs';
+}
+const peak = a => a.reduce((m, v) => Math.max(m, Math.abs(v)), 0);
+document.addEventListener('mousedown', async () => {
+  try {
+    const c = new AudioContext();
+    const a = await load('media-1s.wav');
+    const n = c.createMediaElementSource(a);
+    log(`node ${n.numberOfInputs} ${n.numberOfOutputs} ${n.channelCount} ${n.channelCountMode} ${n.mediaElement === a}`);
+    for (const f of [() => c.createMediaElementSource(a), () => new MediaElementAudioSourceNode(c, { mediaElement: a })]) {
+      try {
+        f();
+      } catch (e) {
+        log(`${e.name}: ${e.message}`);
+      }
+    }
+    const ref = await decoded(c, 'media-1s.wav');
+    a.volume = 0.5;
+    const got = record(c, n, 2, 4);
+    await a.play();
+    const [l, r] = await got;
+    log(`volume ${matches(l, ref.getChannelData(0), 0.5)} ${matches(r, ref.getChannelData(1), 0.5)} ${a.currentTime > 0.2}`);
+    a.muted = true;
+    await wait(300);
+    const [m] = await record(c, n, 1, 2);
+    log(`muted ${peak(m)} ${a.currentTime > 0.5} ${a.paused}`);
+    a.pause();
+    c.close();
+
+    // A suspended context takes no audio, so the element's time stands.
+    const c2 = new AudioContext();
+    const b = await load('media-1s.wav');
+    c2.createMediaElementSource(b).connect(c2.destination);
+    await c2.suspend();
+    await b.play();
+    await wait(400);
+    log(`suspended ${b.currentTime < 0.05} ${b.paused}`);
+    const ended = new Promise(resolve => b.onended = resolve);
+    b.currentTime = 0.5;
+    await c2.resume();
+    await ended;
+    log(`ended ${b.currentTime} ${b.ended}`);
+    c2.close();
+
+    // Mono at 48 kHz into a context at 44.1 kHz.
+    const c3 = new AudioContext();
+    const h = await load('media-half.wav');
+    const hn = c3.createMediaElementSource(h);
+    const hg = record(c3, hn, 2, 2);
+    await h.play();
+    const [x, y] = await hg;
+    log(`resampled ${peak(x) > 0.1} ${x.every((v, i) => v === y[i])}`);
+    c3.close();
+
+    // Another origin's media gives silence.
+    const c4 = new AudioContext();
+    const o = await load('http://localhost:' + location.port + '/media-1s.wav');
+    const on = c4.createMediaElementSource(o);
+    const og = record(c4, on, 2, 2);
+    await o.play();
+    const [p] = await og;
+    log(`tainted ${peak(p)} ${o.currentTime > 0.1}`);
+    c4.close();
+  } catch (e) {
+    log('error ' + e);
+  }
+  window.result = out.join('\n');
+  window.done = true;
+});
+</script>

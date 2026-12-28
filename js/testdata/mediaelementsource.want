@@ -1,0 +1,9 @@
+node 0 1 2 max true
+InvalidStateError: Failed to execute 'createMediaElementSource' on 'AudioContext': HTMLMediaElement already connected previously to a different MediaElementSourceNode.
+InvalidStateError: Failed to construct 'MediaElementAudioSourceNode': HTMLMediaElement already connected previously to a different MediaElementSourceNode.
+volume exact exact true
+muted 0 true false
+suspended true false
+ended 1 true
+resampled true true
+tainted 0 true
