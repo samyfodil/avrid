@@ -1,0 +1,134 @@
+<!doctype html>
+<title>MediaStreamAudioDestinationNode and MediaStreamAudioSourceNode</title>
+<body style="height:100vh;margin:0">
+<script>
+// A MediaStreamAudioDestinationNode's track carries its input, in 10 ms
+// buffers, to the MediaStreamAudioSourceNodes of its stream, in the same
+// context or another. In one context, which renders both, the delay is
+// Chrome's to the frame, an underrun as the source first takes a buffer
+// as soon as it is delivered included; between two it depends on how
+// their outputs run, so only that the audio arrives is checked.
+const out = [];
+const log = s => out.push(s);
+const size = 4096;
+// record has a ScriptProcessorNode record the first buffers of node's
+// output.
+function record(c, node, channels, buffers) {
+  const sp = c.createScriptProcessor(size, channels, 1);
+  const got = [...Array(channels)].map(() => new Float32Array(size * buffers));
+  let n = 0;
+  const done = new Promise(resolve => {
+    sp.onaudioprocess = e => {
+      if (n === buffers) return;
+      for (let ch = 0; ch < channels; ch++) got[ch].set(e.inputBuffer.getChannelData(ch), n * size);
+      if (++n === buffers) resolve(got);
+    };
+  });
+  node.connect(sp);
+  sp.connect(c.destination);
+  return done;
+}
+// runs is how got follows ref: runs of silence, or of ref delayed by
+// some frames.
+function runs(got, ref) {
+  const out = [];
+  for (let k = 0; k < got.length && out.length < 8;) {
+    let e = k;
+    if (got[k] === 0 && got[k + 1] === 0) {
+      while (e < got.length && got[e] === 0) e++;
+      out.push(`${k}-${e - 1}:0`);
+      k = e;
+      continue;
+    }
+    let best = -1;
+    for (let d = 0; d <= k; d++) {
+      let f = k;
+      while (f < got.length && got[f] === ref[f - d]) f++;
+      if (f > e) [best, e] = [d, f];
+    }
+    out.push(best < 0 ? `${k}:?` : `${k}-${e - 1}:${best}`);
+    k = Math.max(e, k + 1);
+  }
+  return out.join(' ');
+}
+const peak = a => Math.round(a.reduce((m, v) => Math.max(m, Math.abs(v)), 0) * 10) / 10;
+// same records, in one channel each, the oscillator a destination
+// takes and what a source on its stream gives, in the same quanta.
+async function same(channels) {
+  const c = new AudioContext();
+  await c.suspend();
+  const osc = c.createOscillator();
+  osc.frequency.value = 441;
+  const dest = c.createMediaStreamDestination();
+  if (channels) dest.channelCount = channels;
+  const src = c.createMediaStreamSource(dest.stream);
+  const m = c.createChannelMerger(2);
+  osc.connect(m, 0, 0);
+  osc.connect(dest);
+  src.connect(m, 0, 1);
+  osc.start();
+  const got = record(c, m, 2, 2);
+  c.resume();
+  const [r, g] = await got;
+  log(`same ${dest.channelCount} ${src.channelCount} ${src.numberOfInputs} ${src.numberOfOutputs} ${runs(g, r)}`);
+  c.close();
+}
+async function disabled() {
+  const c = new AudioContext();
+  await c.suspend();
+  const osc = c.createOscillator();
+  const dest = c.createMediaStreamDestination();
+  osc.connect(dest);
+  osc.start();
+  const track = dest.stream.getAudioTracks()[0];
+  const clone = track.clone();
+  clone.enabled = false;
+  const a = c.createMediaStreamSource(dest.stream);
+  const b = c.createMediaStreamSource(new MediaStream([clone]));
+  const ga = record(c, a, 1, 2), gb = record(c, b, 1, 2);
+  c.resume();
+  const [[x], [y]] = await Promise.all([ga, gb]);
+  log(`disabled ${peak(x)} ${peak(y)} ${track.id === clone.id}`);
+  c.close();
+}
+async function between(rate) {
+  const a = new AudioContext({ sampleRate: rate }), b = new AudioContext();
+  const osc = a.createOscillator();
+  osc.frequency.value = 441;
+  const dest = a.createMediaStreamDestination();
+  osc.connect(dest);
+  osc.start();
+  const src = b.createMediaStreamSource(dest.stream);
+  const ref = record(a, osc, 1, 4);
+  const [g] = await record(b, src, 1, 4);
+  const [r] = await ref;
+  log(`between ${rate} ${peak(g) > 0.5} ${peak(r)}`);
+  a.close();
+  b.close();
+}
+document.addEventListener('mousedown', async () => {
+  try {
+    const c = new AudioContext();
+    const d = c.createMediaStreamDestination();
+    for (const v of [0, 9]) {
+      try {
+        d.channelCount = v;
+      } catch (e) {
+        log(`${e.name}: ${e.message}`);
+      }
+    }
+    log(`node ${d.numberOfInputs} ${d.numberOfOutputs} ${d.channelCount} ${d.channelCountMode} ${d.stream.getAudioTracks().length}`);
+    c.close();
+    await same(0);
+    await same(1);
+    await same(4);
+    await disabled();
+    await between(44100);
+    await between(48000);
+  } catch (e) {
+    log('error ' + e);
+  }
+  window.result = out.join('\n');
+  window.done = true;
+});
+</script>

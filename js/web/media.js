@@ -394,6 +394,7 @@ function ended(t) {
 	propagate(t);
 	if (!t.comp.live) return;
 	t.comp.live = false;
+	t.source.audio?.stop(t.comp);
 	for (const x of t.comp.tracks) sourceEnded(x);
 	if (--t.source.live === 0) uncapture(t.source);
 }
@@ -441,7 +442,10 @@ const hints = { audio: ['', 'speech', 'music'], video: ['', 'motion', 'detail', 
 	get('kind', t => t.kind);
 	get('id', t => t.comp.id);
 	get('label', t => t.label);
-	attr('enabled', t => t.comp.enabled, (t, v) => { t.comp.enabled = !!v; });
+	attr('enabled', t => t.comp.enabled, (t, v) => {
+		t.comp.enabled = !!v;
+		t.source.audio?.enabled(t.comp);
+	});
 	get('muted', t => t.muted);
 	get('readyState', t => t.state);
 	attr('contentHint', t => t.comp.hint, (t, v) => {
@@ -553,7 +557,7 @@ shared.streamRemove = (o, track) => {
 };
 // webAudioTrack is the audio track of a MediaStreamAudioDestinationNode
 // of a context of sampleRate.
-const webAudioTrack = sampleRate => newTrack('audio', { type: 'webaudio', deviceId: 'WebAudio-' + g.crypto.randomUUID(), sampleRate },
+const webAudioTrack = (sampleRate, audio) => newTrack('audio', { type: 'webaudio', deviceId: 'WebAudio-' + g.crypto.randomUUID(), sampleRate, audio },
 	'MediaStreamAudioDestinationNode');
 // captureStream is HTMLCanvasElementCapture::captureStream: a stream of a
 // track of canvas, at frameRate frames a second if given, else at those
@@ -650,7 +654,14 @@ shared.streamTracks = stream => {
 	const s = streamOf(stream);
 	return { audio: [...s.audio], video: [...s.video], active: s.active };
 };
-shared.webAudioStream = sampleRate => newStream([webAudioTrack(sampleRate)]);
+shared.webAudioStream = (sampleRate, audio) => newStream([webAudioTrack(sampleRate, audio)]);
+// webAudioTrackOf is the host's id of the audio track a
+// MediaStreamAudioSourceNode takes from track, 0 where none carries its
+// audio here.
+shared.webAudioTrackOf = track => {
+	const t = trackOf(track);
+	return t.source.audio?.track(t.comp) ?? 0;
+};
 
 // ── Capture from media elements ──────────────────────────────────────
 

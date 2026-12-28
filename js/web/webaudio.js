@@ -1594,11 +1594,16 @@ class MediaStreamAudioSourceNode extends AudioNode {
 				return v;
 			}, undefined, true],
 		]);
-		if (o.mediaStream.getAudioTracks().length === 0)
+		const tracks = o.mediaStream.getAudioTracks();
+		if (tracks.length === 0)
 			throw new DOMException(pre + 'MediaStream has no audio track', 'InvalidStateError');
+		// MediaStreamAudioSourceNode::Create takes the track of the least
+		// id.
+		let track = tracks[0];
+		for (const t of tracks) if (t.id < track.id) track = t;
 		super(made);
-		silent(this, c, 0, 1, 2);
-		nodeOf(this).stream = o.mediaStream;
+		make(this, c, '', 'streamsrc', shared.webAudioTrackOf(track), c.frames / c.rate);
+		Object.assign(nodeOf(this), { stream: o.mediaStream, track });
 	}
 	get mediaStream() { return nodeOf(this).stream; }
 }
@@ -1611,14 +1616,36 @@ class MediaStreamAudioDestinationNode extends AudioNode {
 		if (c.offline) throw new TypeError(pre + "parameter 1 is not of type 'AudioContext'.");
 		const o = nodeOptions(pre, 'AudioNodeOptions', options, []);
 		super(made);
-		silent(this, c, 1, 0, 2);
-		Object.assign(nodeOf(this), { count: 2, mode: 'explicit' });
-		h.waOp(nodeOf(this).id, 'channelCountMode', 2);
+		make(this, c, '', 'streamdest', 2);
 		channelOptions(this, pre, o);
 		g.MediaStream;
-		nodeOf(this).stream = shared.webAudioStream(c.rate);
+		nodeOf(this).stream = shared.webAudioStream(c.rate, streamAudio(h.waTrack('source', nodeOf(this).id)));
 	}
 	get stream() { return nodeOf(this).stream; }
+}
+channelRules.set(MediaStreamAudioDestinationNode, {
+	count: (s, v) => (v < 1 || v > 8) && ['NotSupportedError', `The channel count provided (${v}) is outside the range [1, 8].`],
+});
+// streamAudio is what a MediaStreamAudioDestinationNode's track takes its
+// audio from, the host's source id: track gives the host's track of a
+// track's component, made as a node first takes audio from it, which
+// enabled and stop keep up with the component.
+function streamAudio(id) {
+	const a = {
+		track(comp) {
+			if (!comp.audio) {
+				comp.audio = h.waTrack('new', id);
+				handles.register(comp, comp.audio);
+				a.enabled(comp);
+				if (!comp.live) a.stop(comp);
+			}
+			return comp.audio;
+		},
+		enabled(comp) { if (comp.audio) h.waTrack('enabled', comp.audio, comp.enabled); },
+		stop(comp) { if (comp.audio) h.waTrack('stop', comp.audio); },
+	};
+	handles.register(a, id);
+	return a;
 }
 
 class ScriptProcessorNode extends AudioNode {

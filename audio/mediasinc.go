@@ -3,10 +3,9 @@ package audio
 import "math"
 
 // mediaResampler is media's MultiChannelResampler over its SincResampler
-// with the default request of 512 frames, so a kernel of 64 taps, primed
-// with silence as AudioRendererAlgorithm primes it, and convolving as
-// SincResampler::Convolve_AVX2 does. Its channels share one source index,
-// as the per-channel resamplers advance in step.
+// with a kernel of 64 taps, for requests of more than 96 frames,
+// convolving as SincResampler::Convolve_AVX2 does. Its channels share one
+// source index, as the per-channel resamplers advance in step.
 type mediaResampler struct {
 	ratio   float64
 	kernel  [mrKernel * (mrOffsets + 1)]float32
@@ -16,18 +15,21 @@ type mediaResampler struct {
 	views   [][]float32
 	virt    float64
 	primed  bool
-	chunk   int
+	request int
+	// r0 is where a request is read to, block the frames between two.
+	r0, block, chunk int
+}
+
+// resamplerInput fills a resampler's request, a buffer of frames for each
+// channel.
+type resamplerInput interface {
+	onResamplerRead(dest [][]float32)
 }
 
 const (
 	mrKernel  = 64
 	mrOffsets = 32
 	mrRequest = 512
-	// With PrimeWithSilence the regions stay where UpdateRegions(true)
-	// puts them: r0 at a kernel, r3 at the request, a block of 512.
-	mrR0    = mrKernel
-	mrR3    = mrR0 + mrRequest - mrKernel
-	mrBlock = mrRequest
 )
 
 func sincScaleFactor(ratio float64) float64 {
@@ -38,24 +40,44 @@ func sincScaleFactor(ratio float64) float64 {
 	return f * 0.92
 }
 
-// reset is the constructor with Flush and PrimeWithSilence.
+// reset is the constructor of requests of 512 frames with Flush and
+// PrimeWithSilence, as AudioRendererAlgorithm makes it.
 func (r *mediaResampler) reset(channels int, ratio float64) {
-	if len(r.buf) != channels {
+	r.init(channels, ratio, mrRequest, true)
+}
+
+// init is the constructor of requests of request frames, with Flush and,
+// for prime, PrimeWithSilence.
+func (r *mediaResampler) init(channels int, ratio float64, request int, prime bool) {
+	if len(r.buf) != channels || r.request != request {
 		r.buf = make([][]float32, channels)
 		r.views = make([][]float32, channels)
 		for c := range r.buf {
-			r.buf[c] = make([]float32, mrRequest+mrKernel)
-			r.views[c] = r.buf[c][mrR0 : mrR0+mrRequest]
+			r.buf[c] = make([]float32, request+mrKernel)
 		}
 	}
 	for _, b := range r.buf {
 		clear(b)
 	}
+	r.request = request
 	r.virt = 0
 	r.primed = false
 	r.ratio = ratio
-	r.chunk = int(mrBlock / ratio)
+	r.regions(prime)
 	r.initKernel()
+}
+
+// regions is UpdateRegions.
+func (r *mediaResampler) regions(second bool) {
+	r.r0 = mrKernel / 2
+	if second {
+		r.r0 = mrKernel
+	}
+	r.block = r.r0 + r.request - mrKernel/2 - mrKernel/2
+	r.chunk = int(float64(r.block) / r.ratio)
+	for c, b := range r.buf {
+		r.views[c] = b[r.r0 : r.r0+r.request]
+	}
 }
 
 // initKernel is SincResampler::InitializeKernel.
@@ -91,13 +113,13 @@ func (r *mediaResampler) setRatio(ratio float64) {
 		return
 	}
 	r.ratio = ratio
-	r.chunk = int(mrBlock / ratio)
+	r.chunk = int(float64(r.block) / ratio)
 	r.fillKernel(sincScaleFactor(ratio))
 }
 
 // maxInputFramesRequested is GetMaxInputFramesRequested.
 func (r *mediaResampler) maxInputFramesRequested(frames int) int {
-	return int(math.Ceil(float64(float32(frames)/float32(r.chunk)))) * mrRequest
+	return int(math.Ceil(float64(float32(frames)/float32(r.chunk)))) * r.request
 }
 
 // bufferedFrames is BufferedFrames.
@@ -105,12 +127,12 @@ func (r *mediaResampler) bufferedFrames() float64 {
 	if !r.primed {
 		return 0
 	}
-	return mrRequest - r.virt
+	return float64(r.request) - r.virt
 }
 
 // resample is SincResampler::Resample on every channel, writing frames
 // frames to dest at off and asking src for each request of input.
-func (r *mediaResampler) resample(dest [][]float32, off, frames int, src *RendererAlgorithm) {
+func (r *mediaResampler) resample(dest [][]float32, off, frames int, src resamplerInput) {
 	if frames == 0 {
 		return
 	}
@@ -119,7 +141,7 @@ func (r *mediaResampler) resample(dest [][]float32, off, frames int, src *Render
 		r.primed = true
 	}
 	for {
-		for r.virt < mrBlock {
+		for r.virt < float64(r.block) {
 			idx := int(r.virt)
 			voff := (r.virt - float64(idx)) * mrOffsets
 			k := int(voff)
@@ -135,9 +157,13 @@ func (r *mediaResampler) resample(dest [][]float32, off, frames int, src *Render
 				return
 			}
 		}
-		r.virt -= mrBlock
+		r.virt -= float64(r.block)
+		r3 := r.r0 + r.request - mrKernel
 		for _, b := range r.buf {
-			copy(b[:mrKernel], b[mrR3:mrR3+mrKernel])
+			copy(b[:mrKernel], b[r3:r3+mrKernel])
+		}
+		if r.r0 == mrKernel/2 {
+			r.regions(true)
 		}
 		src.onResamplerRead(r.views)
 	}

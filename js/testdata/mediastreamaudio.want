@@ -1,0 +1,9 @@
+NotSupportedError: Failed to set the 'channelCount' property on 'AudioNode': The channel count provided (0) is outside the range [1, 8].
+NotSupportedError: Failed to set the 'channelCount' property on 'AudioNode': The channel count provided (9) is outside the range [1, 8].
+node 1 0 2 explicit 1
+same 2 2 0 1 0-952:0 953-1393:512 1394-1834:0 1835-8191:953
+same 1 2 0 1 0-952:0 953-1393:512 1394-1834:0 1835-8191:953
+same 4 2 0 1 0-952:0 953-1393:512 1394-1834:0 1835-8191:953
+disabled 1 0 false
+between 44100 true 1
+between 48000 true 1

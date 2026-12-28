@@ -322,8 +322,38 @@ func (r *Runtime) webAudioHost(hostSet func(string, func(c wjs.FunctionCall) (wj
 			return node(ctx.NewSilence(integer(c, 2), integer(c, 3), integer(c, 4))), nil
 		case "script":
 			return node(ctx.NewScriptProcessor(integer(c, 2), integer(c, 3), integer(c, 4))), nil
+		case "streamdest":
+			n, _ := ctx.NewStreamDestination(integer(c, 2))
+			return node(n), nil
+		case "streamsrc":
+			t, _ := obj(c, 2).(*audio.StreamTrack)
+			return node(ctx.NewStreamSourceNode(audio.NewStreamSink(t, ctx.SampleRate(), num(c, 3)))), nil
 		}
 		return none, nil
+	})
+	// waTrack(op, id, ...) is a MediaStreamAudioDestinationNode's source
+	// and its tracks: "source" the id of node id's, "new" the id of a new
+	// track of source id, "enabled" and "stop" track id's.
+	set("waTrack", func(c wjs.FunctionCall) (wjs.Value, error) {
+		switch c.Argument(0).String() {
+		case "source":
+			if n, ok := obj(c, 1).(*audio.Node); ok && n.StreamSource() != nil {
+				return r.val(h.keep(n.StreamSource())), nil
+			}
+		case "new":
+			if s, ok := obj(c, 1).(*audio.StreamSource); ok {
+				return r.val(h.keep(s.NewTrack())), nil
+			}
+		case "enabled":
+			if t, ok := obj(c, 1).(*audio.StreamTrack); ok {
+				t.SetEnabled(c.Argument(2).ToBoolean())
+			}
+		case "stop":
+			if t, ok := obj(c, 1).(*audio.StreamTrack); ok {
+				t.Stop()
+			}
+		}
+		return r.val(0), nil
 	})
 	// waParam(param, op, ...) is an AudioParam's method or setter.
 	set("waParam", func(c wjs.FunctionCall) (wjs.Value, error) {
