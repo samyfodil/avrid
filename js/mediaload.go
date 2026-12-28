@@ -30,7 +30,7 @@ type mediaNet struct {
 	// bytes, and its playback rate and bitrate.
 	preload                                            int
 	cancelOnDefer, played, loading, started, streaming bool
-	starved, stopped, dead                             bool
+	starved, stopped, dead, seeking                    bool
 	rate                                               float64
 	bitrate                                            int64
 	countdown                                          int
@@ -46,7 +46,7 @@ type mediaNet struct {
 	audio, video                                       int
 	ranges                                             [2]spans
 	last                                               [2]media.Time
-	seen, gen                                          int
+	seen, gen, seeks                                   int
 	threshold, pos, dur                                media.Time
 	speed                                              float64
 	since, due                                         time.Duration
@@ -448,7 +448,7 @@ func (n *mediaNet) pump() {
 }
 
 func (n *mediaNet) step() {
-	if n.stopped || n.dead || !n.started || n.p == nil {
+	if n.stopped || n.dead || !n.started || n.p == nil || n.seeking {
 		return
 	}
 	p := n.p
@@ -785,7 +785,9 @@ func (n *mediaNet) clock(pos media.Time, rate float64, playing bool) {
 }
 
 // seek is the pipeline's seek to t: the demuxer reads from there, and the
-// renderers have nothing till they have enough there.
+// renderers have nothing till they have enough there. It runs in a task
+// queued after the element's seeking event, as the pipeline seeks on the
+// media thread and posts its end: a step queued before does nothing.
 func (n *mediaNet) seek(t media.Time) {
 	n.pos, n.playing, n.enough = t, false, false
 	if n.p != nil {
@@ -801,7 +803,15 @@ func (n *mediaNet) seek(t media.Time) {
 		n.aGen, n.aSeen, n.aMore, n.aFrom = p.Gen, len(p.Frames), !p.Done, t
 		e.SeekStream(time.Duration(t)*time.Microsecond, p.Frames, n.aMore)
 	}
-	n.pumpLater()
+	n.seeking = true
+	n.seeks++
+	s := n.seeks
+	n.r.queueTask(func() {
+		if n.seeks == s {
+			n.seeking = false
+			n.pump()
+		}
+	})
 }
 
 // buffered is WebMediaPlayerImpl::Buffered: the demuxer's ranges, and the

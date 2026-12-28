@@ -1799,7 +1799,15 @@ func (r *Runtime) host() wjs.Value {
 			q.live = map[int]bool{}
 		}
 		q.live[q.next] = true
-		t := timer{id: q.next, due: r.timerDue(d), level: level + 1, user: user}
+		due := r.timerDue(d)
+		if !user && d == 0 && r.catching {
+			// A task the page posts runs after those posted before it and
+			// before the timers that come due while the task posting it
+			// runs, which Chrome's sequence manager queues only once that
+			// task is done (MoveReadyDelayedTasksToWorkQueue).
+			due = r.now
+		}
+		t := timer{id: q.next, due: due, level: level + 1, user: user}
 		if repeat {
 			t.every = d
 		}
