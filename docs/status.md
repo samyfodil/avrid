@@ -255,7 +255,9 @@ files and from WebM and fragmented MP4 through a MediaSource. What they lack:
   the page's memory, 512 MiB by default, so a video of 9216×5760 or more in VP8 or H.264, or
   10240×6400 or more in VP9, fails with a decode error where Chrome plays it.
 - An MP4 whose sample entry gives H.264 another size than its SPS shows the SPS's from its
-  metadata on, where Chrome shows the sample entry's until a frame decodes.
+  metadata on, where Chrome shows the sample entry's until a frame decodes; one whose SPS is
+  over 32767 samples on a side, its sample entry not, has no supported streams, where Chrome
+  fails it as it decodes.
 - Frames are decoded on the page's goroutine as they are needed, not on a thread of their own.
 - `drawImage` of a video at a size other than its own filters it otherwise than Chrome: pixels
   differ by up to 15 levels in a whole frame enlarged, 57 at the edges of a part of one enlarged,

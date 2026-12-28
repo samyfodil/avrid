@@ -64,6 +64,9 @@ func (d *Decoder) initPS(p *pps) error {
 	if !s.sizeOK() || d.maxPixels > 0 && s.mbW*s.mbH*256 > d.maxPixels {
 		return ErrTooLarge
 	}
+	if !s.frameSizeOK() {
+		return ErrFrameSize
+	}
 	if d.MaxBitDepth > 0 && s.bitDepth > d.MaxBitDepth {
 		return ErrUnsupported
 	}
@@ -94,19 +97,22 @@ func (d *Decoder) initPS(p *pps) error {
 	return nil
 }
 
-// sizeOK is whether Chrome decodes pictures of s's size. FFmpeg refuses
-// an SPS whose coded size av_image_check_size refuses
+// sizeOK is whether Chrome's FFmpeg decodes pictures of s's size. It
+// refuses an SPS whose coded size av_image_check_size refuses
 // (ff_h264_decode_seq_parameter_set), and a picture whose cropped size, the
 // width aligned to STRIDE_ALIGN, 64 in Chrome's x64 build, it refuses
-// (ff_get_buffer); FFmpegVideoDecoder fails a picture wider or taller than
-// limits::kMaxDimension (VideoFrame::IsValidConfig). Page memory bounds
-// the rest.
+// (ff_get_buffer). Page memory bounds the rest.
 func (s *sps) sizeOK() bool {
 	w, h := s.mbW*16, s.mbH*16
 	cw := (w - s.cropL - s.cropR + 63) &^ 63
 	ch := h - s.cropT - s.cropB
-	return ImageSizeOK(w, h) && ImageSizeOK(cw, ch) && w <= 1<<15-1 && h <= 1<<15-1
+	return ImageSizeOK(w, h) && ImageSizeOK(cw, ch)
 }
+
+// frameSizeOK is whether FFmpegVideoDecoder::OnNewFrame takes a picture
+// FFmpeg decodes for s: none wider or taller than limits::kMaxDimension
+// (VideoFrame::IsValidConfig).
+func (s *sps) frameSizeOK() bool { return s.mbW*16 <= 1<<15-1 && s.mbH*16 <= 1<<15-1 }
 
 // ImageSizeOK is whether FFmpeg's av_image_check_size takes a w×h picture.
 func ImageSizeOK(w, h int) bool {

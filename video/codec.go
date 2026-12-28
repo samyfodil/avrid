@@ -500,8 +500,12 @@ func (c *h264Codec) reset() {
 }
 
 // failure is what FFmpegVideoDecoder::FFmpegDecode logs when
-// avcodec_send_packet fails sending frame fr.
+// avcodec_send_packet fails sending frame fr. A picture too large for a
+// VideoFrame fails in OnNewFrame instead, which logs nothing.
 func (c *h264Codec) failure(err error, fr *media.Frame) string {
+	if err == h264.ErrFrameSize {
+		return ""
+	}
 	key := 0
 	if fr.Key {
 		key = 1

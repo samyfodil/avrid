@@ -21,6 +21,9 @@ var (
 	ErrUnsupported = errors.New("h264: unsupported stream")
 	// ErrTooLarge is a picture larger than the decoder takes.
 	ErrTooLarge = errors.New("h264: picture too large")
+	// ErrFrameSize is a picture FFmpeg decodes that is larger than
+	// Chrome's video frames are.
+	ErrFrameSize = errors.New("h264: picture too large for a video frame")
 	// ErrNoFrame is an access unit with no picture to decode, as FFmpeg's
 	// "no frame!".
 	ErrNoFrame = errors.New("h264: no frame")

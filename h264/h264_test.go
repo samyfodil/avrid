@@ -122,7 +122,7 @@ func TestPictureSize(t *testing.T) {
 		{16384, 16144, false}, {16416, 16096, false}, {32768, 16, false}, {16, 32768, false},
 	} {
 		s := sps{mbW: c.w / 16, mbH: c.h / 16}
-		if s.sizeOK() != c.ok {
+		if (s.sizeOK() && s.frameSizeOK()) != c.ok {
 			t.Errorf("%dx%d: taken %v, Chrome %v", c.w, c.h, !c.ok, c.ok)
 		}
 	}
