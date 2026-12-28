@@ -66,7 +66,8 @@ func decodeCompressed(data []byte) ([][]float32, int, bool) {
 		return nil, 0, false
 	}
 	ti := slices.IndexFunc(f.Tracks, func(t media.Track) bool { return t.Kind == media.Audio })
-	if ti < 0 {
+	// FLAC in Ogg, MP4 or Matroska crashes Chrome's renderer.
+	if ti < 0 || f.Tracks[ti].Codec == media.FLAC {
 		return nil, 0, false
 	}
 	dec, cfg, err := NewPacketDecoder(&f.Tracks[ti])

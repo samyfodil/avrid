@@ -275,3 +275,17 @@ func TestDecoderSkip(t *testing.T) {
 		}
 	}
 }
+
+// TestDecodeFLACContainers rejects FLAC in Ogg, MP4 and Matroska, which
+// crash Chrome's renderer, though elements play them.
+func TestDecodeFLACContainers(t *testing.T) {
+	for _, f := range []string{"../js/testdata/media/audio/a.oga", "testdata/flac.mp4", "testdata/flac.mka"} {
+		data, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, ok := Decode(data, 44100); ok {
+			t.Errorf("%s decoded", f)
+		}
+	}
+}

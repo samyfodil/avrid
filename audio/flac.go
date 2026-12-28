@@ -107,7 +107,7 @@ func (f *flacPackets) Reset() {}
 // newFLACPackets is the decoder of a FLAC track whose Private is its
 // STREAMINFO.
 func newFLACPackets(t *media.Track) (PacketDecoder, DecoderConfig, error) {
-	s := t.Private
+	s := flacStreamInfo(t.Private)
 	if len(s) < 18 {
 		return nil, DecoderConfig{}, ErrCodec
 	}
@@ -120,6 +120,20 @@ func newFLACPackets(t *media.Track) (PacketDecoder, DecoderConfig, error) {
 	}
 	f := &flacPackets{d: flacDecoder{bps: bps, rate: rate, channels: channels}, out: make([][]float32, channels)}
 	return f, DecoderConfig{Rate: rate, Channels: channels}, nil
+}
+
+// flacStreamInfo is the STREAMINFO body in a FLAC track's Private, as
+// ff_flac_is_extradata_valid finds it: the whole of it, or after "fLaC"
+// and the block header, as Matroska carries it, or after the version and
+// flags and the block header of MP4's dfLa.
+func flacStreamInfo(p []byte) []byte {
+	switch {
+	case len(p) >= 42 && string(p[:4]) == "fLaC":
+		return p[8:]
+	case len(p) >= 42 && p[4]&0x7f == 0:
+		return p[8:]
+	}
+	return p
 }
 
 func skipID3(d []byte) []byte {

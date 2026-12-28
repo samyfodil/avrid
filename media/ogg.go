@@ -189,6 +189,7 @@ func oggPacket(f *File, s *oggStream, d []byte, pg *oggPage) bool {
 				return true
 			}
 			t.Kind, t.Codec, t.Channels, t.Rate, t.Bits = Audio, FLAC, ch, rate, bits
+			t.Private = append([]byte(nil), d[17:51]...)
 			s.rate, s.headers = int64(rate), 1+int(binary.BigEndian.Uint16(d[7:]))
 		case len(d) >= 26 && string(d[:5]) == "OVP80" && d[5] == 1:
 			t.Kind, t.Codec = Video, VP8
