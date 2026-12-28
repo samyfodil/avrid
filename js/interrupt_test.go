@@ -66,3 +66,54 @@ document.querySelector('iframe').onload = () => setTimeout(() => { console.log('
 		r.Close()
 	}
 }
+
+// TestRequestInterrupt checks that a function RequestInterrupt gives, from
+// any goroutine, runs at the next safe point of the script running, which
+// goes on unless it stops it, its task failing alone; and that with no
+// script running RunInterrupts runs it.
+func TestRequestInterrupt(t *testing.T) {
+	l := &logger{t: t}
+	opt := l.opt()
+	var errs []error
+	opt.Error = func(err error) { errs = append(errs, err) }
+	var r *Runtime
+	ran := 0
+	logged := opt.Console
+	opt.Console = func(level, msg string) {
+		switch msg {
+		case "busy":
+			r.RequestInterrupt(func(func()) { ran++ })
+		case "loop":
+			go r.RequestInterrupt(func(stop func()) { stop() })
+		default:
+			logged(level, msg)
+		}
+	}
+	r, err := Open([]byte(`<body><script>
+setTimeout(() => { console.warn('busy'); for (let i = 0; i < 1e6; i++) {} console.log('done'); }, 10);
+setTimeout(() => { console.warn('loop'); for (;;) {} }, 20);
+setTimeout(() => console.log('after'), 30);
+</script></body>`), page.Options{Width: 320, Height: 200, BaseURL: "https://e.test/"}, opt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	for start := time.Now(); len(l.out) < 2 && time.Since(start) < 10*time.Second; {
+		r.Advance(10 * time.Millisecond)
+	}
+	if got := strings.Join(l.out, "|"); got != "log: done|log: after" {
+		t.Errorf("logged %q", got)
+	}
+	if ran != 1 {
+		t.Errorf("the busy loop's function ran %d times, want 1", ran)
+	}
+	if len(errs) != 1 || !errors.Is(errs[0], ErrInterrupted) {
+		t.Errorf("errors %v, want the endless timer's interruption", errs)
+	}
+	idle := false
+	r.RequestInterrupt(func(func()) { idle = true })
+	r.RunInterrupts()
+	if !idle {
+		t.Error("RunInterrupts did not run the function waiting")
+	}
+}

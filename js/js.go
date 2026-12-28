@@ -1362,6 +1362,43 @@ func (r *Runtime) Interrupt() {
 	}
 }
 
+// RequestInterrupt has fn called once, on the goroutine running the
+// runtime's scripts, at the next safe point of the script running in its
+// page or a frame in it (a loop's back edge, a long builtin's poll), as
+// V8's Isolate::RequestInterrupt runs a callback, with stop, which stops
+// that script as Interrupt does; the script goes on if fn does not call
+// it. With no script running, fn waits for the next, or for
+// RunInterrupts. fn must not run scripts. It is safe to call from any
+// goroutine.
+func (r *Runtime) RequestInterrupt(fn func(stop func())) {
+	var once atomic.Bool
+	g := r.grp
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	for vm := range g.vms {
+		vm.RequestInterrupt(func() {
+			if once.CompareAndSwap(false, true) {
+				fn(vm.Interrupt)
+			}
+		})
+	}
+}
+
+// RunInterrupts calls, now, the functions RequestInterrupt left waiting
+// for a script to run, as the page's goroutine does between tasks.
+func (r *Runtime) RunInterrupts() {
+	g := r.grp
+	g.mu.Lock()
+	vms := make([]*wjs.Runtime, 0, len(g.vms))
+	for vm := range g.vms {
+		vms = append(vms, vm)
+	}
+	g.mu.Unlock()
+	for _, vm := range vms {
+		vm.RunInterrupts()
+	}
+}
+
 // VM is the warpjs runtime, for a host to add its own bindings to.
 func (r *Runtime) VM() *wjs.Runtime { return r.vm }
 
