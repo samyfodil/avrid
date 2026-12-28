@@ -57,6 +57,7 @@ own; none of them keeps per-page data on the Go heap.
 | `media` | The audio and video files and Media Source byte streams pages play, demuxed as Chrome reads them. |
 | `vp8` | The VP8 decoder, as libvpx decodes: video streams' key and inter frames, and the key frames of lossy WebP. |
 | `mp3` | The MPEG audio decoder, as FFmpeg's fixed-point decoder decodes: layers I, II and III into Chrome's 16-bit samples. |
+| `vorbis` | The Vorbis decoder, as Chrome's FFmpeg decodes on x86-64 with AVX2 and FMA3: every sample of Vorbis in Ogg and WebM, bit for bit on any CPU. |
 | `video` | A video track's player: which frame shows for a time, as Chrome's renderer picks it, decoded from its key frame, and its picture converted as Chrome converts it. |
 | `audio` | Web Audio's graphs, nodes and `AudioParam` timelines, rendered sample for sample as Chrome renders them. |
 | `gpu` | WebGL and WebGPU for scripts, and the GPU compositor, on a WebGPU device. |

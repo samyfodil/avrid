@@ -274,12 +274,14 @@ or by quantum; channel counts, modes and mixing; `suspend` and `resume` with Chr
 their order; and Chrome's exceptions. What it lacks:
 - An `AudioContext` never runs, as no device plays its output: it stays suspended and `resume()`
   never settles.
-- `decodeAudioData` decodes WAV (PCM of 8 to 32 bits, 32-bit float, A-law and μ-law), FLAC, AAC
-  (LC, Main, LTP, LD and ELD, with spectral band replication and parametric stereo, so HE-AAC and
-  HE-AACv2, in MP4 and ADTS) and Opus in Ogg, WebM and MP4 (SILK, CELT and hybrid, any frame size
-  and packing, channel mapping families 0, 1 and 255, damaged packets included), to Chrome's
-  samples, resampled as Chrome resamples them; AAC in Matroska and WebM is not trimmed as Chrome
-  trims it. MP3 and Vorbis, and WAV of 64-bit floats, which crash Chrome's renderer, reject with an
+- `decodeAudioData` decodes WAV (PCM of 8 to 32 bits, 32-bit float, A-law and μ-law), FLAC, MP3
+  (layers I to III, as Chrome's fixed-point FFmpeg decoder takes them), AAC (LC, Main, LTP, LD and
+  ELD, with spectral band replication and parametric stereo, so HE-AAC and HE-AACv2, in MP4 and
+  ADTS), Vorbis in Ogg and WebM (floors 0 and 1, residues 0 to 2, 1 to 8 channels, any rate Chrome
+  takes) and Opus in Ogg, WebM and MP4 (SILK, CELT and hybrid, any frame size and packing, channel
+  mapping families 0, 1 and 255, damaged packets included), to Chrome's samples, resampled as
+  Chrome resamples them. AAC in Matroska and WebM is not trimmed as Chrome trims it. FLAC in Ogg,
+  MP4 or WebM, and WAV of 64-bit floats, which crash Chrome's renderer, reject with an
   `EncodingError`, as do USAC (xHE-AAC) files, which Chrome's FFmpeg never decodes.
 - HRTF panning renders as equal-power.
 - An `AudioWorklet` runs none of its modules, so no `AudioWorkletNode` can be made;
