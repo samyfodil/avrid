@@ -1,6 +1,7 @@
 package page
 
 import (
+	"fmt"
 	"math"
 	"testing"
 )
@@ -176,6 +177,54 @@ func TestTableMinMaxWidth(t *testing.T) {
 	for id, want := range map[string]float64{"f12": 250, "f13": 92.625} {
 		if _, _, w, _, ok := p.ElementByID(id).Bounds(); !ok || w != want {
 			t.Errorf("#%s %v wide, want %v", id, w, want)
+		}
+	}
+}
+
+// TestControlMinHeightFlex checks that the min-height and max-height of an
+// input, select or textarea hold when it is a flex or grid item sized from
+// its content, as in a block, with the heights Chrome 143 gives the
+// control and its container: before, the control stayed small or its
+// container did.
+func TestControlMinHeightFlex(t *testing.T) {
+	p, err := Open([]byte(`<!doctype html><style>body{margin:0} input,select,textarea,button{min-height:44px;box-sizing:border-box;border:1px solid;margin:0} .mx{max-height:10px;min-height:0}</style>
+<input id=i0>
+<div id=d1 style="display:flex;flex-direction:column"><input id=i1></div>
+<div id=d2 style="display:flex"><input id=i2></div>
+<div id=d3 style="display:flex;align-items:start"><input id=i3></div>
+<div id=d4 style="display:grid"><input id=i4></div>
+<div id=d5 style="display:flex;flex-direction:column"><select id=i5><option>a</select></div>
+<div id=d6 style="display:flex"><select id=i6><option>a</select></div>
+<div id=d7 style="display:flex"><textarea id=i7 rows=1></textarea></div>
+<div id=d8 style="display:flex"><input id=i8 style="height:44px"></div>
+<div id=d9 style="display:flex;flex-direction:column"><button id=i9>b</button></div>
+<div id=d10 style="display:grid;align-items:start"><select id=i10><option>a</select></div>
+<div id=d11 style="display:grid"><textarea id=i11 rows=1></textarea></div>
+<div id=d12 style="display:flex"><input id=i12 class=mx></div>
+<div id=d13 style="display:flex;flex-direction:column"><input id=i13 class=mx></div>
+<div id=d14 style="display:grid"><input id=i14 class=mx></div>
+<div id=d15 style="display:flex"><input id=i15 style="min-width:300px"></div>
+<div id=d16 style="display:flex;flex-direction:column;align-items:start"><input id=i16 style="max-width:50px"></div>
+<div id=d17 style="display:grid"><input id=i17 style="min-height:0;height:10px"></div>
+<div id=d18 style="display:flex"><input id=i18 type=checkbox style="min-height:30px"></div>
+<div id=d19 style="display:grid;grid-template-rows:20px"><input id=i19></div>`),
+		Options{Width: 800, Height: 600})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	// Chrome's: the control's height and its container's.
+	for i, want := range [][2]float64{
+		{44, 0}, {44, 44}, {44, 44}, {44, 44}, {44, 44}, {44, 44}, {44, 44}, {44, 44}, {44, 44}, {44, 44},
+		{44, 44}, {44, 44}, {10, 10}, {10, 10}, {10, 10}, {44, 44}, {44, 44}, {10, 10}, {30, 30}, {44, 20},
+	} {
+		_, _, _, h, ok := p.ElementByID(fmt.Sprintf("i%d", i)).Bounds()
+		dh := float64(0)
+		if i > 0 {
+			_, _, _, dh, _ = p.ElementByID(fmt.Sprintf("d%d", i)).Bounds()
+		}
+		if !ok || h != want[0] || dh != want[1] {
+			t.Errorf("#i%d %v high in %v, want %v", i, h, dh, want)
 		}
 	}
 }

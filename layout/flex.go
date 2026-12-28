@@ -1369,6 +1369,16 @@ func (e *engine) layoutItem(f *flexBox, i int, bx, by, cw, ch float32) (bh, cont
 			ts.Flags &^= style.PctWidth | style.PctHeight | style.PctMinWidth | style.PctMaxWidth |
 				style.BorderBox | style.FitContent
 			ts.MinWidth, ts.MaxWidth, ts.MinHeight, ts.MaxHeight = 0, style.Auto, 0, style.Auto
+			if ch == style.Auto {
+				// A height from its content keeps to its min-height and
+				// max-height, which nothing has applied yet.
+				mn, mx := minMaxHeight(s)
+				g := vSizing(ts)
+				ts.MinHeight = mn + g
+				if mx < posInf {
+					ts.MaxHeight = mx + g
+				}
+			}
 			_, h, a = e.replacedBox(it.node, ts, f.w)
 			e.contentEnd(&bs, s, 0, 0, 0, 0)
 			e.leave(&bs, s)
