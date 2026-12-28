@@ -110,13 +110,13 @@ func (p *Progressive) Seek(t Time) {
 func (p *Progressive) sniff(b []byte) progDemuxer {
 	switch {
 	case len(b) >= 4 && b[0] == 0x1A && b[1] == 0x45 && b[2] == 0xDF && b[3] == 0xA3:
-		p.Seekable = true
+		p.Seekable, p.Container = true, "webm"
 		return &webmProg{w: newWebMParser(), cues: -1, pending: NoTime, first: -1}
 	case len(b) >= 12 && string(b[:4]) == "RIFF" && string(b[8:12]) == "WAVE":
-		p.Seekable = true
+		p.Seekable, p.Container = true, "wav"
 		return &wavProg{}
 	case len(b) >= 8 && isoBox(string(b[4:8])):
-		p.Seekable = true
+		p.Seekable, p.Container = true, "mp4"
 		return &mp4Prog{m: &mp4Parser{file: p.b}}
 	}
 	return &wholeProg{}
@@ -846,6 +846,7 @@ func (wholeProg) demux(p *Progressive, src Source, until Time) (int64, bool) {
 		return -1, false
 	}
 	p.tracksKnown(f.Tracks, f.Duration)
+	p.Container = f.Container
 	p.Frames = f.Frames
 	p.demuxed(0)
 	p.Done = true

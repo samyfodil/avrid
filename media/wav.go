@@ -11,11 +11,13 @@ const (
 	wavExtensible = 0xFFFE
 )
 
-// wavPacket is how many sample frames each frame of a WAV file holds.
+// wavPacket is how many bytes of samples wav_read_packet reads into a
+// packet, MAX_SIZE, in whole sample frames.
 const wavPacket = 4096
 
 // openWAV demuxes a RIFF WAVE file: its fmt chunk's format and its data
-// chunk's samples, in frames of wavPacket samples. Its duration is its
+// chunk's samples, in frames of as many whole sample frames as fit in
+// wavPacket bytes, one at least. Its duration is its
 // samples at its rate, to the microsecond, as FFmpeg rescales it.
 func openWAV(b []byte) (*File, error) {
 	if len(b) < 12 || string(b[:4]) != "RIFF" || string(b[8:12]) != "WAVE" {
@@ -70,8 +72,9 @@ func openWAV(b []byte) (*File, error) {
 	f := &File{Container: "wav", Tracks: []Track{{Number: 1, Kind: Audio, Codec: PCM, Default: true, Lang: "und", Rate: rate, Channels: channels, Bits: bits, Private: fmtBody}}}
 	at := func(n int64) Time { return Time((n*1e6 + int64(rate)/2) / int64(rate)) }
 	samples := int64(len(data) / blockAlign)
-	for n := int64(0); n < samples; n += wavPacket {
-		k := min(wavPacket, samples-n)
+	per := int64(max(wavPacket/blockAlign, 1))
+	for n := int64(0); n < samples; n += per {
+		k := min(per, samples-n)
 		pts := at(n)
 		f.Frames = append(f.Frames, Frame{PTS: pts, DTS: pts, Dur: at(n+k) - pts, Key: true, Data: data[n*int64(blockAlign) : (n+k)*int64(blockAlign)]})
 	}
