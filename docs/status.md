@@ -150,8 +150,11 @@ Chrome's FFmpeg plays: Constrained Baseline to High 4:4:4 Predictive, CAVLC and 
 with spatial and temporal direct prediction, weighted prediction, the 8×8 transform and scaling
 matrices, several slices and reference frames, long-term references and memory management
 operations, PAFF and MBAFF interlacing, 4:2:0, 4:2:2, 4:4:4 and monochrome at 8 to 12 bits, and
-lossless coding; 14-bit streams fail as Chrome fails them. Frames come out in FFmpeg's display
-order, held back as its `has_b_frames` holds them. Each one shows its cropped picture as Chrome
+lossless coding; 14-bit streams fail as Chrome fails them. A damaged stream fails as Chrome's
+does: its FFmpeg is built without error resilience and stops at the first error, so nothing is
+concealed and the video fails with Chrome's message, as late as a frame thread gives it; a slice
+cut short that decodes to its end on the bytes after it shows what Chrome shows. Frames come out
+in FFmpeg's display order, held back as its `has_b_frames` holds them. Each one shows its cropped picture as Chrome
 does: from the coded picture's top-left sample, a left crop FFmpeg cannot align to 32 bytes
 dropped. Its colors follow the VUI's color description, else the container's, else Chrome's
 guess: BT.601 below 720 lines and BT.709 from there for a file, BT.709 for a MediaSource; 10- and
@@ -229,8 +232,11 @@ files and from WebM and fragmented MP4 through a MediaSource. What they lack:
   avrid uses only in tests; its GPU path, and its HEVC, VP9 and AV1, have not run.
 - The hardware takes no Extended, High 10, 4:2:2, 4:4:4, monochrome or lossless H.264, none whose
   `frame_num` skips, and on macOS no interlaced H.264: those decode in software.
-- The macroblocks a damaged H.264 slice loses are left undecoded, where FFmpeg conceals them from
-  their neighbours, so frames differ from Chrome's until the next key frame.
+- The macroblocks of a damaged H.264 picture that no slice decoded are zeros, as in a buffer
+  Chrome has just made; where Chrome reuses a buffer, after a seek, they keep what it held.
+- An error in the fourth packet of an H.264 video, or in a later one that B-frames have decoded
+  sooner, fails the video as it loads, where Chrome, which stops reading a packet earlier, fails
+  it at the first seek or play.
 - H.264 is decoded on one goroutine, slower than FFmpeg decodes it on one thread.
 - VP9 is decoded on one goroutine, about 1.4 times slower than libvpx on one thread (on an M4,
   8-bit 1080p at 190 frames/s against 269, 10-bit 720p at 401 against 444). Its motion
@@ -245,9 +251,9 @@ files and from WebM and fragmented MP4 through a MediaSource. What they lack:
 - Frames over 8192×4352 decode, as Chrome's do: VP8 up to 16383 samples on a side, the most its
   header codes; VP9 up to 16384; H.264 as far as FFmpeg's `av_image_check_size` and Chrome's
   32767 on a side take it (16384×16128, not 16384×16144), and a container giving a size
-  `av_image_check_size` refuses fails the decoder's initialization. Their pictures count against the page's memory, 512 MiB
-  by default, so a video of 9216×5760 or more in VP8 or H.264, or 10240×6400 or more in VP9,
-  fails with a decode error where Chrome plays it.
+  `av_image_check_size` refuses fails the decoder's initialization. Their pictures count against
+  the page's memory, 512 MiB by default, so a video of 9216×5760 or more in VP8 or H.264, or
+  10240×6400 or more in VP9, fails with a decode error where Chrome plays it.
 - An MP4 whose sample entry gives H.264 another size than its SPS shows the SPS's from its
   metadata on, where Chrome shows the sample entry's until a frame decodes.
 - Frames are decoded on the page's goroutine as they are needed, not on a thread of their own.
