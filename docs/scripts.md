@@ -51,7 +51,9 @@ runtime of its own. What one posts is serialized as `structuredClone` serializes
 the other's inbox until that one runs its tasks. `MessageChannel`, `BroadcastChannel` and
 transferable streams go through the same inboxes. A worker's runtime is made on a goroutine of its
 own while its script loads, as Chrome starts a worker's thread, so `new Worker` returns at once and
-the window goes on; the worker runs in the group once it has booted.
+the window goes on; the worker runs in the group once it has booted. One ended while it boots, by
+`terminate()` or a script that failed to load, is closed by the runtime that started it, on its
+goroutine, once it has booted.
 
 `new Worker('go:<name>')` starts a Go worker instead (`Options.Workers`, [browser.md](browser.md)):
 the `Worker` is the same object to the script, its messages are structured cloned to Go data and
