@@ -223,9 +223,10 @@ files and from WebM and fragmented MP4 through a MediaSource. What they lack:
   as Chrome does on x86-64 with AVX2 and FMA, and mixed with the page's other elements of its
   format on an output of Chrome's playback buffer size, faded in, at its volume; muted or at
   volume 0, on a null output. Its clock, held back by the output's delay, is the element's time,
-  which the video's frames follow, and the end of the audio heard ends playback. Audio in other
-  codecs, through a MediaSource or a MediaStream, plays no sound, and time runs on the page's
-  clock. The decoders keep up, so the audio never underflows to `waiting`; and with a device
+  which the video's frames follow, and the end of the audio heard ends playback; given to a
+  `MediaElementAudioSourceNode`, it plays into the graph instead, which then drives that clock.
+  Audio in other codecs, through a MediaSource or a MediaStream, plays no sound, and time runs on
+  the page's clock. The decoders keep up, so the audio never underflows to `waiting`; and with a device
   the device resamples it, where Chrome resamples it to the device's rate itself.
 - An AV1 error dav1d meets in a tile, which it reports as a later picture is taken (Chrome's
   `dav1d_get_picture() failed`), is reported as the frame is sent (`dav1d_send_data() failed`).
@@ -305,15 +306,22 @@ stream. What they lack:
 Web Audio renders as Chrome's does on x86-64 with AVX and FMA, sample for sample, on every CPU:
 `OfflineAudioContext` with the oscillator, buffer source, constant source, gain, delay, biquad
 and IIR filters, wave shaper with its oversampling, dynamics compressor, convolver, stereo and
-equal-power panners, splitter, merger and analyser; the `AudioParam` timelines, sample-accurate
-or by quantum; channel counts, modes and mixing; `suspend` and `resume` with Chrome's events and
-their order; and Chrome's exceptions. An `AudioContext` runs as Chrome's does: on the output device
+equal-power panners, splitter, merger and analyser, and `ScriptProcessorNode`, whose
+`audioprocess` events an offline context waits for and a realtime one posts, double-buffered with
+Chrome's `playbackTime`; the `AudioParam` timelines, sample-accurate or by quantum; channel counts,
+modes and mixing; `suspend` and `resume` with Chrome's events and their order; and Chrome's
+exceptions. An `AudioContext` runs as Chrome's does: on the output device
 a host sets (PulseAudio or PipeWire, CoreAudio, WASAPI), or, with none or muted, on Chrome's fake
 output, 441-frame buffers at 44.1 kHz on the page's clock; its sample rate, its buffers as the
 latency hint and the output have them, `baseLatency`, `outputLatency` and `getOutputTimestamp`,
 `currentTime` in the quanta Chrome's destination renders a buffer ahead, the autoplay policy, which
 starts it with the document's user activation or a source's start, and its states, promises and
-events. What it lacks:
+events. A `MediaElementAudioSourceNode` takes its element's audio, which then sounds only
+through the graph and runs on its pulls, at the element's volume, silent while muted or for
+another origin's media, resampled to the context's rate as Chrome resamples it. A
+`MediaStreamAudioDestinationNode`'s track carries its audio, in Chrome's 10 ms buffers and FIFOs, to
+the `MediaStreamAudioSourceNode`s on it in any context, mixed to stereo and resampled as Chrome's
+`AudioConverter` does; a disabled track carries silence. What it lacks:
 - A context renders on the output's thread under one lock with the page's other graphs, so an
   `OfflineAudioContext` rendering, or a convolver taking its buffer, holds it up for a while, where
   Chrome's audio thread skips the node that is busy.
@@ -327,9 +335,10 @@ events. What it lacks:
   MP4 or WebM, and WAV of 64-bit floats, which crash Chrome's renderer, reject with an
   `EncodingError`, as do USAC (xHE-AAC) files, which Chrome's FFmpeg never decodes.
 - HRTF panning renders as equal-power.
-- An `AudioWorklet` runs none of its modules, so no `AudioWorkletNode` can be made;
-  `ScriptProcessorNode` and the media element and stream nodes are silent and fire no
-  `audioprocess`.
+- An `AudioWorklet` runs none of its modules, so no `AudioWorkletNode` can be made.
+- A `MediaStreamAudioSourceNode` on a track of `getUserMedia`, WebRTC or `captureStream()` is
+  silent, as those tracks carry no audio here. Chrome's console messages for a
+  `ScriptProcessorNode` and for another origin's media element are not logged.
 
 WebRTC negotiates as Chrome's does: `RTCPeerConnection` makes Chrome's offers and answers, SDP
 line for line, with its codecs, header extension ids, BUNDLE, msid, simulcast rids and data
