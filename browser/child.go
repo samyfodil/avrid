@@ -90,7 +90,7 @@ func startChild(lo LaunchOptions, opt ContextOptions) (*child, error) {
 	}
 	sock := filepath.Join(dir, "s")
 	ch := &child{opt: opt, exited: make(chan struct{}), pages: map[uint64]*Page{}, refusals: map[uint64]error{},
-		hang: opt.ScriptTimeout + hangMargin, more: make(chan struct{}), lost: make(chan struct{})}
+		hang: hangFor(opt.ScriptTimeout), more: make(chan struct{}), lost: make(chan struct{})}
 	ch.cmd = exec.Command(prog, lo.Args...)
 	ch.cmd.Env = append(os.Environ(), childEnv+"="+sock)
 	ch.cmd.Stderr = &ch.stderr

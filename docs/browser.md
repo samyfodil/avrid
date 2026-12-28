@@ -91,6 +91,38 @@ closes the page and shows one saying it crashed in its place (`Aw, Snap!`), as C
 does; reloading loads it again. What `recover` cannot catch still ends the process: running out
 of memory, a goroutine's stack overflowing, concurrent map access, and deadlock.
 
+## Scripts that run long
+
+A page's scripts run as long as they take, as in Chrome: no timer ends a task (`Options.ScriptTimeout`
+sets one, for a program that wants it). A script that keeps the page's goroutine busy is stopped,
+from another goroutine, only for what is asked of the tab (`browser/halt.go`), through warp's
+`RequestInterrupt`, which runs a function at the script's next safe point (a loop's back edge, a
+long builtin's poll):
+
+- **Closing.** The window's close (`window.Close`, `Closed`), seen by the window's goroutine on
+  every platform (the main thread on macOS and Windows, which get the window's events, and on
+  Linux the goroutine running `Run`, which reads the X11 or Wayland connection), calls `Stop`, as `Page.Close`, Ctrl+W
+  in the viewer and a desktop app's `Quit` do. The page's goroutine ends at its next step; a
+  script still running 500 ms later is stopped, as Chrome closes a tab whose page has not answered
+  within its unload timeout.
+- **Going elsewhere.** A navigation of the Page API (`Goto`, `Back`, `Forward`, `Reload`, which
+  the viewer's address field, buttons and keys make) stops a script that keeps the page's
+  goroutine from it for 500 ms, and the navigation goes on, as Chrome's does from a page that does
+  not answer.
+- **The chrome answers meanwhile.** The chrome's page is the page's goroutine's, so while a
+  script keeps that busy for 50 ms the window's goroutine has it take its input at the script's
+  safe points: the clicks and keys queued for the chrome, in order up to the first the page must
+  have first, and the browser's keys from anywhere, and the chrome drawn again over the frame last
+  shown. The page's input waits for it.
+- **Page Unresponsive.** A tab with a chrome whose page leaves its input waiting 15 s (Chrome's
+  `kHungRendererDelay`) shows Chrome's Page Unresponsive dialog over it, at the script's safe
+  point: Wait asks again 15 s later, Exit page stops the script and shows the `Aw, Snap!` page
+  with `RESULT_CODE_HUNG` in its place, and the page taking its input closes it.
+
+A script stopped so is not reported as an error, as Chrome's console says nothing of it. A page's
+goroutine stuck in Go code (an engine bug) is not reached: only `ErrHung` in the Page API tells of
+it ([automation.md](automation.md#timeouts-and-hangs)).
+
 ## Loading
 
 A navigation fetches the document, then parses, styles, lays out and paints it as it arrives, as

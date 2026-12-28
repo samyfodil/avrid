@@ -516,9 +516,12 @@ func (p *Page) Close() error {
 // in Go cannot be stopped.
 var ErrHung = errors.New("browser: the page hangs")
 
-// hang is how long a page may take one step: a script may run as long as
-// the script timeout lets it, and the page's own work more.
-func (p *Page) hang() time.Duration { return p.tab.opt.ScriptTimeout + hangMargin }
+// hang is how long a page may take one step outside its scripts, which
+// run as long as they take, or the script timeout lets them: a page busy
+// in one takes steps at its safe points (probe).
+func (p *Page) hang() time.Duration { return hangFor(p.tab.opt.ScriptTimeout) }
+
+func hangFor(scriptTimeout time.Duration) time.Duration { return max(scriptTimeout, 0) + hangMargin }
 
 var hangMargin = 10 * time.Second
 
@@ -528,6 +531,11 @@ var hangMargin = 10 * time.Second
 // returned. A call ctx ends while the page's goroutine takes no step for
 // hang fails the page with ErrHung.
 func (p *Page) do(ctx context.Context, fn func(t *Tab) (until func() (bool, error), err error)) error {
+	return p.doOn(ctx, p.tab.call, fn)
+}
+
+// doOn is do, which queue hands its call to the page's goroutine.
+func (p *Page) doOn(ctx context.Context, queue func(func()), fn func(t *Tab) (until func() (bool, error), err error)) error {
 	select {
 	case <-p.dead:
 		return p.err
@@ -547,7 +555,7 @@ func (p *Page) do(ctx context.Context, fn func(t *Tab) (until func() (bool, erro
 		f()
 	}
 	t := p.tab
-	t.call(func() {
+	queue(func() {
 		if cancelled.Load() {
 			return
 		}
@@ -588,6 +596,7 @@ func (p *Page) do(ctx context.Context, fn func(t *Tab) (until func() (bool, erro
 	at := t.steps.Load()
 	t.call(func() {})
 	for end := time.Now().Add(p.hang()); time.Now().Before(end); {
+		t.probe()
 		select {
 		case <-p.dead:
 			return p.err
@@ -695,7 +704,7 @@ func (p *Page) navigate(ctx context.Context, opt GotoOptions, start func(t *Tab)
 		return nil, err
 	}
 	var l *loading
-	err = p.do(ctx, func(t *Tab) (func() (bool, error), error) {
+	err = p.doOn(ctx, p.tab.callAway, func(t *Tab) (func() (bool, error), error) {
 		before := t.loading
 		t.framesOnly = false
 		start(t)

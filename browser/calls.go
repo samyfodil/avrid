@@ -14,12 +14,36 @@ func (b *Tab) call(fn func()) {
 	}
 }
 
+// callAway is call for fn, which takes the tab to another page: a script
+// that keeps the page's goroutine from it is stopped after haltGrace, as
+// Chrome's navigation goes on from a page that does not answer.
+func (b *Tab) callAway(fn func()) {
+	b.callMu.Lock()
+	b.calls = append(b.calls, fn)
+	batch := b.batch
+	b.callMu.Unlock()
+	select {
+	case b.wake <- struct{}{}:
+	default:
+	}
+	b.halt(func() bool {
+		b.callMu.Lock()
+		defer b.callMu.Unlock()
+		if b.batch == batch {
+			b.awayDue.Store(true)
+		}
+		return b.batch == batch
+	})
+}
+
 // runCalls runs the calls queued. One that panics shows the crash page in
 // place of the page, as a panic of the page's own does.
 func (b *Tab) runCalls() {
 	b.callMu.Lock()
 	calls := b.calls
 	b.calls = nil
+	b.batch++
+	b.awayDue.Store(false)
 	b.callMu.Unlock()
 	for _, fn := range calls {
 		if err := panics.Try(func() error { fn(); return nil }); err != nil {

@@ -84,9 +84,10 @@ type Options struct {
 	// there, and adds the listeners its events call, as a script at its
 	// end would.
 	Parsed func(*page.Page)
-	// ScriptTimeout bounds each task a page's scripts run, as
-	// js.Options.Timeout does, so that one that does not end leaves the
-	// browser answering (0: scriptTimeout, negative: no bound).
+	// ScriptTimeout, if positive, bounds each task a page's scripts run,
+	// as js.Options.Timeout does. Chrome has no such bound: with none, a
+	// script runs until it ends or the tab is closed or sent elsewhere
+	// (halt.go).
 	ScriptTimeout time.Duration
 	// MaxBody is the most bytes a response's body may have, as it comes
 	// and once decoded, past which its request fails (0: 1 GiB).
@@ -383,6 +384,25 @@ type Tab struct {
 	// a time, since the wall clock on Windows moves in ticks of up to
 	// 15.6 ms, in which a step can begin unseen.
 	steps atomic.Uint64
+	// live is the runtime shown, for other goroutines to stop its scripts
+	// (halt.go): stopDue is set once Stop was called haltGrace ago,
+	// awayDue while a navigation call has waited as long, under callMu,
+	// whose batch counts the calls taken; exiting while the page is to be
+	// exited, ended once Run has ended; asked once a request waits for
+	// the runtime's scripts, and probing while probe's does.
+	live                    atomic.Pointer[js.Runtime]
+	stopDue, awayDue, ended atomic.Bool
+	exiting, asked, probing atomic.Bool
+	batch                   uint64
+	// inScript is set while the chrome takes its input at a script's safe
+	// point, where the page hears nothing: pageLeft and focusLater are
+	// set for the mouse leaving it and the keyboard moving, which it hears
+	// once its goroutine is free.
+	inScript, pageLeft, focusLater bool
+	// hung is the Page Unresponsive dialog shown, and settling is set while
+	// settle runs what was asked of the scripts, which does not show it.
+	hung     *hungDialog
+	settling bool
 }
 
 // area is a part of the window: the chrome or the page.
@@ -423,9 +443,6 @@ func newTab(win Window, opt Options, jar *cookies.Jar, origins *js.Origins) (*Ta
 		b.chrome = c
 		b.h = max(b.h, c.Height()+1)
 		c.Page().SetViewport(b.w, c.Height())
-	}
-	if b.opt.ScriptTimeout == 0 {
-		b.opt.ScriptTimeout = scriptTimeout
 	}
 	if p := opt.Proxy; p != nil {
 		if _, err := newProxying(p); err != nil {
@@ -529,9 +546,16 @@ func (b *Tab) Close() error {
 func (b *Tab) URL() string { return b.url }
 
 // Stop ends Run, as closing the window does, once the page's goroutine
-// next looks. It is safe to call from any goroutine.
+// next looks: a script that keeps it busy is stopped after haltGrace. It
+// is safe to call from any goroutine.
 func (b *Tab) Stop() {
-	b.stopOnce.Do(func() { close(b.stop) })
+	b.stopOnce.Do(func() {
+		close(b.stop)
+		b.halt(func() bool {
+			b.stopDue.Store(true)
+			return true
+		})
+	})
 	select {
 	case b.wake <- struct{}{}:
 	default:
@@ -541,6 +565,10 @@ func (b *Tab) Stop() {
 // run is Run's loop on the page's goroutine.
 func (b *Tab) run(u string) error {
 	debug.SetPanicOnFault(true)
+	defer func() {
+		b.ended.Store(true)
+		b.settle()
+	}()
 	if u != "" {
 		b.visit(u)
 	}
@@ -579,6 +607,10 @@ func (b *Tab) loop() error {
 			return nil
 		default:
 		}
+		if b.exiting.Load() {
+			b.exited()
+		}
+		b.settle()
 		if err := b.rt.Failed(); err != nil {
 			b.crashed(err)
 		}
@@ -670,10 +702,6 @@ const (
 	aheadIdle  = 4 * time.Millisecond
 	aheadSlice = 8 * time.Millisecond
 )
-
-// scriptTimeout is how long a task of a page's scripts may run by
-// default.
-const scriptTimeout = 5 * time.Second
 
 // loadPoll is how often the browser looks for a page or resources
 // loading in the background.
@@ -1225,10 +1253,12 @@ func (b *Tab) hover(a area) {
 	if a == b.over {
 		return
 	}
-	switch b.over {
-	case inToolbar:
+	switch {
+	case b.over == inToolbar:
 		b.chrome.Page().MouseMove(-1, -1, page.Mods{})
-	case inPage:
+	case b.over == inPage && b.inScript:
+		b.pageLeft = true
+	case b.over == inPage:
 		b.rt.Page().MouseMove(-1, -1, page.Mods{})
 	}
 	b.over = a
@@ -1258,7 +1288,9 @@ func (b *Tab) syncFocus() {
 	if b.chrome != nil {
 		b.chrome.Page().SetWindowFocus(!b.blurred)
 	}
-	if b.rt != nil {
+	if b.inScript {
+		b.focusLater = true
+	} else if b.rt != nil {
 		b.rt.Page().SetWindowFocus(!b.blurred && !b.inBar)
 	}
 }

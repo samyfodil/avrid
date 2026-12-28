@@ -1037,9 +1037,14 @@ out of memory) and pages that hang. The API is the same, and the automation test
 Navigation calls are bounded by `NavigationTimeout` and the others by `ActionTimeout` (30 s
 each by default), and every call by its context. `Evaluate` is bounded only by its context, and
 ending the context stops the script if it is running (warp's `RunContext`). A script of the
-page's own is bounded by the script timeout.
+page's own runs as long as it takes, as in Chrome, unless the context sets a script timeout; a
+navigation stops one that keeps the page from it for 500 ms, and closing the page one that keeps
+it from ending ([browser.md](browser.md#scripts-that-run-long)).
 
-A page whose goroutine takes no step for the script timeout plus 10 s after a call's context
-ends is dead: that call and every later one fail with `ErrHung`. Its goroutine is left as it is,
+A call whose context ends while the page is busy in a script fails with the context's error, and
+the page lives on: the page's goroutine counts a step at the script's next safe point. A page
+whose goroutine takes no step for the script timeout, if one is set, plus 10 s after a call's
+context ends is stuck outside its scripts, and dead: that call and every later one fail with
+`ErrHung`. Its goroutine is left as it is,
 since Go code stuck in a loop cannot be stopped, and it keeps its memory. In a child process the
 memory goes with the process when its context closes.

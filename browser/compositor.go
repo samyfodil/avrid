@@ -5,6 +5,7 @@ import (
 	"math"
 	"runtime/debug"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/samyfodil/avrid/compose"
@@ -32,6 +33,15 @@ type mainLoop struct {
 	// queued.
 	queue []queued
 	wake  chan struct{}
+	// queuedAt is when the oldest event queued came, and fresh is set as
+	// events come until the chrome is asked to take them (serve), which
+	// serving is set while it has yet to.
+	queuedAt time.Time
+	fresh    bool
+	serving  atomic.Bool
+	// hungAsked is set once the tab was asked to show the Page
+	// Unresponsive dialog for the events queued (askHung).
+	hungAsked bool
 	// until is when the page's goroutine, waiting for events, wakes, zero
 	// while it is busy, or forever if never.
 	until   time.Time
@@ -229,6 +239,7 @@ func (r *relay) Poll(wait time.Duration) []window.Event {
 		evs[i] = q.e
 	}
 	m.queue = m.queue[:0]
+	m.queuedAt, m.fresh, m.hungAsked = time.Time{}, false, false
 	m.mu.Unlock()
 	return evs
 }
@@ -411,11 +422,26 @@ func (m *mainLoop) turn(evs []window.Event) (bool, error) {
 		case window.Resize:
 			m.resized = true
 			m.gliding = false
+		case window.Close, window.Closed:
+			m.tab.Stop()
 		}
 		m.queue = append(m.queue, queued{e: e})
 	}
 	m.step(now)
 	woke := len(m.queue) > queued0
+	if woke && m.queuedAt.IsZero() {
+		m.queuedAt = now
+	}
+	m.fresh = m.fresh || woke
+	busy := !m.queuedAt.IsZero() && m.until.IsZero() && !m.forever
+	if busy && m.fresh && now.Sub(m.queuedAt) >= serveAfter {
+		m.fresh = false
+		m.serve()
+	}
+	if busy && !m.hungAsked && now.Sub(m.queuedAt) >= hungDelay {
+		m.hungAsked = true
+		m.askHung()
+	}
 	m.mu.Unlock()
 	if woke {
 		select {

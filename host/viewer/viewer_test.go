@@ -120,6 +120,13 @@ var pages = map[string]string{
 	"http://test/a": `<!doctype html><title>A</title><body style="margin:0"><a href="b" style="display:block;height:30px">to b</a>`,
 	"http://test/b": `<!doctype html><title>B</title><p>b`,
 	"http://test/c": `<!doctype html><title>C</title><p>c`,
+	// loop counts its showings in its title, and loops for good soon
+	// after each.
+	"http://test/loop": `<!doctype html><script>
+sessionStorage.n = +(sessionStorage.n || 0) + 1;
+document.title = 'loop ' + sessionStorage.n;
+onpageshow = () => setTimeout(() => { for (;;) {} }, 100);
+</script>`,
 }
 
 // newTestViewer is a viewer of pages in a testWindow, running until the
@@ -354,6 +361,47 @@ func TestViewer(t *testing.T) {
 // TestViewerCloses checks that Ctrl+W closes the page, ending Run.
 func TestViewerCloses(t *testing.T) {
 	_, win, ran := newTestViewer(t)
+	win.send(key("w", host.Mods{Ctrl: true})...)
+	select {
+	case err := <-ran:
+		if err != nil {
+			t.Errorf("Run: %v", err)
+		}
+		ran <- err
+	case <-time.After(10 * time.Second):
+		t.Fatal("Ctrl+W did not end Run")
+	}
+}
+
+// TestViewerStopsScript checks that the toolbar and the browser's keys
+// take a page stuck in a script elsewhere, as Chrome's do: back and
+// forward, the reload button, an address typed in, and Ctrl+W.
+func TestViewerStopsScript(t *testing.T) {
+	v, win, ran := newTestViewer(t)
+	ctx := context.Background()
+	if _, err := v.Page().Goto(ctx, "http://test/a", browser.GotoOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := v.Page().Goto(ctx, "http://test/loop", browser.GotoOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	titled(t, win, "loop 1")
+	time.Sleep(300 * time.Millisecond)
+	win.send(key("ArrowLeft", host.Mods{Alt: true})...)
+	titled(t, win, "A")
+	win.send(key("ArrowRight", host.Mods{Alt: true})...)
+	titled(t, win, "loop 2")
+	time.Sleep(300 * time.Millisecond)
+	win.send(click(92, 20)...)
+	titled(t, win, "loop 3")
+	time.Sleep(300 * time.Millisecond)
+	win.send(key("l", host.Mods{Ctrl: true})...)
+	typeText(win, "http://test/b")
+	win.send(key("Enter", host.Mods{})...)
+	titled(t, win, "B")
+	win.send(key("ArrowLeft", host.Mods{Alt: true})...)
+	titled(t, win, "loop 4")
+	time.Sleep(300 * time.Millisecond)
 	win.send(key("w", host.Mods{Ctrl: true})...)
 	select {
 	case err := <-ran:
