@@ -1,6 +1,9 @@
 package page
 
-import "testing"
+import (
+	"math"
+	"testing"
+)
 
 // TestBoundsLeavesOutGenerated checks that an element's bounds are its
 // border box without the boxes generated for it, and that an element of
@@ -116,6 +119,63 @@ func TestTablePercentHeight(t *testing.T) {
 	for id, want := range map[string]float64{"a": 74, "b": 74, "c": 17} {
 		if _, _, _, h, ok := p.ElementByID(id).Bounds(); !ok || h != want {
 			t.Errorf("#%s %v high %v, want %v", id, h, ok, want)
+		}
+	}
+}
+
+// TestTableMinMaxWidth checks that a table's min-width and max-width bound
+// the width its width property or its content gives, but not below what
+// its columns need, in the automatic and fixed table layouts and in the
+// width a float or inline block shrinks to around it, with Chrome 143's
+// widths of each table and its first cell: a 100%-wide table with a
+// min-width scrolls sideways in a narrower box.
+func TestTableMinMaxWidth(t *testing.T) {
+	p, err := Open([]byte(`<!doctype html><style>body{margin:8px} td{padding:1px} .b{border:1px solid} .s{width:300px;overflow:auto;border:1px solid} .w{width:600px}</style>
+<div id=c1 class=s><table id=t1 style="width:100%;min-width:500px"><tr><td>Mechanical keyboard<td>Mechanical keyboard</table></div>
+<div id=c2 class=s><table id=t2 style="width:100%;min-width:500px;table-layout:fixed"><tr><td>Mechanical keyboard<td>Mechanical keyboard</table></div>
+<div id=c3 class=s><table id=t3 style="min-width:500px;table-layout:fixed"><tr><td>Mechanical keyboard<td>Mechanical keyboard</table></div>
+<div class=w><table id=t4 style="width:100%;max-width:200px"><tr><td>a<td>b</table></div>
+<div class=w><table id=t5 style="max-width:50px"><tr><td>Mechanical keyboard<td>b</table></div>
+<div class=w><table id=t6 style="min-width:50%"><tr><td>a<td>b</table></div>
+<div class=w><table id=t7 class=b style="min-width:300px;padding:5px;border-width:4px"><tr><td>a<td>b</table></div>
+<div class=w><table id=t8 class=b style="min-width:300px;padding:5px;border-width:4px;box-sizing:content-box"><tr><td>a<td>b</table></div>
+<div class=w><table id=t9 style="width:100px;min-width:200px;max-width:150px"><tr><td>a<td>b</table></div>
+<div class=w><table id=t10 style="max-width:300px;table-layout:fixed;width:500px"><tr><td>a<td>b</table></div>
+<div class=w><table id=t11 style="width:300px;max-width:30%"><tr><td>a<td>b</table></div>
+<div class=w><span style="float:left" id=f12><table id=t12 style="min-width:250px"><tr><td>a<td>b</table></span></div><div style="clear:both"></div>
+<div class=w><span style="display:inline-block" id=f13><table id=t13 style="max-width:40px"><tr><td>Mechanical keyboard<td>b</table></span></div>
+<div class=w><table id=t14 style="min-width:300px"><caption>cap</caption><tr><td style="width:50px">a<td>b</table></div>
+<div class=w><table id=t16 style="min-width:300px;border-spacing:10px"><tr><td style="width:50px">a<td>b</table></div>`),
+		Options{Width: 800, Height: 600})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	// Chrome's: the table's width and its first cell's, to the hundredth.
+	for id, want := range map[string][2]float64{
+		"t1": {500, 247}, "t2": {500, 247}, "t3": {500, 247}, "t4": {200, 92.47}, "t5": {92.625, 76.63},
+		"t6": {300, 140.14}, "t7": {300, 131.56}, "t8": {318, 140.14}, "t9": {200, 92.47}, "t10": {300, 147},
+		"t11": {180, 82.94}, "t12": {250, 116.31}, "t13": {92.625, 76.63}, "t14": {300, 52}, "t16": {300, 52},
+	} {
+		tb := p.ElementByID(id)
+		_, _, w, _, ok := tb.Bounds()
+		td, err := tb.QuerySelector("td")
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, _, cw, _, cok := td.Bounds()
+		if !ok || !cok || w != want[0] || math.Abs(cw-want[1]) > 0.005 {
+			t.Errorf("#%s %v wide, its first cell %v, want %v", id, w, cw, want)
+		}
+	}
+	for id, want := range map[string]float64{"c1": 500, "c2": 500, "c3": 500} {
+		if w, _ := p.ElementByID(id).ScrollSize(); w != want {
+			t.Errorf("#%s scrolls %v wide, want %v", id, w, want)
+		}
+	}
+	for id, want := range map[string]float64{"f12": 250, "f13": 92.625} {
+		if _, _, w, _, ok := p.ElementByID(id).Bounds(); !ok || w != want {
+			t.Errorf("#%s %v wide, want %v", id, w, want)
 		}
 	}
 }

@@ -182,10 +182,10 @@ func (e *engine) tableSizes(n dom.Ref) (mn, mx float32) {
 	capMin := e.captionMin(n)
 	mn, mx = max(mn+sp+hx, capMin), max(mx+sp+hx, capMin)
 	if s.Width != style.Auto && s.Flags&style.PctWidth == 0 {
-		w := max(s.Width, mn)
+		w := max(intrinsicClamp(s, s.Width-hx)+hx, mn)
 		return w, w
 	}
-	return mn, max(mn, mx)
+	return max(intrinsicClamp(s, mn-hx)+hx, mn), max(intrinsicClamp(s, mx-hx)+hx, mn)
 }
 
 // rowGroups visits the row groups and bare rows of a table in visual
@@ -395,7 +395,7 @@ func (e *engine) fixedWidth(g *grid, cw float32) float32 {
 	if s.Flags&style.BorderBox == 0 {
 		w += hx
 	}
-	w = max(w, e.captionMin(g.n))
+	w = max(tableClamp(s, w, cw), e.captionMin(g.n))
 	avail := max(w-sp-hx, 0)
 	var total float32
 	auto := 0
@@ -577,6 +577,14 @@ func (e *engine) columnWidths(g *grid) {
 	}
 }
 
+// tableClamp applies min-width and max-width to a table's border-box width
+// w, which its columns and captions may still widen, as Blink's
+// ComputeUsedInlineSizeForTableFragment does.
+func tableClamp(s *style.Style, w, cw float32) float32 {
+	hx := hExtra(s)
+	return clampWidth(s, w-hx, cw) + hx
+}
+
 // tableWidth picks the table's border-box width and distributes it over
 // the columns.
 func (e *engine) tableWidth(g *grid, cw float32) float32 {
@@ -602,9 +610,9 @@ func (e *engine) tableWidth(g *grid, cw float32) float32 {
 		if s.Flags&style.BorderBox == 0 {
 			spec += hx
 		}
-		w = max(spec, sumMin+sp+hx)
+		w = spec
 	} else {
-		w = max(min(avail, sumMax+sp+hx), sumMin+sp+hx)
+		w = min(avail, sumMax+sp+hx)
 		var pctSum float32
 		for i := range g.ncols {
 			pctSum += g.col(e, i).pct
@@ -619,7 +627,7 @@ func (e *engine) tableWidth(g *grid, cw float32) float32 {
 			}
 		}
 	}
-	w = max(w, capMin)
+	w = max(tableClamp(s, w, cw), sumMin+sp+hx, capMin)
 	target := w - sp - hx
 	e.distribute(g, target, sumMin, sumMax)
 	x := float32(0)
