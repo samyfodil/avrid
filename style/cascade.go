@@ -238,6 +238,9 @@ type computer struct {
 	xcount                 int
 	bloom                  pagemem.Vec[uint32]
 	copied                 bool // the element matched is the original of a <use> copy
+	// authored holds the longhands a declaration of the page sets in the
+	// late pass, rather than the user agent's or a revert to it.
+	authored propSet
 
 	mc        *MatchCache
 	subject   dom.Ref // the element match is matching
@@ -2152,9 +2155,7 @@ func (c *computer) cascadeOnce(n dom.Ref, ps *Style, pseudo uint8, f *frame) {
 		c.outX.OutlineWidth, c.outX.RuleWidth = initialExt.OutlineWidth, initialExt.RuleWidth
 	}
 	native := false
-	if pseudo == css.PseudoElementNone && !c.outX.NoAppearance && c.nativeControl(n) &&
-		out.Background == c.uaSnap.Background && out.BgImage == c.uaSnap.BgImage &&
-		out.Border == c.uaSnap.Border && out.SideStyle == c.uaSnap.SideStyle && out.BorderColor == c.uaSnap.BorderColor {
+	if pseudo == css.PseudoElementNone && !c.outX.NoAppearance && c.nativeControl(n) && !c.authored.any(&controlStyleProps) {
 		k := uint8(NativeLook | NativeCorner)
 		if css.Disabled(c.doc, n) {
 			k |= NativeDisabled
@@ -2208,10 +2209,10 @@ func (c *computer) cascadeOnce(n dom.Ref, ps *Style, pseudo uint8, f *frame) {
 	}
 	// A menu list's background is ButtonFace, which its native look
 	// covers in white; ours is that white, so without the look, dropped by
-	// appearance: none or by the author's border, it turns gray. A list
-	// box's is Field.
+	// appearance: none or by the author's border, it turns gray unless the
+	// page set it. A list box's is Field.
 	if pseudo == css.PseudoElementNone && !native && c.doc.Tag(n) == dom.TagSelect && c.doc.NS(n) == dom.NSHTML &&
-		!ListBox(c.doc, n) && out.Background == c.uaSnap.Background && (c.outX.NoAppearance || !css.Disabled(c.doc, n) && c.nativeControl(n)) {
+		!ListBox(c.doc, n) && !c.authored.has(pBackgroundColor) && (c.outX.NoAppearance || !css.Disabled(c.doc, n) && c.nativeControl(n)) {
 		out.Background = 0xffefefef
 	}
 	out.Size, out.Color = size, color
@@ -2438,6 +2439,49 @@ func (a *applier) rezoomProp(q Prop, f float32) {
 		s.TextShadow = a.zoomShadows(s.TextShadow, f)
 	}
 }
+
+// propSet is a set of longhands.
+type propSet [(numLonghands + 63) / 64]uint64
+
+func (s *propSet) has(q Prop) bool { return s[q/64]&(1<<(q%64)) != 0 }
+
+func (s *propSet) put(q Prop, on bool) {
+	if on {
+		s[q/64] |= 1 << (q % 64)
+	} else {
+		s[q/64] &^= 1 << (q % 64)
+	}
+}
+
+func (s *propSet) any(t *propSet) bool {
+	for i := range s {
+		if s[i]&t[i] != 0 {
+			return true
+		}
+	}
+	return false
+}
+
+// controlStyleProps are the longhands whose being set by the page takes a
+// control's native look away, as Blink's LayoutTheme::IsControlStyled asks
+// HasAuthorBackground, HasAuthorBorder and HasAuthorBorderRadius:
+// background-repeat and background-blend-mode are not among them.
+var controlStyleProps = func() (s propSet) {
+	for _, q := range []Prop{pBackgroundColor, pBackgroundImage, pBackgroundPosition, pBackgroundPositionX, pBackgroundPositionY,
+		pBackgroundSize, pBackgroundAttachment, pBackgroundOrigin, pBackgroundClip} {
+		s.put(q, true)
+	}
+	for q := pBorderTopWidth; q <= pBorderLeftColor; q++ {
+		s.put(q, true)
+	}
+	for q := pBorderTopLeftRadius; q <= pBorderBottomLeftRadius; q++ {
+		s.put(q, true)
+	}
+	for q := pBorderImageSource; q <= pBorderImageRepeat; q++ {
+		s.put(q, true)
+	}
+	return s
+}()
 
 // nativeControl reports whether n is a text field or a button, which
 // keep their native look until the author styles their border or
@@ -2680,6 +2724,9 @@ func (c *computer) viewportOverflow(n dom.Ref, s *Style) bool {
 func (c *computer) run(pass int, n dom.Ref, pseudo uint8, a *applier) {
 	d := c.doc
 	a.nanims, a.ntrans = 0, 0
+	if pass == passLate {
+		c.authored = propSet{}
+	}
 	ms := c.matched.Slice()
 	if pseudo == css.PseudoMarker {
 		if sh := markerUA(); sh != nil {
@@ -2862,7 +2909,20 @@ func (c *computer) applyDecl(pass int, mem *pagemem.Memory, dc *css.Decl, origin
 		kw = globalKeyword(mem, toks)
 	}
 	if kw == kwNone {
-		if a.apply(p, mem, toks) || dc.Var == 0 {
+		if a.apply(p, mem, toks) {
+			if pass == passLate {
+				if p < numLonghands {
+					c.authored.put(p, origin != originUA)
+				} else {
+					var buf [16]Prop
+					for _, q := range longhands(p, &buf) {
+						c.authored.put(q, origin != originUA)
+					}
+				}
+			}
+			return
+		}
+		if dc.Var == 0 {
 			return
 		}
 		kw = kwUnset // invalid at computed-value time
@@ -2890,6 +2950,9 @@ func (c *computer) applyDecl(pass int, mem *pagemem.Memory, dc *css.Decl, origin
 			if inheritedProps[q] {
 				k = kwInherit
 			}
+		}
+		if pass == passLate {
+			c.authored.put(q, origin != originUA && k != kwRevert)
 		}
 		switch k {
 		case kwInherit:

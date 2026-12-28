@@ -166,3 +166,10 @@ func TestGradientLayerLeftChrome(t *testing.T) { shapesChrome(t, "gradleft") }
 // Chrome 143 shows as a drop-down: with the text of its one selected
 // option, or how many are selected, as wide as either may be.
 func TestSelectMultipleChrome(t *testing.T) { shapesChrome(t, "selectmulti") }
+
+// TestControlStyledChrome checks which declarations of the page take a
+// control's native look away against Chrome's pixels: any of background,
+// border or border-radius but background-repeat, unless it reverts, even
+// to the value the native look has; and a menu list without it is gray
+// unless the page set its background color, white included.
+func TestControlStyledChrome(t *testing.T) { shapesChrome(t, "controlstyled") }
