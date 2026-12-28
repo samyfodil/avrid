@@ -242,9 +242,14 @@ files and from WebM and fragmented MP4 through a MediaSource. What they lack:
   Wiener filter run in AVX2 and NEON; its entropy decoding, inverse transforms, loop filter,
   self-guided filter, film grain, warped and masked prediction, scaled references and high bit
   depths run in Go.
-- VP9 frames up to 16384 samples on a side decode, as Chrome's do, but their pictures count
-  against the page's memory, 512 MiB by default, so a video of 10240×6400 or more fails with a
-  decode error where Chrome plays it.
+- Frames over 8192×4352 decode, as Chrome's do: VP8 up to 16383 samples on a side, the most its
+  header codes; VP9 up to 16384; H.264 as far as FFmpeg's `av_image_check_size` and Chrome's
+  32767 on a side take it (16384×16128, not 16384×16144), and a container giving a size
+  `av_image_check_size` refuses fails the decoder's initialization. Their pictures count against the page's memory, 512 MiB
+  by default, so a video of 9216×5760 or more in VP8 or H.264, or 10240×6400 or more in VP9,
+  fails with a decode error where Chrome plays it.
+- An MP4 whose sample entry gives H.264 another size than its SPS shows the SPS's from its
+  metadata on, where Chrome shows the sample entry's until a frame decodes.
 - Frames are decoded on the page's goroutine as they are needed, not on a thread of their own.
 - `drawImage` of a video at a size other than its own filters it otherwise than Chrome: pixels
   differ by up to 15 levels in a whole frame enlarged, 57 at the edges of a part of one enlarged,
