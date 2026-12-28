@@ -1,0 +1,26 @@
+hwide.mp4 resize 16384x16 4
+hwide.mp4 loadedmetadata 16384x16 4
+hwide.mp4 loadeddata 16384x16 4
+hwide.mp4 canplay 16384x16 4
+hwide.mp4 ended 16384x16 4
+htall.mp4 resize 16x16384 4
+htall.mp4 loadedmetadata 16x16384 4
+htall.mp4 loadeddata 16x16384 4
+htall.mp4 canplay 16x16384 4
+htall.mp4 ended 16x16384 4
+harea.mp4 resize 8208x4352 4
+harea.mp4 loadedmetadata 8208x4352 4
+harea.mp4 loadeddata 8208x4352 4
+harea.mp4 canplay 8208x4352 4
+harea.mp4 ended 8208x4352 4
+hbig.mp4 resize 16384x16144 4
+hbig.mp4 loadedmetadata 16384x16144 4
+hbig.mp4 loadeddata 16384x16144 4
+hbig.mp4 canplay 16384x16144 4
+hbig.mp4 error 16384x16144 4 4 PipelineStatus::DECODER_ERROR_NOT_SUPPORTED: video decoder initialization failed with DecoderStatus::Codes::kUnsupportedConfig
+hbigc.mp4 error 0x0 0 4 PipelineStatus::DEMUXER_ERROR_NO_SUPPORTED_STREAMS: FFmpegDemuxer: no supported streams
+halign.mp4 resize 16416x16096 4
+halign.mp4 loadedmetadata 16416x16096 4
+halign.mp4 loadeddata 16416x16096 4
+halign.mp4 canplay 16416x16096 4
+halign.mp4 error 16416x16096 4 3 PipelineStatus::PIPELINE_ERROR_DECODE

@@ -39,14 +39,19 @@ import (
 // damaged H.264, which Chrome's FFmpeg does not conceal: slices cut short
 // and bits flipped, CAVLC and CABAC, with B-frames and MBAFF, that decode
 // on or fail; a slice lost, a frame dropped, a NAL unit length past its
-// sample, and broken first and last frames and SEI.
+// sample, and broken first and last frames and SEI. vp8big.html and
+// h264big.html play VP8 and H.264 at and over the sizes Chrome's decoders
+// take: VP8 16383 wide or tall, as large as its header codes, and over
+// 8192x4352; H.264 16384 wide or tall and over 8192x4352, and past the
+// bounds of FFmpeg's av_image_check_size, failing the decoder's
+// initialization, the decoding, or the demuxer.
 func TestVideoChrome(t *testing.T) {
 	// Chrome gave the references on a machine of 20 processors. AV1's
 	// and H.264's frame threads, and so the frame a stream with spatial
 	// layers shows and the packet a decode error names, follow the count.
 	defer func(n func() int) { video.NumCPU = n }(video.NumCPU)
 	video.NumCPU = func() int { return 20 }
-	for _, name := range []string{"fit", "canvas", "frames", "bad", "mse", "h264", "h264mse", "h264ts", "h264frames", "h264cont", "h264err", "vp9", "vp9mse", "alpha", "av1", "av1mse", "av1err"} {
+	for _, name := range []string{"fit", "canvas", "frames", "bad", "mse", "h264", "h264mse", "h264ts", "h264frames", "h264cont", "h264err", "vp9", "vp9mse", "alpha", "av1", "av1mse", "av1err", "vp8big", "h264big"} {
 		t.Run(name, func(t *testing.T) { videoPage(t, name) })
 	}
 }
