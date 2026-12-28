@@ -1,6 +1,8 @@
 package style
 
 import (
+	"fmt"
+	"math"
 	"testing"
 
 	"github.com/samyfodil/avrid/pagemem"
@@ -187,6 +189,47 @@ func TestTransforms(t *testing.T) {
 		x := f.Ext
 		if got := x.Affine(f.m, c.w, c.h); !near(got, c.want) || x.Moves() != c.move {
 			t.Errorf("#%s: %v (moves %v), want %v (%v)", c.id, got, x.Moves(), c.want, c.move)
+		}
+	}
+}
+
+// TestScalePercentCalc checks scale and transform's scale functions take a
+// calculation coming to a percentage, as Tailwind's -scale-x-100 writes
+// it, with the factors Chrome 143's getComputedStyle gives.
+func TestScalePercentCalc(t *testing.T) {
+	decls := []struct {
+		css  string
+		want [3]float64 // the matrix's diagonal; none for {1, 1, 1}
+	}{
+		{"scale: calc(100% * -1) 1", [3]float64{-1, 1, 1}},
+		{"scale: -100% 1", [3]float64{-1, 1, 1}},
+		{"scale: calc(-1) 1", [3]float64{-1, 1, 1}},
+		{"scale: calc(50% + 10%)", [3]float64{0.6, 0.6, 1}},
+		{"scale: calc(100% * -1) calc(200% / 4) 50%", [3]float64{-1, 0.5, 0.5}},
+		{"scale: calc(-100%) 2", [3]float64{-1, 2, 1}},
+		{"scale: calc(50% + 1)", [3]float64{1, 1, 1}},
+		{"transform: scaleX(calc(100% * -1))", [3]float64{-1, 1, 1}},
+		{"transform: scale(calc(50%), calc(100% * 2))", [3]float64{0.5, 2, 1}},
+		{"transform: scaleY(calc(30%))", [3]float64{1, 0.3, 1}},
+		{"transform: scale3d(calc(50%), 1, calc(200%))", [3]float64{0.5, 1, 2}},
+		{"transform: scaleZ(calc(-100%))", [3]float64{1, 1, -1}},
+		{"transform: scale(calc(50%))", [3]float64{0.5, 0.5, 1}},
+		{"transform: scaleX(calc(50% + 0.5))", [3]float64{1, 1, 1}},
+	}
+	page := "<!doctype html><style>div { transform-origin: 0 0 }</style>"
+	for i, d := range decls {
+		page += fmt.Sprintf("<div id=d%d style=%q></div>", i, d.css)
+	}
+	s := styledFull(t, page)
+	for i, d := range decls {
+		f := s(fmt.Sprintf("d%d", i))
+		m := f.Ext.Matrix4(f.m, 100, 100)
+		want := [16]float64{d.want[0], 0, 0, 0, 0, d.want[1], 0, 0, 0, 0, d.want[2], 0, 0, 0, 0, 1}
+		for j := range m {
+			if math.Abs(m[j]-want[j]) > 1e-6 {
+				t.Errorf("%s: matrix %v, want the diagonal %v", d.css, m, d.want)
+				break
+			}
 		}
 	}
 }

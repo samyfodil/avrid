@@ -4400,13 +4400,6 @@ func (a *applier) transform(r *reader) bool {
 		t[0], t[1+axis] = float64(v.px), float64(v.pct)/100
 		return t, ok
 	}
-	factor := func(args *reader) (float64, bool) {
-		if t := args.peek(); t != nil && t.Kind == css.Percentage {
-			args.i++
-			return t.Num / 100, true
-		}
-		return l.number(args)
-	}
 	numbers := func(args *reader, m []float64) bool {
 		for i := range m {
 			if i > 0 && !args.comma() {
@@ -4491,7 +4484,7 @@ func (a *applier) transform(r *reader) bool {
 			push(T3Translate, 0, 0, float64(tz))
 			is3D = is3D || tz != 0
 		case equalFold(name, "scale"), equalFold(name, "scalex"), equalFold(name, "scaley"), equalFold(name, "scale3d"):
-			sx, ok := factor(&args)
+			sx, ok := l.numberPct(&args)
 			if !ok {
 				return false
 			}
@@ -4505,11 +4498,11 @@ func (a *applier) transform(r *reader) bool {
 				if !args.comma() {
 					return false
 				}
-				if sy, ok = factor(&args); !ok || !args.comma() {
+				if sy, ok = l.numberPct(&args); !ok || !args.comma() {
 					return false
 				}
 				var sz float64
-				if sz, ok = factor(&args); !ok {
+				if sz, ok = l.numberPct(&args); !ok {
 					return false
 				}
 				push(T3Scale, sx, sy, sz)
@@ -4517,7 +4510,7 @@ func (a *applier) transform(r *reader) bool {
 				is3D = is3D || sz != 1
 			default:
 				if args.comma() {
-					if sy, ok = factor(&args); !ok {
+					if sy, ok = l.numberPct(&args); !ok {
 						return false
 					}
 				}
@@ -4528,7 +4521,7 @@ func (a *applier) transform(r *reader) bool {
 				fn("scale", nm(sx), nm(sy))
 			}
 		case equalFold(name, "scalez"):
-			sz, ok := factor(&args)
+			sz, ok := l.numberPct(&args)
 			if !ok {
 				return false
 			}
@@ -4749,13 +4742,8 @@ func (a *applier) scale(r *reader) bool {
 		l := a.lengths(a.emSize())
 		n := 0
 		for ; n < 3 && !r.done(); n++ {
-			var v float64
-			if t := r.peek(); t.Kind == css.Percentage {
-				r.i++
-				v = t.Num / 100
-			} else if f, ok := l.number(r); ok {
-				v = f
-			} else {
+			v, ok := l.numberPct(r)
+			if !ok {
 				return false
 			}
 			sc[n] = clampF(v)

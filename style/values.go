@@ -500,6 +500,31 @@ func (l *lengths) number(r *reader) (float64, bool) {
 	return 0, false
 }
 
+// numberPct reads a number or a percentage, as a fraction, or a math
+// function resolving to either, as Blink's ConsumeNumberOrPercent does.
+func (l *lengths) numberPct(r *reader) (float64, bool) {
+	t := r.peek()
+	switch {
+	case t == nil:
+	case t.Kind == css.Percentage:
+		r.i++
+		return t.Num / 100, true
+	case t.Kind == css.Function:
+		save := r.i
+		c, ok := l.math(r)
+		switch {
+		case ok && c.typ == typNumber:
+			return c.num, true
+		case ok && c.typ == typLength && c.px == 0 && c.hasPct && c.prog == nil:
+			return c.pct / 100, true
+		}
+		r.i = save
+	default:
+		return l.number(r)
+	}
+	return 0, false
+}
+
 // Math function value types.
 const (
 	typNumber = iota + 1
