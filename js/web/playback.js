@@ -301,7 +301,7 @@ function armEnd(el) {
 // RendererImpl has the audio renderer the time source.
 function startAudio(el, st) {
 	const gen = st.gen;
-	st.audio = h.mediaAudio(st.file, (ended, err) => {
+	st.audio = h.mediaAudio(st.file, effectiveVolume(st), (ended, err) => {
 		if (st.gen !== gen) return;
 		if (err) {
 			if (!st.error) {
@@ -311,9 +311,7 @@ function startAudio(el, st) {
 		} else if (ended && st.anchor !== null) audioEnded(el);
 	});
 	st.audioDone = false;
-	if (!st.audio) return;
-	h.mediaAudioVolume(st.audio, effectiveVolume(st));
-	h.mediaAudioPitch(st.audio, st.pitch);
+	if (st.audio) h.mediaAudioPitch(st.audio, st.pitch);
 }
 // audioEnded ends playback as the audio heard ends, as
 // AudioRendererImpl::OnPlaybackEnded has the pipeline end, or once the

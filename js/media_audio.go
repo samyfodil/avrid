@@ -212,7 +212,7 @@ func (r *Runtime) returnMixer(mo *mixerOut) {
 // newElementAudio is the renderer of f's first audio track, as
 // RendererImpl makes it for the stream the demuxer gives, with its
 // sinks; nil where no decoder here decodes it.
-func (r *Runtime) newElementAudio(f *media.File, report wjs.Value) *elementAudio {
+func (r *Runtime) newElementAudio(f *media.File, volume float32, report wjs.Value) *elementAudio {
 	ti := slices.IndexFunc(f.Tracks, func(t media.Track) bool { return t.Kind == media.Audio && t.Codec.Plays() })
 	if ti < 0 {
 		return nil
@@ -236,6 +236,9 @@ func (r *Runtime) newElementAudio(f *media.File, report wjs.Value) *elementAudio
 	}
 	null := &nullSink{bus: bus, s: &fakeStream{r: r, p: p, null: true}}
 	null.s.render = func(delay time.Duration, _ time.Time) { e.Render(bus, delay) }
+	// The element's volume is the player's before its pipeline starts,
+	// which SetVolume only keeps.
+	e.SetVolume(volume)
 	e.SetSinks(sink, null)
 	e.StartPlaying()
 	e.StartTicking()
@@ -277,15 +280,16 @@ func (r *Runtime) elementAudioHost(set func(string, func(c wjs.FunctionCall) (wj
 		return nil
 	}
 	secs := func(s float64) time.Duration { return time.Duration(s*1e6) * time.Microsecond }
-	// mediaAudio(file, report) is the id of a renderer of the audio of
-	// file, a media element's, 0 for none; report(ended, error) tells of
-	// the end of the audio heard and of a failed decode.
+	// mediaAudio(file, volume, report) is the id of a renderer of the
+	// audio of file, a media element's, at volume, 0 for none;
+	// report(ended, error) tells of the end of the audio heard and of a
+	// failed decode.
 	set("mediaAudio", func(c wjs.FunctionCall) (wjs.Value, error) {
 		mf := r.media[int(num(c, 0))]
 		if mf == nil {
 			return r.val(0), nil
 		}
-		ea := r.newElementAudio(mf.f, c.Argument(1).Keep())
+		ea := r.newElementAudio(mf.f, float32(num(c, 1)), c.Argument(2).Keep())
 		if ea == nil {
 			return r.val(0), nil
 		}
