@@ -49,6 +49,34 @@ func TestCollectKeepsDocument(t *testing.T) {
 	}
 }
 
+// TestCollectKeepsAttrNamespaces checks that an attribute set in a
+// namespace keeps its prefix and namespace through collections, each of
+// which frees the memory the document was in before.
+func TestCollectKeepsAttrNamespaces(t *testing.T) {
+	p := openLive(t, `<body><div id=box></div><p id=a></p></body>`)
+	a := p.ElementByID("a")
+	if err := a.SetAttrNS("urn:x", "x", "k", "v"); err != nil {
+		t.Fatal(err)
+	}
+	const want = `<p id="a" x:k="v"></p>`
+	if got := a.OuterHTML(); got != want {
+		t.Fatalf("before Collect: %s, want %s", got, want)
+	}
+	box := p.ElementByID("box")
+	for range 4 {
+		if err := box.SetInnerHTML(strings.Repeat(`<p class=a title="some title">some text</p>`, 200)); err != nil {
+			t.Fatal(err)
+		}
+		p.Collect()
+	}
+	if got := a.OuterHTML(); got != want {
+		t.Fatalf("after Collect: %s, want %s", got, want)
+	}
+	if v, ok := a.AttrNS("urn:x", "k"); !ok || v != "v" {
+		t.Fatalf("AttrNS: %q %v", v, ok)
+	}
+}
+
 func TestCollectReclaims(t *testing.T) {
 	p := openLive(t, `<body><div id=box></div></body>`)
 	box := p.ElementByID("box")

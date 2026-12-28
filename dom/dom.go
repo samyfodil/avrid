@@ -113,7 +113,10 @@ type attrExt struct {
 	Prefix, PrefixLen uint32
 }
 
-const attrSize = uint32(unsafe.Sizeof(Attr{}))
+const (
+	attrSize    = uint32(unsafe.Sizeof(Attr{}))
+	attrExtSize = uint32(unsafe.Sizeof(attrExt{}))
+)
 
 type Document struct {
 	Mem   *pagemem.Memory
@@ -737,7 +740,7 @@ func (d *Document) AttrExt(ns Namespace, url, prefix, local []byte) uint32 {
 	if ns != NSOther && string(prefix) == string(defaultPrefix(ns, local)) {
 		return 0
 	}
-	r := d.arena.Alloc(uint32(unsafe.Sizeof(attrExt{})), 4)
+	r := d.arena.Alloc(attrExtSize, 4)
 	*(*attrExt)(d.ptr(r)) = attrExt{d.arena.Bytes(url), uint32(len(url)), d.arena.Bytes(prefix), uint32(len(prefix))}
 	return r
 }

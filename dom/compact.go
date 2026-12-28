@@ -153,6 +153,11 @@ func (d *Document) Compact(to, scratch *pagemem.Arena, roots []Ref) func(Ref) Re
 				for i := range c {
 					a := (*Attr)(d.ptr(r + i*attrSize))
 					a.Name, a.Value = bytes(a.Name, a.NameLen), bytes(a.Value, a.ValueLen)
+					if a.Ext != 0 {
+						e := *(*attrExt)(d.ptr(a.Ext))
+						a.Ext = to.Alloc(attrExtSize, 4)
+						*(*attrExt)(d.ptr(a.Ext)) = attrExt{bytes(e.URL, e.URLLen), e.URLLen, bytes(e.Prefix, e.PrefixLen), e.PrefixLen}
+					}
 				}
 				np.attrs = r
 			}
