@@ -5,7 +5,7 @@ go 1.27.0
 require (
 	github.com/samyfodil/avrid v0.4.0
 	github.com/samyfodil/avrid/host v0.4.0
-	github.com/samyfodil/warp v0.3.1-0.20261227031758-9c129680196d
+	github.com/samyfodil/warp v0.4.0
 	golang.org/x/tools v0.53.0
 )
 
