@@ -140,6 +140,9 @@ type Options struct {
 	Navigation func(Navigation) error
 	// Dialog answers the dialogs pages open, as js.Options.Dialog has it.
 	Dialog func(kind, message, text string) (string, bool)
+	// Print is called as a page prints with window.print(), as
+	// js.Options.Print has it: the program prints by its own means.
+	Print func()
 	// Error takes the errors of the pages' scripts that are not caught,
 	// and the tab's own; nil sends them to Console.
 	Error func(error)

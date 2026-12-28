@@ -131,6 +131,12 @@ type Options struct {
 	// Nil dismisses each, as Chrome with no one to answer, an alert going
 	// to Console at level "alert".
 	Dialog func(kind, message, text string) (string, bool)
+	// Print is called as a script prints its document or a frame's with
+	// window.print(), between the beforeprint and afterprint events, on
+	// the page's goroutine, which waits for it. avrid lays out no pages
+	// and applies no @media print rules: the program prints by its own
+	// means. Nil prints nothing, the events still firing.
+	Print func()
 	// Error takes the exceptions scripts throw and do not catch, and the
 	// scripts that fail to load. Nil sends them to Console as errors.
 	Error func(error)
@@ -533,6 +539,10 @@ type Runtime struct {
 	// loadDue once an image or style sheet that delayed the load event is
 	// done, for it to look again as the task ends.
 	loadPolled, loadDue bool
+	// postLoad is set once the load event and pageshow are done, and
+	// printLoaded while a print() called before waits for them; printing
+	// while the printing steps run.
+	postLoad, printLoaded, printing bool
 	// started is set once a script has run: from then on, scripts put in
 	// the document run.
 	started bool
@@ -1523,6 +1533,11 @@ func (r *Runtime) loadWhenReady(later bool) {
 		r.page.EndRestore()
 		r.page.Window().Dispatch(&page.Event{Type: "pageshow", Bubbles: true, Cancelable: true, Trusted: true, TargetDocument: true})
 		r.call(r.loadedHook)
+		r.postLoad = true
+		if r.printLoaded {
+			r.printLoaded = false
+			r.print()
+		}
 	})
 	r.fired = true
 	if r.onLoaded != nil {

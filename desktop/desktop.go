@@ -108,6 +108,12 @@ type Options struct {
 	// runs on the page's goroutine, as OnBeforeClose does, as well as
 	// the page getting the drop, and runtime.OnDrop's callbacks.
 	OnDrop func(ctx context.Context, x, y float64, data DragData)
+	// OnPrint is called as the frontend prints with window.print(),
+	// between its beforeprint and afterprint events, on the page's
+	// goroutine, which waits for it, as OnDrop runs. avrid lays out no
+	// pages for a printer: the app prints by its own means, such as a
+	// screenshot of the window or a document of its own.
+	OnPrint func(ctx context.Context)
 	// Menu is the menu bar of the app's windows: nil gives macOS's App,
 	// Edit and Window menus there, which a Mac app has, and none
 	// elsewhere; an empty one none. On macOS its first menu is the
@@ -202,7 +208,7 @@ func New(opt Options) (*App, error) {
 	a.icon = decodeIcon(a, "icon", opt.Icon)
 	a.main = a.newWindow(WindowOptions{Title: opt.Title, Width: opt.Width, Height: opt.Height,
 		MinWidth: opt.MinWidth, MinHeight: opt.MinHeight, MaxWidth: opt.MaxWidth, MaxHeight: opt.MaxHeight,
-		Frameless: opt.Frameless, OnBeforeClose: opt.OnBeforeClose, OnDrop: opt.OnDrop})
+		Frameless: opt.Frameless, OnBeforeClose: opt.OnBeforeClose, OnDrop: opt.OnDrop, OnPrint: opt.OnPrint})
 	menu := opt.Menu
 	if menu == nil {
 		menu = defaultMenu()
@@ -376,6 +382,9 @@ func (a *App) tabOptions(w *Window) browser.Options {
 	}
 	if a.native && opt.Dialog == nil {
 		opt.Dialog = w.pageDialog
+	}
+	if fn := w.opt.OnPrint; fn != nil && opt.Print == nil {
+		opt.Print = func() { fn(w.ctx) }
 	}
 	opt.Bindings = a.bindings(w)
 	maps.Copy(opt.Bindings, a.opt.Browser.Bindings)

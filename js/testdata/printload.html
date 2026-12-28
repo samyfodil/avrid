@@ -1,0 +1,34 @@
+<!doctype html><meta charset="utf-8">
+<iframe id="f" srcdoc="<script>addEventListener('beforeprint', () => parent.seen.push('frame beforeprint'))</script>"></iframe>
+<script>
+// print() while the document loads: once the load event and pageshow are
+// done, beforeprint fires once, however many calls there were. A frame's
+// print() prints it alone, and a frame sandboxed without allow-modals does
+// not print.
+var seen = [];
+addEventListener('beforeprint', () => {
+	seen.push(`beforeprint ${document.readyState}`);
+	Promise.resolve().then(() => seen.push('microtask queued in beforeprint'));
+});
+onbeforeprint = () => seen.push('onbeforeprint');
+addEventListener('load', () => seen.push('load'));
+addEventListener('pageshow', () => seen.push('pageshow'));
+seen.push(`print() while loading returns ${print()}`);
+print();
+seen.push('print() again while loading');
+onload = () => setTimeout(() => {
+	seen.push('after load');
+	f.contentWindow.print();
+	seen.push("the frame's print() returned");
+	const g = document.createElement('iframe');
+	g.sandbox = 'allow-scripts allow-same-origin';
+	g.srcdoc = "<script>addEventListener('beforeprint', () => parent.seen.push('sandboxed frame beforeprint'))<\/script>";
+	g.onload = () => {
+		g.contentWindow.print();
+		seen.push("the sandboxed frame's print() returned");
+		window.result = seen.join('\n');
+		console.log(JSON.stringify(window.result));
+	};
+	document.body.append(g);
+});
+</script>

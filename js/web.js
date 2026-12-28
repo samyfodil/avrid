@@ -1659,10 +1659,10 @@ replaceable('offscreenBuffering', () => true);
 Object.defineProperty(g, 'offscreenBuffering', { enumerable: false });
 
 // What a window does that a page shown in a browser's own window may not
-// have it do: move or resize that window, or print; it may close a window
-// a script opened, open one, a popup, where its host has tabs to open,
-// open a page in its own place, find text and draw frames under their old
-// names.
+// have it do: move or resize that window; it may print, by the host's own
+// means, close a window a script opened, open one, a popup, where its host
+// has tabs to open, open a page in its own place, find text and draw frames
+// under their old names.
 {
 	const raf = g.requestAnimationFrame, caf = g.cancelAnimationFrame;
 	const ops = {
@@ -1672,7 +1672,7 @@ Object.defineProperty(g, 'offscreenBuffering', { enumerable: false });
 		resizeBy(x, y) { argsNeeded('Window', 'resizeBy', 2, arguments.length); },
 		close() { h.closeWindow(h.window()); },
 		stop() {},
-		print() {},
+		print() { h.print(); },
 		captureEvents() {},
 		releaseEvents() {},
 		open() {

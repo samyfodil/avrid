@@ -426,6 +426,12 @@ and the mouse, painting the selection and the caret, formatting by `execCommand`
 I and U, undo and redo, copy, cut and paste, and drag and drop. A gap remains: a frame with no
 `src` is not laid out (docs/automation.md, Editing).
 
+`window.print()` fires `beforeprint` at the window and its frames' as Chrome does, at once, or
+after the load event and `pageshow` for the calls made while the document loads, then calls the
+program's hook (`browser.Options.Print`, a desktop app's `OnPrint`) and fires `afterprint`, which
+headless Chrome, printing nothing, never fires. avrid lays out no pages for a printer and applies
+no `@media print` rules: a program prints by its own means, a screenshot for one.
+
 ### Loading
 
 - Web fonts load as the text that needs them is first laid out, before the first paint. There is

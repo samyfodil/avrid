@@ -420,6 +420,10 @@ func (r *Runtime) webHost() wjs.Value {
 		return r.vm.ToValue(append([]string{ua, Platform()}, langs...))
 	})
 	set("secure", func(c wjs.FunctionCall) (wjs.Value, error) { return r.vm.ToValue(r.secure()) })
+	set("print", func(c wjs.FunctionCall) (wjs.Value, error) {
+		r.print()
+		return wjs.Value{}, nil
+	})
 	set("codeLike", r.codeLike)
 	set("device", func(c wjs.FunctionCall) (wjs.Value, error) {
 		return r.vm.ToValue([]float64{float64(runtime.NumCPU()), DeviceMemory()})

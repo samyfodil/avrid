@@ -1,0 +1,7 @@
+typeof print function, length 0
+beforeprint Event trusted true bubbles false cancelable false at window true
+onbeforeprint
+frame beforeprint
+print() returns undefined
+microtask
+microtask queued in beforeprint

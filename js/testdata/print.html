@@ -1,0 +1,23 @@
+<!doctype html><meta charset="utf-8">
+<iframe id="f" srcdoc="<script>addEventListener('beforeprint', () => { parent.seen.push('frame beforeprint'); console.log('frame beforeprint') }); addEventListener('afterprint', () => console.log('frame afterprint'))</script>"></iframe>
+<script>
+// print() after the load event: beforeprint fires at the window and then
+// its frame's, before print() returns.
+var seen = [];
+addEventListener('beforeprint', e => {
+	seen.push(`beforeprint ${e.constructor.name} trusted ${e.isTrusted} bubbles ${e.bubbles} cancelable ${e.cancelable} at window ${e.target === window}`);
+	console.log('beforeprint');
+	Promise.resolve().then(() => seen.push('microtask queued in beforeprint'));
+});
+addEventListener('afterprint', () => console.log('afterprint'));
+onbeforeprint = () => seen.push('onbeforeprint');
+seen.push(`typeof print ${typeof print}, length ${print.length}`);
+onload = () => setTimeout(() => {
+	Promise.resolve().then(() => seen.push('microtask'));
+	seen.push(`print() returns ${print()}`);
+	setTimeout(() => {
+		window.result = seen.join('\n');
+		console.log(JSON.stringify(window.result));
+	});
+});
+</script>

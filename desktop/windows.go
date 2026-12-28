@@ -44,6 +44,9 @@ type WindowOptions struct {
 	// runs on the page's goroutine, as OnBeforeClose does, as well as
 	// the page getting the drop, and runtime.OnDrop's callbacks.
 	OnDrop func(ctx context.Context, x, y float64, data DragData)
+	// OnPrint is called as the window's page prints, as Options.OnPrint
+	// has it.
+	OnPrint func(ctx context.Context)
 }
 
 // A Window is a window of the app: its first, which Run opens and the

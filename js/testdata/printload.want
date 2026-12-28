@@ -1,0 +1,12 @@
+print() while loading returns undefined
+print() again while loading
+load
+pageshow
+beforeprint complete
+microtask queued in beforeprint
+onbeforeprint
+frame beforeprint
+after load
+frame beforeprint
+the frame's print() returned
+the sandboxed frame's print() returned
