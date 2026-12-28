@@ -1,0 +1,36 @@
+# Chrome 143.0.7499.169's output for each clip, played by an <audio> element with no output
+# device into createMediaElementSource and an AudioWorklet that records its channels discretely,
+# in an AudioContext at the element's rate, on x86-64; captured from the first non-silent frame
+# to the last. The over clips are a square wave and a sine beyond full scale, which Chrome clips
+# for AAC and Vorbis and not for Opus or float WAV.
+# Each line: the clip, from package audio; its rate, channels and frames; and the SHA-256 of
+# the frames as float32 little-endian, channel by channel.
+../js/testdata/media-half.wav 48000 1 23999 b94a88ccebfd36c5c7a6accd84013867fe6fec85efc2fcf0c25b972e363745b9
+testdata/over.wav 48000 1 2399 525e8d69be5a549149648b34300da9ee5d454b3f56a20954ff6014356e6e77ca
+../js/testdata/media/audio/a.flac 44100 1 48509 db3744519c5286ca04d14339546777deb6525c9337abdf52467e594fb024a126
+../js/testdata/media/audio/a.oga 44100 1 48509 db3744519c5286ca04d14339546777deb6525c9337abdf52467e594fb024a126
+testdata/flac.mp4 44100 1 48509 db3744519c5286ca04d14339546777deb6525c9337abdf52467e594fb024a126
+testdata/flac.mka 44100 1 13229 cf370b95d3136a2e1469a6791e4326db192d2d3eeae197ff077ec127a7a11f1f
+../js/testdata/media/audio/cbr.mp3 44100 1 48510 6e38cc26b6d70d439994e1f5e42e319bb81d02eb45cda16a22075146fe71b178
+../js/testdata/media/audio/vbr.mp3 44100 1 48510 efedfef1fb54a4f483a0529889279780f09ce2cd5496014aba89a8719d66fde1
+testdata/m22.mp3 22050 1 13230 640f1815d5583f55a83bdcc3520ed661c478bd5854d4693f81caddd9191cbb07
+testdata/junk.mp3 44100 2 13793 e7eb54ea8a1296db8719ec310b5c7b15cc8f1ec5761a4be0e46e968911814533
+../js/testdata/media/audio/a.aac 44100 1 49728 6b19c9a9cbed3e9bf17b31d39497190b7dc865da3af6cadb9f469bce4d3a9ce3
+../js/testdata/media/audio/n.aac 22050 1 67584 0f27b017a1cab16ad1ed9472fdc666c4109cf18300370e912d44e707bc5ccd1e
+testdata/lavf44m.m4a 44100 1 5120 9e0bfa7b40326466eaca22a1fb23c11338445b217aa72ed58b336ef48fa29109
+testdata/itun44m.m4a 44100 1 5056 b816acae8821268684c05a8ff9074f7dae1d4718472e155a4bde453a5ee8be97
+testdata/edit1500.m4a 44100 1 3620 00a4c942efea4bae2265d88f29dc072a3b929da92f61f26feb87038dccc84acb
+testdata/he22m.m4a 22050 2 8128 57cd395c3a8652cc0737ae54d79a450d12d255d8e8a2b8ea3ca2632eb649e0d1
+testdata/he44s.m4a 44100 2 12224 1a709508f8da56031da08469ea52f05fb068b18b83739b8b90e884c31e54eeeb
+testdata/over.m4a 44100 1 11200 3e70cd19e593025a536bd0cc00c3ba0104eba3f6e74b37e7632c691a88430e36
+../js/testdata/media/audio/a.ogg 44100 1 48704 9efb5b29e6e8d059a35a468e57b40c8b644c0fdf4aa31cfeed52449143cf4f4c
+testdata/c5_44k_q7.ogg 44100 5 5376 cc2b5e7f551402ec0198304f9389afe99a74cea3a54438f7c1124396bd37562a
+testdata/c6_48k_q8.webm 48000 6 4864 40648bd18733ad317f02692b3a56721bc97a2af28adc23379fc801c8b1e7b202
+testdata/over.ogg 44100 1 11136 09b88e298888fa1a84d52d7426616c4dffae9140b0660014fd9b77a856fb4288
+../js/testdata/media/audio/a.opus 48000 1 52488 e0bc46a4e75ba4b988f44ed6d4474aafa821ad03ace42d0cecf94fb9d4dc01b2
+testdata/short.opus 48000 1 17448 31f169c0cc40516b170090c18f3f681fba163d3e621d075744876c45ec260bba
+testdata/st.opus 48000 2 28488 87146af4709ecc1cfd505385c5bd9752977df5e7cfe03741e9c1eb71f05ae2e1
+testdata/stopus.webm 48000 2 28800 25868178af3be0d679e508b18f7cdf81b41cfb9c041bb0b79ae1d82aa64560f8
+testdata/opus.mp4 48000 2 8016 97bfaa165407c11031143db434d3104b2ef3fc028786fcf2f578761839163e91
+testdata/opusedit.mp4 48000 2 6368 0c845bd94ff321fc241a164bf811e8f5099f2ed0bdc3f2dfb4527e2559f8a136
+testdata/over.opus 48000 1 11688 b310e81493c0184a77f19e45184ae6bd6cd76b8cfbd0ee44fc4b10b62696e6c9

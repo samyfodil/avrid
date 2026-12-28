@@ -1,0 +1,45 @@
+<!doctype html><body style="margin:0"><div style="width:100px;height:100px"></div><script>
+// An element of each codec played into createMediaElementSource and a
+// ScriptProcessorNode, in a context at its rate: its time at the end, and
+// whether the frames from the first not silent to the last are as many
+// as Chrome's renderer gives, to a quantum or two the processor misses in
+// Chrome at the start or the end.
+const lines = [];
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const clips = [['media-half.wav', 48000, 23999], ['media/audio/a.flac', 44100, 48509],
+  ['media/audio/a.oga', 44100, 48509], ['media/audio/cbr.mp3', 44100, 48510],
+  ['media/audio/a.aac', 44100, 49728], ['media/audio/a.ogg', 44100, 48704],
+  ['media/audio/a.opus', 48000, 52488]];
+async function play(clip, rate, frames) {
+  const ctx = new AudioContext({sampleRate: rate});
+  const a = new Audio(clip);
+  const src = ctx.createMediaElementSource(a);
+  const sp = ctx.createScriptProcessor(1024, 1, 1);
+  let i = 0, first = -1, last = -1;
+  sp.onaudioprocess = e => {
+    for (const v of e.inputBuffer.getChannelData(0)) {
+      if (v !== 0) {
+        if (first < 0) first = i;
+        last = i;
+      }
+      i++;
+    }
+  };
+  src.connect(sp);
+  sp.connect(ctx.destination);
+  const ended = new Promise(r => a.onended = r);
+  await ctx.resume();
+  await a.play();
+  await ended;
+  await sleep(600);
+  const span = last - first + 1;
+  lines.push(`${clip} ${a.currentTime} ${a.duration} ${span <= frames && span > frames - 1024}`);
+  await ctx.close();
+}
+async function run() {
+  for (const [clip, rate, frames] of clips) await play(clip, rate, frames);
+}
+document.body.onclick = () => run().then(() => { window.result = lines.join('\n'); window.done = true; },
+  e => { window.result = 'error ' + e; window.done = true; });
+window.result = 'not run';
+</script>

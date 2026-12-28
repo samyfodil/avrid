@@ -1,6 +1,7 @@
 package audio
 
 import (
+	"bytes"
 	"math"
 	"sync"
 	"time"
@@ -48,6 +49,10 @@ type ElementRenderer struct {
 	stamped int64
 	delayed bool
 	held    media.Frame
+	// clip is whether its decoder's samples are planar float, which
+	// AudioBuffer::ReadFrames clips, into clipped.
+	clip    bool
+	clipped [][]float32
 
 	algo  *RendererAlgorithm
 	clock *mediaClock
@@ -78,7 +83,7 @@ func ElementParams(cfg DecoderConfig, hw Params) Params {
 // it calls outside its lock, tells of the end of the audio played or of
 // a failed decode.
 func NewElementRenderer(f *media.File, ti int, hw Params, now func() time.Time, notify func(ended bool, err error)) (*ElementRenderer, error) {
-	dec, cfg, err := NewPacketDecoder(&f.Tracks[ti])
+	dec, cfg, err := newPlaybackDecoder(f, ti, hw.Channels)
 	if err != nil {
 		return nil, err
 	}
@@ -87,7 +92,8 @@ func NewElementRenderer(f *media.File, ti int, hw Params, now func() time.Time, 
 	}
 	e := &ElementRenderer{
 		now: now, f: f, track: ti, dec: dec, cfg: cfg, p: ElementParams(cfg, hw),
-		delayed: f.Tracks[ti].Codec == media.Vorbis, volume: 1, realNeedsStart: true,
+		delayed: f.Tracks[ti].Codec == media.Vorbis, clip: planarFloat(f.Tracks[ti].Codec),
+		volume: 1, realNeedsStart: true,
 		algo: NewRendererAlgorithm(DefaultAlgorithmParams), notify: notify,
 	}
 	e.algo.Initialize(cfg.Channels, cfg.Rate, e.p.Frames, f.Tracks[ti].Encrypted)
@@ -139,6 +145,19 @@ func (e *ElementRenderer) Seek(t time.Duration) {
 // seekIndex is the packet a seek to t decodes from, as av_seek_frame
 // with AVSEEK_FLAG_BACKWARD finds it: the last at or before t.
 func (e *ElementRenderer) seekIndex(t time.Duration) int {
+	// FFmpegDemuxer::SeekInternal seeks Opus its seek preroll early, the
+	// 80 ms FFmpeg's Ogg demuxer sets and WebM's SeekPreRoll carries, and
+	// MP3 within its first frame to the start.
+	switch e.f.Tracks[e.track].Codec {
+	case media.Opus:
+		if e.f.Container == "ogg" || e.f.Container == "webm" {
+			t = max(0, t-80*time.Millisecond)
+		}
+	case media.MP3:
+		if t < framesToTime(1152, e.cfg.Rate) {
+			t = 0
+		}
+	}
 	at := 0
 	for i := range e.f.Frames {
 		fr := &e.f.Frames[i]
@@ -410,35 +429,38 @@ func (e *ElementRenderer) fill() {
 
 // decodeNext decodes the track's next packet and queues what
 // HandleDecodedBuffer_Locked keeps of it, or marks the end of the
-// stream: a packet that fails ends it too, after what it gave, as the
-// decoder's error stops the pipeline.
+// stream. A packet that fails before it gives a frame fails the decoder,
+// as avcodec_send_packet's error does FFmpegAudioDecoder, and ends the
+// stream; one that fails later keeps the frames before, and decoding goes
+// on, as FFmpegDecodingLoop does with continue_on_decoding_errors.
 func (e *ElementRenderer) decodeNext() {
+	mp3 := e.f.Container == "mp3"
 	for e.next < len(e.f.Frames) {
 		fr := &e.f.Frames[e.next]
 		e.next++
 		if fr.Track != e.track {
 			continue
 		}
-		// A packet that fails gives the frames decoded before it failed,
-		// as FFmpegDecodingLoop hands them on before its error.
-		planes, err := e.dec.Decode(fr.Data)
-		if len(planes) > 0 && len(planes) != e.cfg.Channels {
-			e.decodeErr = true
-			break
+		pkt := fr.Data
+		if mp3 {
+			// FFmpegDemuxerStream::EnqueuePacket drops an MP3 packet whose
+			// header MPEG1AudioStreamParser does not take, and the zeros
+			// before it.
+			if pkt = bytes.TrimLeft(pkt, "\x00"); !mpegFrame(pkt) {
+				continue
+			}
 		}
+		planes, err := e.dec.Decode(pkt)
 		frames := 0
 		if len(planes) > 0 {
 			frames = len(planes[0])
 		}
-		lo, hi, ts, ok := e.trim(fr, frames)
-		if ok {
-			e.queue(planes, lo, hi, ts)
-		}
-		if err != nil {
+		if err != nil && frames == 0 || len(planes) > 0 && len(planes) != e.cfg.Channels {
 			e.decodeErr = true
 			break
 		}
-		if ok {
+		if lo, hi, ts, ok := e.trim(fr, frames); ok {
+			e.queue(planes, lo, hi, ts)
 			return
 		}
 	}
@@ -507,7 +529,15 @@ func (e *ElementRenderer) queue(planes [][]float32, lo, hi int, ts time.Duration
 	if e.first == noTime {
 		e.first = ts
 	}
-	if lo > 0 || hi < len(planes[0]) {
+	if e.clip {
+		if len(e.clipped) == 0 {
+			e.clipped = make([][]float32, len(planes))
+		}
+		for c, p := range planes {
+			e.clipped[c] = clip(e.clipped[c][:0], p[lo:hi])
+		}
+		planes, lo, hi = e.clipped, 0, hi-lo
+	} else if lo > 0 || hi < len(planes[0]) {
 		cut := make([][]float32, len(planes))
 		for c, p := range planes {
 			cut[c] = p[lo:hi]
@@ -515,4 +545,29 @@ func (e *ElementRenderer) queue(planes [][]float32, lo, hi int, ts time.Duration
 		planes = cut
 	}
 	e.algo.EnqueueBuffer(planes, hi-lo, ts)
+}
+
+// planarFloat is whether FFmpeg's decoder for codec c, as Chrome builds it,
+// gives planar float samples: its AAC and Vorbis.
+func planarFloat(c media.Codec) bool {
+	return c == media.MPEG4AAC || c == media.MPEG2AAC || c == media.Vorbis
+}
+
+// clip appends src to dst as AudioBuffer::ReadFrames reads planar float
+// samples, through Float32SampleTypeTraits::FromFloat: clamped to
+// [-1, 1], and NaN as 0. It leaves interleaved ones, which
+// AudioBus::FromInterleavedPartial takes through ToFloat, as they are.
+func clip(dst, src []float32) []float32 {
+	for _, v := range src {
+		switch {
+		case v != v:
+			v = 0
+		case v > 1:
+			v = 1
+		case v < -1:
+			v = -1
+		}
+		dst = append(dst, v)
+	}
+	return dst
 }

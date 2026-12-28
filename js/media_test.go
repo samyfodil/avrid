@@ -172,3 +172,5 @@ func TestAudioContextChrome(t *testing.T) { chromeDrive(t, "audiocontext") }
 // output: the time the audio clock gives, held back by the output's
 // delay, through pause, rate changes, seeks, the end, loops and muting.
 func TestMediaAudioChrome(t *testing.T) { chromeDrive(t, "mediaaudio") }
+
+func TestMediaCodecsChrome(t *testing.T) { chromeDrive(t, "mediacodecs") }

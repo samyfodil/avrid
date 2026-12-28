@@ -71,6 +71,14 @@ type opusDecoder struct {
 // newOpus opens libopus_decode_init's decoder, from the OpusHead an Ogg
 // or WebM track carries or the one mov_read_dops makes of MP4's dOps.
 func newOpus(t *media.Track) (PacketDecoder, DecoderConfig, error) {
+	d, cfg, err := openOpus(t)
+	if err != nil {
+		return nil, cfg, err
+	}
+	return &opusDecoder{d: d, out: make([][]float32, d.Channels())}, cfg, nil
+}
+
+func openOpus(t *media.Track) (*opus.Decoder, DecoderConfig, error) {
 	head := t.Private
 	if len(head) > 0 && head[0] == 0 {
 		h, err := opus.OpusHead(head)
@@ -83,8 +91,7 @@ func newOpus(t *media.Track) (PacketDecoder, DecoderConfig, error) {
 	if err != nil {
 		return nil, DecoderConfig{}, err
 	}
-	o := &opusDecoder{d: d, out: make([][]float32, d.Channels())}
-	return o, DecoderConfig{Rate: 48000, Channels: d.Channels(), Skip: d.PreSkip()}, nil
+	return d, DecoderConfig{Rate: 48000, Channels: d.Channels(), Skip: d.PreSkip()}, nil
 }
 
 func (o *opusDecoder) Decode(pkt []byte) ([][]float32, error) {
@@ -103,6 +110,38 @@ func (o *opusDecoder) Decode(pkt []byte) ([][]float32, error) {
 }
 
 func (o *opusDecoder) Reset() { o.d.Reset() }
+
+// opusFloat is FFmpeg's libopus wrapper as Chrome's FFmpegAudioDecoder
+// opens it to play: asking for float samples, which
+// opus_multistream_decode_float gives without the 16-bit API's soft clip.
+type opusFloat struct{ d *opus.Decoder }
+
+func (o opusFloat) Decode(pkt []byte) ([][]float32, error) { return o.d.DecodeFloat(pkt) }
+
+func (o opusFloat) Reset() { o.d.Reset() }
+
+// newPlaybackDecoder opens the decoder of track ti of f as Chrome's
+// FFmpegAudioDecoder does for playback to an output of outChannels
+// channels, with the configuration avformat_find_stream_info gives the
+// stream. Its Opus gives float samples, with phase inversion off for a
+// mono output, as ConfigureDecoder sets apply_phase_inv; the other codecs
+// decode as for decodeAudioData.
+func newPlaybackDecoder(f *media.File, ti, outChannels int) (PacketDecoder, DecoderConfig, error) {
+	t := &f.Tracks[ti]
+	if t.Codec == media.Opus {
+		d, cfg, err := openOpus(t)
+		if err != nil {
+			return nil, cfg, err
+		}
+		d.DisablePhaseInversion(outChannels == 1)
+		return opusFloat{d}, cfg, nil
+	}
+	dec, cfg, err := NewPacketDecoder(t)
+	if p, ok := dec.(prober); ok && err == nil {
+		cfg, err = p.probe(f, ti)
+	}
+	return dec, cfg, err
+}
 
 // prober is a decoder whose configuration, as avformat_find_stream_info
 // leaves the stream's parameters, depends on the track's first packets:
