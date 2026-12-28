@@ -92,6 +92,51 @@ func floatBytes(f []float32) []byte {
 	return b
 }
 
+// TestInBandHeaders sends the headers again among the packets, the
+// identification header with another rate: the decoder starts over with
+// it, as vorbis_decode_frame does, but skips no first frame again.
+func TestInBandHeaders(t *testing.T) {
+	private, pkts := clip(t, "s22k_q2.ogg")
+	want := floatBytes(decodeAll(t, private, pkts))
+	h, _ := splitHeaders(private)
+	id := bytes.Clone(h[0].mem[:h[0].size/8])
+	binary.LittleEndian.PutUint32(id[12:], 32000)
+	d, err := NewDecoder(private)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range pkts[:5] {
+		if _, err := d.Decode(p); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for i, p := range [][]byte{id, h[1].mem[:h[1].size/8], h[2].mem[:h[2].size/8]} {
+		if planes, err := d.Decode(p); err != nil || planes != nil {
+			t.Fatalf("header %d: %v", i, err)
+		}
+	}
+	if d.Rate() != 32000 {
+		t.Errorf("rate %d after the header, want 32000", d.Rate())
+	}
+	var got []float32
+	first := 0
+	for i, p := range pkts {
+		planes, err := d.Decode(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, c := range planes {
+			got = append(got, c...)
+		}
+		if i == 0 {
+			first = len(got)
+		}
+	}
+	if first == 0 || !bytes.Equal(floatBytes(got[first:]), want) {
+		t.Error("decoding after headers in the stream differs")
+	}
+}
+
 // TestReset decodes a clip again after Reset, as from its start.
 func TestReset(t *testing.T) {
 	private, pkts := clip(t, "s44k_q4.ogg")
