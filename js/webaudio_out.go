@@ -40,6 +40,8 @@ type realtime struct {
 	stream audio.Stream
 	report wjs.Value
 
+	process wjs.Value
+
 	// Guarded by h.mu: whether the output runs, whether it renders on
 	// the fake output, whether a resume waits for a render, the ended
 	// sources and failure to report, and whether a report is posted.
@@ -64,9 +66,20 @@ func (o *realtime) Render(out []float32, delay time.Duration, at time.Time) {
 			o.ended = append(o.ended, id)
 		}
 	}
+	var events [][2]int
+	for _, e := range o.ctx.Events() {
+		if id, ok := h.nodes[e.Node]; ok {
+			events = append(events, [2]int{id, e.Index})
+		}
+	}
 	post := !o.posted && (o.unpause || len(o.ended) > 0)
 	o.posted = o.posted || post
 	h.mu.Unlock()
+	// ScriptProcessorHandler::Process posts each audioprocess event in a
+	// task of its own.
+	for _, e := range events {
+		o.post(func() { o.r.call(o.process, o.r.val(e[0]), o.r.val(e[1])) })
+	}
 	if post {
 		o.post(o.deliver)
 	}
@@ -265,10 +278,11 @@ func (r *Runtime) realtimeHost(set func(string, func(c wjs.FunctionCall) (wjs.Va
 		frames := audio.BufferFrames(audio.Latency{Category: int(num(c, 0)), Seconds: num(c, 1)}, rate, p)
 		return r.val([]any{rate, frames, p.Channels}), nil
 	})
-	// waRealtime(context, frames, report) gives context, made by
+	// waRealtime(context, frames, report, process) gives context, made by
 	// waContext, an output of buffers of frames, which calls report with
 	// the ids of the sources that ended and whether a render answered a
-	// resume.
+	// resume, and process with a ScriptProcessorNode's id and buffer index
+	// for each audioprocess event.
 	set("waRealtime", func(c wjs.FunctionCall) (wjs.Value, error) {
 		h.mu.Lock()
 		defer h.mu.Unlock()
@@ -279,7 +293,7 @@ func (r *Runtime) realtimeHost(set func(string, func(c wjs.FunctionCall) (wjs.Va
 		}
 		hw, dev := r.outputParams()
 		p := audio.Params{Rate: int(ctx.SampleRate()), Channels: 2, Frames: int(num(c, 1)), MinFrames: hw.MinFrames, MaxFrames: hw.MaxFrames}
-		o := &realtime{r: r, h: h, ctx: ctx, params: p, dev: dev, report: c.Argument(2).Keep()}
+		o := &realtime{r: r, h: h, ctx: ctx, params: p, dev: dev, report: c.Argument(2).Keep(), process: c.Argument(3).Keep()}
 		o.dest = audio.NewDestination(ctx, p.Channels, p.Frames)
 		if h.outputs == nil {
 			h.outputs = map[int]*realtime{}

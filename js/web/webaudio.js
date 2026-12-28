@@ -142,10 +142,11 @@ class BaseAudioContext extends g.EventTarget {
 		super();
 		const id = h.waContext(init.channels, init.length, init.rate);
 		const c = { self: this, id: id[0], rate: init.rate, length: init.length, offline: init.offline, state: 'suspended',
-			started: false, suspends: new Map(), complete: null, frame: 0, sinkId: '' };
+			started: false, suspends: new Map(), complete: null, frame: 0, sinkId: '', frames: init.frames, processors: new Map() };
 		contexts.set(this, c);
 		handles.register(this, id[0]);
-		if (!init.offline) h.waRealtime(c.id, init.frames, (ended, unpaused) => report(c, ended, unpaused));
+		if (!init.offline)
+			h.waRealtime(c.id, init.frames, (ended, unpaused) => report(c, ended, unpaused), (id, index) => processEvent(c, id, index));
 		c.destination = node(AudioDestinationNode, c, id[1], []);
 		c.maxChannels = init.offline ? init.channels : 2;
 		const l = Object.create(AudioListener.prototype);
@@ -206,19 +207,20 @@ class BaseAudioContext extends g.EventTarget {
 		const pre = exec('createScriptProcessor', 'BaseAudioContext');
 		let size = ulong(bufferSize);
 		const ins = ulong(numberOfInputChannels), outs = ulong(numberOfOutputChannels);
-		if (size === 0) size = 1024;
+		// ScriptProcessorNode::Create: for 0, ChooseBufferSize of the
+		// destination's callback buffer, or 256 offline.
+		if (size === 0) size = c.offline ? 256 : Math.min(16384, Math.max(256, 2 ** Math.trunc(Math.log2(4 * c.frames) + 0.5)));
 		else if (![256, 512, 1024, 2048, 4096, 8192, 16384].includes(size))
 			throw new DOMException(pre + `buffer size (${size}) must be 0 or a power of two between 256 and 16384.`, 'IndexSizeError');
 		if (ins === 0 && outs === 0) throw new DOMException(pre + 'number of input channels and output channels cannot both be zero.', 'IndexSizeError');
 		if (ins > maxChannels) throw new DOMException(pre + `number of input channels (${ins}) exceeds maximum (${maxChannels}).`, 'IndexSizeError');
 		if (outs > maxChannels) throw new DOMException(pre + `number of output channels (${outs}) exceeds maximum (${maxChannels}).`, 'IndexSizeError');
 		const n = Object.create(ScriptProcessorNode.prototype);
-		silent(n, c, 1, 1, Math.max(outs, 1));
+		make(n, c, '', 'script', size, ins, outs);
 		const s = nodeOf(n);
-		s.count = Math.max(ins, 1);
-		s.mode = 'explicit';
-		s.fixedCount = true;
-		s.bufferSize = size;
+		Object.assign(s, { count: ins, mode: 'explicit', fixedCount: true, bufferSize: size, inChannels: ins, outChannels: outs,
+			input: ins ? newBuffer('', ins, size, c.rate) : null, output: outs ? newBuffer('', outs, size, c.rate) : null });
+		c.processors.set(s.id, n);
 		return n;
 	}
 	createStereoPanner() { return new StereoPannerNode(this); }
@@ -484,13 +486,16 @@ api.eventHandlers(OfflineAudioContext.prototype, ['complete']);
 // renders a task's worth of c and goes on in another task, or posts the
 // tasks of a suspend or of the end.
 function render(c) {
-	const [stop, frame, ended] = h.waRender(c.id);
+	const [stop, frame, ended, events] = h.waRender(c.id);
 	for (const id of ended ?? []) {
 		const n = c.sources?.get(id);
 		c.sources?.delete(id);
 		if (n) task(() => api.fireNative(n, new g.Event('ended')));
 	}
-	if (stop === 2) task(() => render(c));
+	// ScriptProcessorHandler::Process waits on an OfflineAudioContext for
+	// each audioprocess event it posts.
+	for (const [id, index] of events ?? []) task(() => processEvent(c, id, index));
+	if (stop === 2 || stop === 3) task(() => render(c));
 	else if (stop === 1) task(() => {
 		const resolve = c.suspends.get(frame);
 		c.suspends.delete(frame);
@@ -498,6 +503,26 @@ function render(c) {
 		if (resolve) resolve();
 	});
 	else task(() => complete(c));
+}
+
+// processEvent is ScriptProcessorHandler::FireProcessEvent and
+// ScriptProcessorNode::DispatchEvent: the node's input buffer index
+// copied into the event's inputBuffer, its outputBuffer cleared, and
+// what that holds after the event copied into its output buffer index.
+// The event's buffers are the same each time, but for one detached.
+function processEvent(c, id, index) {
+	const n = c.processors.get(id);
+	if (!n) return;
+	const s = nodeOf(n);
+	const fresh = (b, ch) => b && of(AudioBuffer, b).channels.some(a => a.length === 0) ? newBuffer('', ch, s.bufferSize, c.rate) : b;
+	s.input = fresh(s.input, s.inChannels);
+	const playbackTime = (h.waFrame(c.id) + s.bufferSize) / c.rate;
+	h.waOp(s.id, 'scriptIn', index, s.input ? bufferID(s.input) : 0, s.output ? bufferID(s.output) : 0);
+	const e = Reflect.construct(g.Event, ['audioprocess', { bubbles: true }], AudioProcessingEvent);
+	state(AudioProcessingEvent).set(e, { inputBuffer: s.input, outputBuffer: s.output, playbackTime });
+	api.fireNative(n, e);
+	s.output = fresh(s.output, s.outChannels);
+	if (s.output) h.waOp(s.id, 'scriptOut', index, bufferID(s.output));
 }
 
 // complete is OfflineAudioContext::FireCompletionEvent.
@@ -884,6 +909,8 @@ class AudioNode extends g.EventTarget {
 			if (o >= s.outs) throw new DOMException(pre + `output index (${o}) exceeds number of outputs (${s.outs}).`, 'IndexSizeError');
 			if (i >= d.ins) throw new DOMException(pre + `input index (${i}) exceeds number of inputs (${d.ins}).`, 'IndexSizeError');
 			if (d.c !== s.c) throw new DOMException(pre + 'cannot connect to an AudioNode belonging to a different audio context.', 'InvalidAccessError');
+			if (s.outChannels === 0)
+				throw new DOMException(pre + 'cannot connect a ScriptProcessorNode with 0 output channels to any destination node.', 'InvalidAccessError');
 			h.waOp(s.id, 'connect', o, d.id, i);
 			return destination;
 		}

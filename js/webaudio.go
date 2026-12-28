@@ -164,13 +164,18 @@ func (r *Runtime) webAudioHost(hostSet func(string, func(c wjs.FunctionCall) (wj
 				h.mu.Lock()
 			}
 		}
-		var ended []any
+		var ended, events []any
 		for _, n := range ctx.Ended() {
 			if id, ok := h.nodes[n]; ok {
 				ended = append(ended, id)
 			}
 		}
-		return r.val([]any{stop, ctx.Frame(), ended}), nil
+		for _, e := range ctx.Events() {
+			if id, ok := h.nodes[e.Node]; ok {
+				events = append(events, []any{id, e.Index})
+			}
+		}
+		return r.val([]any{stop, ctx.Frame(), ended, events}), nil
 	})
 	set("waRendered", func(c wjs.FunctionCall) (wjs.Value, error) {
 		ctx, _ := obj(c, 0).(*audio.Context)
@@ -315,6 +320,8 @@ func (r *Runtime) webAudioHost(hostSet func(string, func(c wjs.FunctionCall) (wj
 			return node(n, p[:]...), nil
 		case "silence":
 			return node(ctx.NewSilence(integer(c, 2), integer(c, 3), integer(c, 4))), nil
+		case "script":
+			return node(ctx.NewScriptProcessor(integer(c, 2), integer(c, 3), integer(c, 4))), nil
 		}
 		return none, nil
 	})
@@ -474,6 +481,21 @@ func (r *Runtime) webAudioHost(hostSet func(string, func(c wjs.FunctionCall) (wj
 			return result(n.SetConvolverBuffer(b))
 		case "normalize":
 			n.SetNormalize(c.Argument(2).ToBoolean())
+		case "scriptIn":
+			in, _ := obj(c, 3).(*audio.Buffer)
+			out, _ := obj(c, 4).(*audio.Buffer)
+			var ind, outd [][]float32
+			if in != nil {
+				ind = in.Data
+			}
+			if out != nil {
+				outd = out.Data
+			}
+			n.ProcessorInput(ai(0), ind, outd)
+		case "scriptOut":
+			if out, ok := obj(c, 3).(*audio.Buffer); ok {
+				n.ProcessorOutput(ai(0), out.Data)
+			}
 		case "panningModel":
 			n.SetPanningModel(ai(0))
 		case "distanceModel":

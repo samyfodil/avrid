@@ -1,0 +1,120 @@
+<!doctype html>
+<title>ScriptProcessorNode</title>
+<body style="height:100vh;margin:0">
+<script>
+// ScriptProcessorNode's audioprocess events: an OfflineAudioContext
+// waits for each, a realtime one posts them, and a buffer's output plays
+// once the next has filled. What is logged of the realtime context does
+// not depend on how late the page runs, but for Chrome skipping a quantum
+// as the page holds a processor's buffers, which its first buffers have
+// not been seen to.
+const out = [];
+const log = s => out.push(s);
+async function offline() {
+  const oc = new OfflineAudioContext(2, 2048, 44100);
+  log('offline size0 ' + oc.createScriptProcessor().bufferSize);
+  const a = oc.createScriptProcessor(256, 0, 1);
+  log('ins0 ' + a.channelCount + ' ' + a.numberOfInputs + ' ' + a.numberOfOutputs);
+  const b = oc.createScriptProcessor(256, 1, 0);
+  log('outs0 ' + b.channelCount + ' ' + b.numberOfInputs + ' ' + b.numberOfOutputs);
+  const c = new OfflineAudioContext(1, 4096, 44100);
+  const src = c.createConstantSource();
+  const sp = c.createScriptProcessor(512, 1, 1);
+  let prevIn, prevOut, n = 0;
+  sp.onaudioprocess = e => {
+    const i = e.inputBuffer, o = e.outputBuffer;
+    log(`event ${n} ${e.playbackTime} ${c.currentTime} ${i.numberOfChannels}x${i.length} ${o.numberOfChannels} ${i === prevIn} ${o === prevOut} ${i.getChannelData(0)[0]} ${o.getChannelData(0)[0]} ${e.isTrusted} ${e.bubbles} ${e.cancelable} ${e.target === sp} ${e instanceof AudioProcessingEvent}`);
+    prevIn = i; prevOut = o;
+    o.getChannelData(0).set(i.getChannelData(0).map((v, k) => v * 0.5 + k / 1e4 + n));
+    o.getChannelData(0)[5] = 99;
+    n++;
+    Promise.resolve().then(() => log(`microtask ${n} ${c.currentTime}`));
+  };
+  src.offset.setValueAtTime(0.25, 0);
+  src.offset.setValueAtTime(0.75, 300 / 44100);
+  src.connect(sp); sp.connect(c.destination); src.start();
+  const r = await c.startRendering();
+  const d = r.getChannelData(0);
+  const nz = [];
+  for (let k = 0; k < d.length; k++) if (d[k] !== 0 && (nz.length === 0 || k % 512 === 0 || k % 512 === 5 || k % 512 === 511)) nz.push(k + ':' + d[k]);
+  log('rendered ' + nz.join(' '));
+  for (const how of ['none', 'in', 'out']) {
+    const c2 = new OfflineAudioContext(1, 2048, 44100);
+    const s2 = c2.createScriptProcessor(256, 1, 1);
+    let k = 0;
+    s2.onaudioprocess = () => k++;
+    if (how === 'in') { const o = c2.createOscillator(); o.connect(s2); o.start(); }
+    if (how === 'out') s2.connect(c2.destination);
+    await c2.startRendering();
+    log(`connected ${how} ${k}`);
+  }
+  try {
+    b.connect(oc.destination);
+  } catch (e) {
+    log(`${e.name}: ${e.message}`);
+  }
+  for (const [ins, outs] of [[0, 1], [2, 2]]) {
+    const c3 = new OfflineAudioContext(2, 1024, 44100);
+    const s3 = c3.createScriptProcessor(256, ins, outs);
+    const m = c3.createConstantSource();
+    m.offset.value = 0.5;
+    m.connect(s3); m.start();
+    let first = '';
+    s3.onaudioprocess = e => {
+      if (first) return;
+      const i = e.inputBuffer, o = e.outputBuffer;
+      first = `${i && i.numberOfChannels} ${i && i.getChannelData(ins - 1)[3]} ${o && o.numberOfChannels}`;
+      if (o) o.getChannelData(o.numberOfChannels - 1).fill(0.125);
+    };
+    s3.connect(c3.destination);
+    const r3 = await c3.startRendering();
+    log(`channels ${ins} ${outs}: ${first} ${r3.getChannelData(0)[600]} ${r3.getChannelData(1)[600]}`);
+  }
+  // Two processors filling in the same quantum, and a suspend.
+  const c4 = new OfflineAudioContext(1, 2048, 44100);
+  const p1 = c4.createScriptProcessor(256, 1, 1), p2 = c4.createScriptProcessor(512, 1, 1);
+  const order = [];
+  p1.onaudioprocess = e => order.push('a' + Math.round(e.playbackTime * 44100));
+  p2.onaudioprocess = e => order.push('b' + Math.round(e.playbackTime * 44100));
+  p1.connect(p2); p2.connect(c4.destination);
+  c4.suspend(1024 / 44100).then(() => { order.push('suspend ' + c4.currentTime * 44100); c4.resume(); });
+  await c4.startRendering();
+  log('order ' + order.join(' '));
+}
+async function realtime() {
+  const c = new AudioContext();
+  log('realtime size0 ' + c.createScriptProcessor().bufferSize + ' ' + c.createScriptProcessor(0, 1, 1).bufferSize);
+  const src = c.createConstantSource();
+  const a = c.createScriptProcessor(1024, 1, 1), b = c.createScriptProcessor(1024, 1, 1);
+  let n = 0;
+  const times = [], heard = [];
+  a.onaudioprocess = e => {
+    const ct = c.currentTime * c.sampleRate, pt = e.playbackTime * c.sampleRate;
+    times.push(`${Math.round(pt - ct)} ${Math.round(pt) % 128} ${e.inputBuffer.getChannelData(0)[1023]}`);
+    e.outputBuffer.getChannelData(0).fill(++n);
+  };
+  const done = new Promise(resolve => {
+    b.onaudioprocess = e => {
+      const d = e.inputBuffer.getChannelData(0);
+      heard.push(`${d[0]}/${d[1023]}`);
+      if (heard.length === 6) resolve();
+    };
+  });
+  src.offset.value = 0.5;
+  src.connect(a); a.connect(b); b.connect(c.destination); src.start();
+  await done;
+  log('times ' + times.slice(0, 6).join(', '));
+  log('heard ' + heard.join(' '));
+  c.close();
+}
+document.addEventListener('mousedown', async () => {
+  try {
+    await offline();
+    await realtime();
+  } catch (e) {
+    log('error ' + e);
+  }
+  window.result = out.join('\n');
+  window.done = true;
+});
+</script>

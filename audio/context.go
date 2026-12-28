@@ -16,6 +16,10 @@ type Context struct {
 	pulled   []*Node
 	suspends map[int]bool
 	ended    []*Node
+	events   []ProcessEvent
+	// held is whether an offline render stopped inside its last quantum
+	// for audioprocess events, as Chrome's waits for them.
+	held     bool
 	waves    [4]*PeriodicWave
 	listener *Listener
 	// mix is the destination's input mixed to the rendered channels, as
@@ -53,8 +57,14 @@ func newContext(channels int, rate float32) *Context {
 // SampleRate is the context's sample rate.
 func (c *Context) SampleRate() float32 { return c.rate }
 
-// Frame is the frame the next render quantum starts at.
-func (c *Context) Frame() int { return c.frame }
+// Frame is the frame the next render quantum starts at, or of the
+// quantum whose audioprocess events an offline render waits for.
+func (c *Context) Frame() int {
+	if c.held {
+		return c.frame - quantum
+	}
+	return c.frame
+}
 
 // CurrentTime is currentTime: the start of the next render quantum.
 func (c *Context) CurrentTime() float64 { return float64(c.frame) / float64(c.rate) }
@@ -89,16 +99,19 @@ const (
 	RenderEnded = iota
 	RenderSuspended
 	RenderPaused
+	RenderProcess
 )
 
 // Render renders up to quanta render quanta of an offline context, and
-// reports why it stopped: its end, a suspend, or the quanta were used up.
+// reports why it stopped: its end, a suspend, the quanta were used up, or
+// audioprocess events, which Events gives, are to fire before it goes on.
 func (c *Context) Render(quanta int) int {
 	if c.out[0] == nil {
 		for i := range c.out {
 			c.out[i] = make([]float32, c.length)
 		}
 	}
+	c.held = false
 	for ; c.done < c.length; quanta-- {
 		if quanta <= 0 {
 			return RenderPaused
@@ -109,6 +122,10 @@ func (c *Context) Render(quanta int) int {
 		}
 		c.renderQuantum(c.out, c.done, min(quantum, c.length-c.done))
 		c.done += min(quantum, c.length-c.done)
+		if len(c.events) > 0 {
+			c.held = true
+			return RenderProcess
+		}
 	}
 	return RenderEnded
 }
