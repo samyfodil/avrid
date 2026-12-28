@@ -41,7 +41,7 @@ func readClip(t testing.TB, name string) clip {
 // TestDecodeAllocs checks that decoding allocates nothing once the
 // decoder has its buffers.
 func TestDecodeAllocs(t *testing.T) {
-	for _, name := range []string{"lc_st_48.m4a", "lc_71.m4a", "main_st.m4a", "ltp_st.m4a", "ld_st_48.m4a", "eld_st_48.m4a", "lc_st_22.aac"} {
+	for _, name := range []string{"lc_st_48.m4a", "lc_71.m4a", "main_st.m4a", "ltp_st.m4a", "ld_st_48.m4a", "eld_st_48.m4a", "lc_st_22.aac", "he_st_44.m4a", "he_mono_32.m4a", "he_imp.m4a", "hev2_44.m4a", "hev2_imp.m4a"} {
 		c := readClip(t, name)
 		d, err := New(c.asc, c.rate, c.channels)
 		if err != nil {
