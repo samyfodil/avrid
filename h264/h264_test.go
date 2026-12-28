@@ -108,6 +108,26 @@ func decodeAll(t testing.TB, d *Decoder, aus [][]byte) []string {
 	return got
 }
 
+// TestPictureSize checks the sizes of picture the decoder takes against
+// those Chrome 143 plays and fails (js/testdata/video/big.html and clips
+// made to probe the bounds): FFmpeg's av_image_check_size on the coded size
+// and, its width aligned to 64, the cropped one, and kMaxDimension.
+func TestPictureSize(t *testing.T) {
+	for _, c := range []struct {
+		w, h int
+		ok   bool
+	}{
+		{16384, 16, true}, {16, 16384, true}, {8208, 4352, true}, {16416, 16, true},
+		{16384, 16128, true}, {16416, 16064, true},
+		{16384, 16144, false}, {16416, 16096, false}, {32768, 16, false}, {16, 32768, false},
+	} {
+		s := sps{mbW: c.w / 16, mbH: c.h / 16}
+		if s.sizeOK() != c.ok {
+			t.Errorf("%dx%d: taken %v, Chrome %v", c.w, c.h, !c.ok, c.ok)
+		}
+	}
+}
+
 // TestStreams decodes the clips in testdata (or in $H264_CLIPS), made
 // by testdata/clips.sh, and checks each frame output against the MD5 of
 // the planes FFmpeg's decoder gives (ffmpeg -f framemd5).

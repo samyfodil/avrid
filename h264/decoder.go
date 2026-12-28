@@ -30,10 +30,6 @@ var (
 	ErrMarking = errors.New("h264: invalid reference marking")
 )
 
-// MaxPixels bounds the pictures the decoder takes: Chrome's software
-// decoders take none larger than 8192×4352 (kDefaultSwDecodeSizeMax).
-const MaxPixels = 8192 * 4352
-
 // Colour is the colour description of a stream's VUI (E.2.1), with the
 // values of an SPS without one: unspecified, studio range.
 type Colour struct {
@@ -101,7 +97,7 @@ type Decoder struct {
 	pp       PictureParams
 	sp       SliceParams
 
-	maxPixels int
+	maxPixels int // the most samples a picture has, any number if 0
 	nalLen    int // the length prefix of NAL units in bytes, 0 for Annex B
 	nalOdd    int // the parity of the address of the slice's NAL unit
 	spss      [32]sps

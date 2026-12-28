@@ -61,16 +61,7 @@ func (d *Decoder) slice(r *bitReader, nalType, refIdc int) error {
 // back what Chrome's FFmpeg refuses.
 func (d *Decoder) initPS(p *pps) error {
 	s := &d.spss[p.spsID]
-	if s.mbW*16 > 1<<16 || s.mbH*16 > 1<<16 {
-		return ErrTooLarge
-	}
-	w := s.mbW*16 - s.cropL - s.cropR
-	h := s.mbH*16 - s.cropT - s.cropB
-	limit := d.maxPixels
-	if limit == 0 {
-		limit = MaxPixels
-	}
-	if w*h > limit || s.mbW*s.mbH*256 > 2*limit {
+	if !s.sizeOK() || d.maxPixels > 0 && s.mbW*s.mbH*256 > d.maxPixels {
 		return ErrTooLarge
 	}
 	if d.MaxBitDepth > 0 && s.bitDepth > d.MaxBitDepth {
@@ -101,6 +92,25 @@ func (d *Decoder) initPS(p *pps) error {
 	}
 	d.ensureTables()
 	return nil
+}
+
+// sizeOK is whether Chrome decodes pictures of s's size. FFmpeg refuses
+// an SPS whose coded size av_image_check_size refuses
+// (ff_h264_decode_seq_parameter_set), and a picture whose cropped size, the
+// width aligned to STRIDE_ALIGN, 64 in Chrome's x64 build, it refuses
+// (ff_get_buffer); FFmpegVideoDecoder fails a picture wider or taller than
+// limits::kMaxDimension (VideoFrame::IsValidConfig). Page memory bounds
+// the rest.
+func (s *sps) sizeOK() bool {
+	w, h := s.mbW*16, s.mbH*16
+	cw := (w - s.cropL - s.cropR + 63) &^ 63
+	ch := h - s.cropT - s.cropB
+	return ImageSizeOK(w, h) && ImageSizeOK(cw, ch) && w <= 1<<15-1 && h <= 1<<15-1
+}
+
+// ImageSizeOK is whether FFmpeg's av_image_check_size takes a w×h picture.
+func ImageSizeOK(w, h int) bool {
+	return w > 0 && h > 0 && (8*int64(w)+1024)*(int64(h)+128) < 1<<31-1
 }
 
 // flushChange is ff_h264_flush_change, for a stream that changes size:
