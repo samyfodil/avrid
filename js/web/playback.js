@@ -466,13 +466,16 @@ function setReadyState(el, s) {
 // pipeline has started, after the events reaching HAVE_ENOUGH_DATA
 // queued: DecoderStream looks for a decoder to fall back to and fails
 // when it finds none, logging no error of its own; the message names the
-// first a decoder logged.
+// first a decoder logged. A video whose decoder failed to initialize fails
+// with DECODER_ERROR_NOT_SUPPORTED, a format error, which
+// HTMLMediaElement::MediaLoadingFailed takes as no source supported.
 function fallbackError(el, st) {
 	st.fallback = false;
 	const gen = st.gen;
 	task(() => task(() => {
 		if (st.error || st.gen !== gen) return;
-		engineError(el, 3, 'PipelineStatus::PIPELINE_ERROR_DECODE' + (st.fallbackLog ? ': ' + st.fallbackLog : ''));
+		if (st.initFailed) noneSupported(el, 'PipelineStatus::DECODER_ERROR_NOT_SUPPORTED: ' + st.fallbackLog);
+		else engineError(el, 3, 'PipelineStatus::PIPELINE_ERROR_DECODE' + (st.fallbackLog ? ': ' + st.fallbackLog : ''));
 		pauseInternal(el, 'pause');
 	}));
 }
@@ -1120,10 +1123,11 @@ function showFrame(el, st) {
 		}
 		return null;
 	}
-	if (r && r[0] === 'fallback') {
+	if (r && (r[0] === 'fallback' || r[0] === 'init')) {
 		if (!st.error && !st.fallback && !st.failed) {
 			st.fallback = st.failed = true;
 			st.fallbackLog = r[1];
+			st.initFailed = r[0] === 'init';
 			if (st.readyState === ENOUGH) fallbackError(el, st);
 		}
 		return null;

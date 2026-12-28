@@ -432,6 +432,14 @@ func hwMatrix(p *HWPicture, t *media.Track, guess bool) *kern.YUVMatrix {
 	return Matrix(c)
 }
 
+// InitFails is whether Chrome's decoder for t fails to initialize, which
+// fails the video once its pipeline starts: FFmpegVideoDecoder has
+// avcodec_open2 size an H.264 decoder to the size the container gives,
+// which fails where av_image_check_size refuses it (ff_set_dimensions).
+func InitFails(t *media.Track) bool {
+	return t.Codec == media.H264 && t.CodedW > 0 && t.CodedH > 0 && !h264.ImageSizeOK(t.CodedW, t.CodedH)
+}
+
 // h264FrameThreads is the frame threads FFmpegVideoDecoder has FFmpeg
 // decode a w×h track with (GetFFmpegVideoDecoderThreadCount).
 func h264FrameThreads(w, h int) int {

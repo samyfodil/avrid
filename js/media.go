@@ -256,7 +256,8 @@ func (r *Runtime) mediaHost(set func(string, func(c wjs.FunctionCall) (wjs.Value
 	// picture's time, and the frames decoded and dropped; once a frame
 	// fails to decode, ["decode", detail], or ["fallback", detail] where
 	// it failed before the decoders gave a picture, the detail being the
-	// MediaError message's.
+	// MediaError message's; ["init", detail] if its decoder fails to
+	// initialize.
 	set("videoAt", func(c wjs.FunctionCall) (wjs.Value, error) {
 		f := func(i int) float64 {
 			v, err := c.Argument(i).ToNumber()
@@ -289,6 +290,9 @@ func (r *Runtime) mediaHost(set func(string, func(c wjs.FunctionCall) (wjs.Value
 		r.videoOf[n.Handle()] = mf
 		if !avail {
 			return wjs.Value{}, nil
+		}
+		if video.InitFails(t) {
+			return r.val([]any{"init", "video decoder initialization failed with DecoderStatus::Codes::kUnsupportedConfig"}), nil
 		}
 		a, b := secs(f(3)), secs(f(4))
 		r.showVideo(n, mf, secs(f(2)), a, b, a != b)
