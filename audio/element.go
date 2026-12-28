@@ -410,8 +410,8 @@ func (e *ElementRenderer) fill() {
 
 // decodeNext decodes the track's next packet and queues what
 // HandleDecodedBuffer_Locked keeps of it, or marks the end of the
-// stream: a packet that fails ends it too, as the decoder's error
-// stops the pipeline.
+// stream: a packet that fails ends it too, after what it gave, as the
+// decoder's error stops the pipeline.
 func (e *ElementRenderer) decodeNext() {
 	for e.next < len(e.f.Frames) {
 		fr := &e.f.Frames[e.next]
@@ -419,8 +419,10 @@ func (e *ElementRenderer) decodeNext() {
 		if fr.Track != e.track {
 			continue
 		}
+		// A packet that fails gives the frames decoded before it failed,
+		// as FFmpegDecodingLoop hands them on before its error.
 		planes, err := e.dec.Decode(fr.Data)
-		if err != nil || len(planes) > 0 && len(planes) != e.cfg.Channels {
+		if len(planes) > 0 && len(planes) != e.cfg.Channels {
 			e.decodeErr = true
 			break
 		}
@@ -428,8 +430,15 @@ func (e *ElementRenderer) decodeNext() {
 		if len(planes) > 0 {
 			frames = len(planes[0])
 		}
-		if lo, hi, ts, ok := e.trim(fr, frames); ok {
+		lo, hi, ts, ok := e.trim(fr, frames)
+		if ok {
 			e.queue(planes, lo, hi, ts)
+		}
+		if err != nil {
+			e.decodeErr = true
+			break
+		}
+		if ok {
 			return
 		}
 	}
