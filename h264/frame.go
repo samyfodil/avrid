@@ -14,10 +14,15 @@ func (d *Decoder) slice(r *bitReader, nalType, refIdc int) error {
 		if d.curSlice > 0 {
 			switch {
 			case d.cur != nil && d.structure != picFrame && d.firstField:
-				d.fieldEnd()
+				if !d.fieldEnd() && d.explode() {
+					return ErrFormat
+				}
 			case d.cur != nil && d.structure == picFrame && !d.firstField && d.nalType == 5:
-				d.fieldEnd()
+				ok := d.fieldEnd()
 				d.cur = nil
+				if !ok && d.explode() {
+					return ErrFormat
+				}
 			default:
 				return ErrFormat
 			}
@@ -46,7 +51,9 @@ func (d *Decoder) slice(r *bitReader, nalType, refIdc int) error {
 	if d.Accel != nil {
 		return d.accelSlice(r)
 	}
-	d.decodeSlice(r)
+	if !d.decodeSlice(r) {
+		return ErrFormat
+	}
 	return nil
 }
 
@@ -308,10 +315,14 @@ func (d *Decoder) fillGap() error {
 	d.cur.frameNum = d.poc.prevFrameNum
 	d.cur.invalidGap = !d.sps.gapsAllowed
 	d.explicitMk = false
-	d.markRefs()
+	if !d.markRefs() && d.explode() {
+		return ErrFormat
+	}
 	if d.nShort > 0 {
 		g := d.shortRef[0]
-		if prev != nil && g != prev && g.f.same(&prev.f) {
+		switch {
+		case g == prev:
+		case prev != nil && g.f.same(&prev.f):
 			copy(g.buf, prev.buf)
 			copy(g.mbType, prev.mbType)
 			for l := range 2 {
@@ -320,12 +331,80 @@ func (d *Decoder) fillGap() error {
 			}
 			g.poc = prev.poc + 2
 			g.fieldPoc = prev.fieldPoc
-		} else if prev == nil || g != prev {
+			g.gray = prev.gray
+		case d.frameRecov == 0:
 			d.grey(g)
+			g.gray = true
+		default:
+			// FFmpeg leaves the frame as get_buffer2 gave it, which
+			// Chrome's FrameBufferPool zeroes when it makes a buffer.
+			d.zero(g)
 		}
 		g.frameNum = d.poc.prevFrameNum
 	}
 	return nil
+}
+
+// zero clears a picture as a buffer Chrome's FrameBufferPool makes, and
+// the tables of FFmpeg's pools, are cleared.
+func (d *Decoder) zero(p *picture) {
+	clear(p.buf)
+	clear(p.mbType)
+	for l := range 2 {
+		clear(p.mv[l])
+		clear(p.ref[l])
+	}
+}
+
+// fillUndecoded clears the macroblocks of the current field or frame that
+// no slice decoded. Chrome's FFmpeg is built without error resilience, so
+// nothing conceals them: they keep what the buffer held, which is zeros
+// where FrameBufferPool made it and an older picture where it reuses one.
+func (d *Decoder) fillUndecoded() {
+	p := d.cur
+	if p == nil || p.buf == nil || d.Accel != nil || d.sliceTable == nil {
+		return
+	}
+	field := d.structure != picFrame
+	for y := range d.mbH {
+		if field && (y&1 == 1) != (d.structure == picBottom) {
+			continue
+		}
+		for x, n := range d.sliceTable[y*d.mbW : (y+1)*d.mbW] {
+			if n < 0 {
+				d.clearMB(p, x, y, field)
+			}
+		}
+	}
+}
+
+// clearMB zeroes the samples and motion of macroblock (x, y), which in a
+// field picture has the field's lines.
+func (d *Decoder) clearMB(p *picture, x, y int, field bool) {
+	for c := range 3 {
+		w, h := 16, 16
+		if c > 0 {
+			if d.chroma == 0 {
+				break
+			}
+			w, h = d.cw, d.ch
+		}
+		w <<= d.pixShift
+		y0, step := y*h, 1
+		if field {
+			y0, step = (y>>1)*2*h+y&1, 2
+		}
+		for k := range h {
+			o := p.off[c] + (y0+k*step)*p.stride[c] + x*w
+			clear(p.buf[o : o+w])
+		}
+	}
+	a := y*d.mbW + x
+	p.mbType[a] = 0
+	for l := range 2 {
+		clear(p.mv[l][a*16 : a*16+16])
+		clear(p.ref[l][a*4 : a*4+4])
+	}
 }
 
 // grey fills a picture with mid-grey, as FFmpeg's color_frame does.
@@ -502,10 +581,13 @@ func (d *Decoder) selectOutput() {
 // leaves unset: pictures decoded before the stream recovers are dropped.
 const outputCorrupt = false
 
-// fieldEnd is ff_h264_field_end.
-func (d *Decoder) fieldEnd() {
+// fieldEnd is ff_h264_field_end; false where the reference marking
+// failed.
+func (d *Decoder) fieldEnd() bool {
+	ok := true
+	d.fillUndecoded()
 	if !d.droppable {
-		d.markRefs()
+		ok = d.markRefs()
 		d.poc.prevPocMsb = d.poc.pocMsb
 		d.poc.prevPocLsb = d.poc.pocLsb
 	}
@@ -518,4 +600,5 @@ func (d *Decoder) fieldEnd() {
 			d.accelErr = err
 		}
 	}
+	return ok
 }

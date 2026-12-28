@@ -7,17 +7,19 @@ import (
 )
 
 // bitReader reads an RBSP, its emulation prevention bytes removed, most
-// significant bit first. Reads past the end give zeros and are seen by
-// over.
+// significant bit first, as FFmpeg's checked GetBitContext does: the
+// position stops 8 bits past the end, and reads there see the bytes that
+// follow the RBSP in b, then zeros. Reads past the end are seen by over.
 type bitReader struct {
 	b   []byte
 	pos int // in bits
 	end int // the bits there are
+	lim int // end+8, where the position stops
 }
 
-func (r *bitReader) init(b []byte) {
-	r.b, r.pos, r.end = b, 0, len(b)*8
-}
+func (r *bitReader) init(b []byte) { r.b, r.pos = b, 0; r.setEnd(len(b) * 8) }
+
+func (r *bitReader) setEnd(n int) { r.end, r.lim = n, n+8 }
 
 func (r *bitReader) over() bool { return r.pos > r.end }
 func (r *bitReader) left() int  { return r.end - r.pos }
@@ -43,7 +45,7 @@ func (r *bitReader) u(n int) uint32 {
 		return 0
 	}
 	v := r.peek32() >> (32 - n)
-	r.pos += n
+	r.pos = min(r.pos+n, r.lim)
 	return v
 }
 
@@ -53,13 +55,13 @@ func (r *bitReader) u1() uint32 {
 	if p < len(r.b) {
 		v = uint32(r.b[p]>>(7-r.pos&7)) & 1
 	}
-	r.pos++
+	r.pos = min(r.pos+1, r.lim)
 	return v
 }
 
 func (r *bitReader) flag() bool { return r.u1() != 0 }
 
-func (r *bitReader) skip(n int) { r.pos += n }
+func (r *bitReader) skip(n int) { r.pos = min(r.pos+n, r.lim) }
 
 // ue reads an Exp-Golomb code (9.1), up to 2^32-2; a longer one reads as
 // that and puts the reader past its end.
@@ -67,7 +69,7 @@ func (r *bitReader) ue() uint32 {
 	v := r.peek32()
 	if v >= 1<<16 {
 		lz := bits.LeadingZeros32(v)
-		r.pos += 2*lz + 1
+		r.pos = min(r.pos+2*lz+1, r.lim)
 		return v>>(31-2*lz) - 1
 	}
 	lz := bits.LeadingZeros32(v)
@@ -75,7 +77,7 @@ func (r *bitReader) ue() uint32 {
 		r.pos = r.end + 1
 		return 1<<32 - 2
 	}
-	r.pos += lz
+	r.pos = min(r.pos+lz, r.lim)
 	v = r.u(lz + 1)
 	return v - 1
 }

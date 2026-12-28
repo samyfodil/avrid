@@ -46,7 +46,7 @@ func cavlcBlock(r *bitReader, nC, maxCoeff int, lv *[16]int32, pos *[16]uint8) i
 		if prefix > 28 {
 			return -1
 		}
-		r.pos += prefix + 1
+		r.pos = min(r.pos+prefix+1, r.lim)
 		size := suffixLen
 		switch {
 		case prefix == 14 && suffixLen == 0:

@@ -67,7 +67,7 @@ func (v *vlc) read(r *bitReader) int {
 	b := r.peek32()
 	e := v.tab[b>>(32-v.bits)]
 	if e.n > 0 {
-		r.pos += int(e.n)
+		r.pos = min(r.pos+int(e.n), r.lim)
 		return int(e.sym)
 	}
 	if e.n == 0 {
@@ -78,7 +78,7 @@ func (v *vlc) read(r *bitReader) int {
 	if e.n == 0 {
 		return -1
 	}
-	r.pos += v.bits + int(e.n)
+	r.pos = min(r.pos+v.bits+int(e.n), r.lim)
 	return int(e.sym)
 }
 

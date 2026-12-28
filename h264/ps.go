@@ -339,10 +339,9 @@ func parseVUI(r *bitReader, s *sps) bool {
 		r.ue()
 		r.ue() // chroma_sample_loc_type
 	}
-	if r.u1() != 0 && r.left() < 10 {
+	if r.peek32()>>31 != 0 && r.left() < 10 {
 		return true
 	}
-	r.pos--
 	s.timing = r.flag()
 	if s.timing {
 		s.unitsInTick, s.timeSc = r.u(32), r.u(32)

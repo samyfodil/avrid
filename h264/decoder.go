@@ -4,7 +4,9 @@
 package h264
 
 import (
+	"bytes"
 	"errors"
+	"math/bits"
 	"runtime"
 	"unsafe"
 
@@ -22,6 +24,10 @@ var (
 	// ErrNoFrame is an access unit with no picture to decode, as FFmpeg's
 	// "no frame!".
 	ErrNoFrame = errors.New("h264: no frame")
+	// ErrMarking is a picture whose reference marking failed, given by the
+	// call after the one that decoded it, as Chrome's frame threads give
+	// it with the next packet.
+	ErrMarking = errors.New("h264: invalid reference marking")
 )
 
 // MaxPixels bounds the pictures the decoder takes: Chrome's software
@@ -97,11 +103,19 @@ type Decoder struct {
 
 	maxPixels int
 	nalLen    int // the length prefix of NAL units in bytes, 0 for Annex B
+	nalOdd    int // the parity of the address of the slice's NAL unit
 	spss      [32]sps
 	ppss      [256]pps
-	rbsp      []byte
-	sh        sliceHeader
-	tag       int64
+	rbsp      []byte    // copies of the access unit's NAL units, as FFmpeg's rbsp_buffer
+	nals      []nalUnit // the access unit's NAL units
+	psBuf     []byte    // the parameter sets of a configuration record
+	// lenient decodes on past the errors that Chrome's AV_EF_EXPLODE
+	// makes fatal, as FFmpeg's own default does.
+	lenient bool
+	pending error // a reference marking error, given with the next access unit
+
+	sh  sliceHeader
+	tag int64
 
 	// The active parameter sets and the sizes they give.
 	sps       sps
@@ -154,6 +168,7 @@ type Decoder struct {
 
 	mbaffFrame bool
 	defaultRef [2]ref
+	nonGray    bool // an I slice has been decoded
 
 	// Per macroblock of the current picture, as FFmpeg's slice_table,
 	// qscale_table, cbp_table, non_zero_count, intra4x4_pred_mode,
@@ -172,8 +187,6 @@ type Decoder struct {
 	dq *dequant
 	mc mcTmp
 	db dbCache
-
-	err error
 }
 
 type pocState struct {
@@ -250,23 +263,23 @@ func (d *Decoder) Configure(avcC []byte) error {
 
 // paramSet decodes an SPS or PPS NAL unit outside a sample.
 func (d *Decoder) paramSet(nal []byte) {
+	rbsp, n := unescape(&d.psBuf, nal[1:])
+	var r bitReader
+	r.init(rbsp)
+	r.setEnd(max(n, 0))
 	switch nal[0] & 31 {
 	case 6:
-		d.decodeSEI(nal[1:])
+		d.decodeSEI(rbsp[:max(n, 0)/8])
 	case 7:
-		d.decodeSPS(nal[1:])
+		d.decodeSPS(&r)
 	case 8:
-		d.decodePPS(nal[1:])
+		d.decodePPS(&r)
 	}
 }
 
-func (d *Decoder) decodeSPS(b []byte) {
-	var r bitReader
-	rbsp, n := unescape(&d.rbsp, b)
-	r.init(rbsp)
-	r.end = max(n, 0)
+func (d *Decoder) decodeSPS(r *bitReader) {
 	var s sps
-	if !parseSPS(&r, &s) {
+	if !parseSPS(r, &s) {
 		return
 	}
 	if d.spss[s.id] != s {
@@ -279,15 +292,15 @@ func (d *Decoder) decodeSPS(b []byte) {
 	}
 }
 
-func (d *Decoder) decodePPS(b []byte) {
-	var r bitReader
-	rbsp, n := unescape(&d.rbsp, b)
-	r.init(rbsp)
-	r.end = n
+// decodePPS decodes a PPS, refusing one FFmpeg's
+// ff_h264_decode_picture_parameter_set fails.
+func (d *Decoder) decodePPS(r *bitReader) error {
 	var p pps
-	if parsePPS(&r, &p, &d.spss) {
-		d.ppss[p.id] = p
+	if !parsePPS(r, &p, &d.spss) {
+		return ErrFormat
 	}
+	d.ppss[p.id] = p
+	return nil
 }
 
 // Decode decodes an access unit: one sample of an MP4 track, length
@@ -338,34 +351,35 @@ func (d *Decoder) decodeAU(au []byte) error {
 		d.cur = nil
 		d.seiRecovery = -1
 	}
+	if err := d.pending; err != nil {
+		d.pending = nil
+		return err
+	}
+	if err := d.split(au); err != nil {
+		return err
+	}
+	needed := d.lastNeeded()
+	late := false
 	var err error
-	for p := au; len(p) > 0; {
-		var nal []byte
-		if d.nalLen > 0 {
-			if len(p) < d.nalLen {
-				break
-			}
-			n := 0
-			for i := range d.nalLen {
-				n = n<<8 | int(p[i])
-			}
-			p = p[d.nalLen:]
-			if n > len(p) {
-				// ff_h2645_packet_split: a NAL unit longer than the
-				// packet ends the split.
-				if d.curSlice == 0 && !d.hasSlice {
-					return ErrFormat
-				}
-				break
-			}
-			nal, p = p[:n], p[n:]
-		} else {
-			nal, p = nextAnnexB(p)
+	for i := range d.nals {
+		n := &d.nals[i]
+		e := d.decodeNAL(n, late)
+		// A frame thread's setup ends with the first slice of the picture
+		// once the units it needs are in, and an SEI after that is late
+		// (decode_nal_units).
+		if t := n.data[0] & 31; (t == 1 || t == 5) && d.curSlice == 1 && i >= needed && d.cur != nil {
+			late = true
 		}
-		if len(nal) == 0 {
+		if e == nil {
 			continue
 		}
-		if e := d.decodeNAL(nal); e != nil && err == nil {
+		// Chrome sets AV_EF_EXPLODE (ApplyCodecContextSecuritySettings), so
+		// decode_nal_units gives up on the access unit at its first error.
+		if d.explode() {
+			d.recoverState()
+			return e
+		}
+		if err == nil {
 			err = e
 		}
 	}
@@ -375,42 +389,226 @@ func (d *Decoder) decodeAU(au []byte) error {
 		}
 		return ErrNoFrame
 	}
-	d.fieldEnd()
+	// With frame threads the marking of a picture happens as the next
+	// packet is submitted (ff_h264_update_thread_context), whose
+	// avcodec_send_packet then fails.
+	if !d.fieldEnd() && d.explode() {
+		d.pending = ErrMarking
+	}
 	if d.nextOut != nil {
 		d.finalize(d.nextOut)
 	}
 	return nil
 }
 
-// nextAnnexB splits the first NAL unit off an Annex B byte stream.
-func nextAnnexB(p []byte) (nal, rest []byte) {
-	i := 0
-	for i+2 < len(p) && !(p[i] == 0 && p[i+1] == 0 && p[i+2] == 1) {
-		i++
-	}
-	if i+2 >= len(p) {
-		return nil, nil
-	}
-	p = p[i+3:]
-	j := 0
-	for j+2 < len(p) && !(p[j] == 0 && p[j+1] == 0 && (p[j+2] == 1 || p[j+2] == 0)) {
-		j++
-	}
-	if j+2 >= len(p) {
-		j = len(p)
-	}
-	return p[:j], p[j:]
+// explode is whether errors are fatal as Chrome's AV_EF_EXPLODE makes
+// them: for the decoder's own decoding, not an Accelerator's.
+func (d *Decoder) explode() bool { return !d.lenient && d.Accel == nil }
+
+// nalUnit is a NAL unit as ff_h2645_packet_split leaves it.
+type nalUnit struct {
+	// data is the unit from its header byte on, its emulation prevention
+	// bytes removed, followed by what follows it in FFmpeg's memory, which
+	// a damaged slice reads on into: the rest of the packet for a unit
+	// read in place, the copies of the packet's later units for a copy.
+	data []byte
+	raw  []byte // the unit as the packet has it
+	bits int    // the bits before its stop bit (get_bit_length)
+	odd  int    // the parity of data's address in FFmpeg's memory
 }
 
-func (d *Decoder) decodeNAL(nal []byte) error {
-	if nal[0]&0x80 != 0 {
-		return nil
+var zeroZero = []byte{0, 0}
+
+// split divides an access unit into NAL units as ff_h2645_packet_split
+// does with the small padding of Chrome's checked bitstream reader
+// (Chromium's h264dec.c leaves UNCHECKED_BITSTREAM_READER off): a unit
+// without emulation prevention bytes is read in place, the others from
+// copies one after another in d.rbsp, each followed by zeros the next copy
+// overwrites. Past the packet are the zeros av_packet_ref pads Chrome's
+// packets with, which the readers give past the end of their slices.
+func (d *Decoder) split(au []byte) error {
+	d.nals = d.nals[:0]
+	if cap(d.rbsp) < len(au)+64 {
+		d.rbsp = make([]byte, len(au)+len(au)/2+64)
 	}
+	rb := d.rbsp[:cap(d.rbsp)]
+	off, pos, next := 0, 0, len(au)
+	if d.nalLen > 0 {
+		next = 0
+	}
+	for len(au)-pos >= 4 {
+		var length int
+		if pos == next {
+			left := len(au) - pos
+			if left <= d.nalLen {
+				return ErrFormat
+			}
+			for i := range d.nalLen {
+				length = length<<8 | int(au[pos+i])
+			}
+			if length <= 0 || length > left-d.nalLen {
+				return ErrFormat
+			}
+			pos += d.nalLen
+			next = pos + length
+		} else {
+			// find_next_start_code, then the skip to the unit.
+			i := next - pos
+			if pos+3 < next {
+				i = 0
+				for pos+i+3 < next && (au[pos+i] != 0 || au[pos+i+1] != 0 || au[pos+i+2] != 1) {
+					i++
+				}
+				i += 3
+			}
+			if i < 0 {
+				pos = len(au)
+			} else {
+				pos = min(pos+i, len(au))
+			}
+			if pos == len(au) {
+				if len(d.nals) > 0 {
+					return nil
+				}
+				return ErrFormat
+			}
+			if pos >= next {
+				if pos > next {
+					pos = len(au)
+				}
+				continue
+			}
+			length = min(len(au)-pos, next-pos)
+		}
+		start := pos
+		src := au[pos : pos+length]
+		data, size, used := au[start:], length, length
+		i, c := firstStartOrEscape(src)
+		if c == 1 {
+			size, used = i, i
+		} else if c == 3 {
+			// ff_h2645_extract_rbsp's copy, which ends at a start code.
+			dst := rb[off:]
+			si, di := i, copy(dst, src[:i])
+			for si+2 < length {
+				j := bytes.Index(src[si:length], zeroZero)
+				if j < 0 || si+j+2 >= length {
+					break
+				}
+				k := si + j
+				switch c := src[k+2]; {
+				case c == 1 || c == 2:
+					di += copy(dst[di:], src[si:k])
+					si, length = k, k
+				case c == 0:
+					di += copy(dst[di:], src[si:k+1])
+					si = k + 1
+				default:
+					di += copy(dst[di:], src[si:k+2])
+					si = k + 2
+					if c == 3 {
+						si++
+					}
+				}
+			}
+			di += copy(dst[di:], src[si:length])
+			si = max(si, length)
+			clear(dst[di:min(di+64, len(dst))])
+			data, size, used = dst, di, si
+			off += si
+		}
+		pos = start + used
+		skipZeros := !(len(au)-pos >= 4 && au[pos] == 0 && au[pos+1] == 0 && au[pos+2] == 1 && au[pos+3] == 0xe0)
+		nb := bitLength(data[:size], skipZeros)
+		if size <= 0 || nb <= 0 || data[0]&0x80 != 0 {
+			continue
+		}
+		// Chrome's packets, and FFmpeg's copies, start at even addresses.
+		odd := start & 1
+		if &data[0] != &au[start] {
+			odd = (off - used) & 1
+		}
+		d.nals = append(d.nals, nalUnit{data: data, raw: au[start:pos], bits: nb, odd: odd})
+	}
+	return nil
+}
+
+// firstStartOrEscape finds where ff_h2645_extract_rbsp's scan stops: the
+// first 00 00 01 or 00 00 03 in b, giving its offset and last byte, or 0
+// for none.
+func firstStartOrEscape(b []byte) (int, byte) {
+	for i := 0; ; i++ {
+		j := bytes.Index(b[i:], zeroZero)
+		if j < 0 || i+j+2 >= len(b) {
+			return len(b), 0
+		}
+		i += j
+		if c := b[i+2]; c == 1 || c == 3 {
+			return i, c
+		}
+	}
+}
+
+// bitLength is get_bit_length: the bits of a NAL unit before its stop
+// bit, its trailing zero bytes left out where skipZeros.
+func bitLength(b []byte, skipZeros bool) int {
+	n := len(b)
+	for skipZeros && n > 0 && b[n-1] == 0 {
+		n--
+	}
+	if n == 0 {
+		return 0
+	}
+	if n == 1 {
+		return 8
+	}
+	t := 0
+	if v := b[n-1]; v != 0 {
+		t = bits.TrailingZeros8(v) + 1
+	}
+	return n*8 - t
+}
+
+// lastNeeded is get_last_needed_nal: the last NAL unit a frame thread
+// needs before the next may start.
+func (d *Decoder) lastNeeded() int {
+	needed, first := 0, 0
+	for i := range d.nals {
+		n := &d.nals[i]
+		switch typ := int(n.data[0] & 31); typ {
+		case 7, 8:
+			needed = i
+		case 1, 2, 5:
+			var r bitReader
+			r.init(n.data[1:])
+			r.setEnd(n.bits - 8)
+			if r.ue() == 0 || first == 0 || first != typ {
+				needed = i
+			}
+			if first == 0 {
+				first = typ
+			}
+		}
+	}
+	return needed
+}
+
+func (d *Decoder) decodeNAL(n *nalUnit, late bool) error {
+	nal := n.data
 	refIdc := int(nal[0] >> 5 & 3)
 	typ := int(nal[0] & 31)
+	var r bitReader
+	r.init(nal[1:])
+	r.setEnd(n.bits - 8)
 	switch typ {
 	case 5, 1:
 		if typ == 5 {
+			if n.bits > 8 && nal[1]&0xfc == 0x98 {
+				// "Invalid inter IDR frame", fatal whatever the error
+				// recognition.
+				d.nextOutPoc = intMin
+				return ErrFormat
+			}
 			if !d.idrCleared {
 				d.idr()
 			}
@@ -419,16 +617,17 @@ func (d *Decoder) decodeNAL(nal []byte) error {
 		}
 		d.hasSlice = true
 		d.nalType = typ
-		rbsp, n := unescape(&d.rbsp, nal[1:])
-		var r bitReader
-		r.init(rbsp)
-		r.end = n
-		d.nal = nal
+		d.nal, d.nalOdd = n.raw, n.odd
 		return d.slice(&r, typ, refIdc)
+	case 6:
+		if late {
+			return nil
+		}
+		return d.decodeSEI(nal[1 : 1+(n.bits-8)/8])
 	case 7:
-		d.decodeSPS(nal[1:])
+		d.decodeSPS(&r)
 	case 8:
-		d.decodePPS(nal[1:])
+		return d.decodePPS(&r)
 	}
 	return nil
 }
@@ -445,13 +644,20 @@ func (d *Decoder) idr() {
 
 // Flush gives, through Frame, the pictures still waiting to be output, at
 // the end of a stream; the decoder then starts over with the next IDR
-// picture.
-func (d *Decoder) Flush() {
+// picture. Its error is ErrMarking for a last picture whose reference
+// marking failed, which Chrome's frame threads give as the end of the
+// stream is sent.
+func (d *Decoder) Flush() error {
 	d.init()
 	d.nOut = 0
-	d.drain()
+	err := d.pending
+	d.pending = nil
+	if err == nil {
+		d.drain()
+	}
 	d.removeAllRefs()
 	d.reset()
+	return err
 }
 
 // drain outputs the pictures waiting, as send_next_delayed_frame does.
@@ -549,6 +755,8 @@ func (d *Decoder) Reset() {
 	d.cur, d.nextOut = nil, nil
 	d.firstField = false
 	d.curSlice = 0
+	d.pending = nil
+	d.nonGray = false
 }
 
 // Release frees the decoder's memory and forgets everything.
@@ -559,5 +767,5 @@ func (d *Decoder) Release() {
 			d.arenas[i].Reset()
 		}
 	}
-	*d = Decoder{Memory: m, MaxBitDepth: depth, maxPixels: max, Accel: accel}
+	*d = Decoder{Memory: m, MaxBitDepth: depth, maxPixels: max, Accel: accel, lenient: d.lenient}
 }

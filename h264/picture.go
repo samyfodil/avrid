@@ -35,7 +35,8 @@ type picture struct {
 	mbType  []uint32
 	present bool // buffers allocated for f
 
-	reference  int // picTop, picBottom and delayedRef bits
+	reference  int  // picTop, picBottom and delayedRef bits
+	gray       bool // a grey gap frame, or predicted from one
 	long       bool
 	frameNum   int
 	picID      int

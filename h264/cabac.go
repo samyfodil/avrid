@@ -3,15 +3,23 @@ package h264
 import "math/bits"
 
 // cabac is the arithmetic decoding engine of 9.3.1.2 and 9.3.3.2. val
-// holds codIOffset followed by the k bits read ahead of it; reads past the
-// end of b give zeros.
+// holds codIOffset followed by the k bits read ahead of it.
+//
+// Chrome's FFmpeg reads with its checked reader (Chromium leaves
+// UNCHECKED_BITSTREAM_READER off in h264_cabac.c): after its first two or
+// three bytes it fetches two at a time and stops advancing at the end of
+// the slice data, so a slice that runs past its end reads the same two
+// bytes over and over. Where the pairs start, and so where it stops,
+// depends on the parity of the data's address.
 type cabac struct {
-	b   []byte
-	end int // bytes of the slice data, without the trailing bits
-	pos int
-	rng uint32
-	k   uint
-	val uint64
+	b    []byte // the slice data, then what follows it in FFmpeg's memory
+	end  int    // bytes of the slice data, without the trailing bits
+	stop int    // the pair the reader stops at
+	odd  int    // the parity of b's address
+	pos  int
+	rng  uint32
+	k    uint
+	val  uint64
 }
 
 // States are kept as FFmpeg keeps them: 2*pStateIdx + valMPS.
@@ -42,9 +50,13 @@ func init() {
 
 func (c *cabac) fill() {
 	for c.k <= 48 {
+		i := c.pos
+		if i >= c.stop {
+			i = c.stop + (i-c.stop)&1
+		}
 		var v byte
-		if c.pos < len(c.b) {
-			v = c.b[c.pos]
+		if i < len(c.b) {
+			v = c.b[i]
 		}
 		c.pos++
 		c.val = c.val<<8 | uint64(v)
@@ -52,10 +64,15 @@ func (c *cabac) fill() {
 	}
 }
 
-// init starts decoding at b, as ff_init_cabac_decoder does, refusing an
-// initial codIOffset of 510 or 511.
-func (c *cabac) init(b []byte) bool {
-	c.b, c.pos, c.val, c.k = b, 0, 0, 0
+// init starts decoding at b, of end bytes of slice data at an address of
+// parity odd, as ff_init_cabac_decoder does, refusing an initial
+// codIOffset of 510 or 511.
+func (c *cabac) init(b []byte, end, odd int) bool {
+	c.b, c.end, c.odd, c.pos, c.val, c.k = b, end, odd, 0, 0, 0
+	c.stop = 2 + odd
+	if end > c.stop {
+		c.stop = end + (end-c.stop)&1
+	}
 	c.fill()
 	c.k -= 9
 	c.rng = 510
@@ -142,28 +159,12 @@ func (c *cabac) read() int {
 	return (c.pos*8 - int(c.k) + 7) / 8
 }
 
-// overread is decode_slice's test of a slice that ran too far past its
-// data. FFmpeg's reader fetches two bytes at a time, ahead of the bits it
-// has used; where it starts depends on the parity of the data's address,
-// taken here to be even.
-func (c *cabac) overread() bool {
-	n := c.pos*8 - int(c.k) - 9
-	ff := 2
-	if n >= 7 {
-		ff += 2 * ((n-7)/16 + 1)
-	}
-	return ff > c.end+4
-}
-
 func (d *Decoder) cabacStart(r *bitReader) bool {
 	s := &d.s
 	r.pos = (r.pos + 7) &^ 7
-	// The engine reads on past the slice data into the trailing bits, as
-	// FFmpeg's does.
-	if r.pos/8 > len(r.b) || !s.cab.init(r.b[r.pos/8:]) {
+	if r.pos/8 > len(r.b) || !s.cab.init(r.b[r.pos/8:], (r.end+7)/8-r.pos/8, (d.nalOdd+1+r.pos/8)&1) {
 		return false
 	}
-	s.cab.end = (r.end+7)/8 - r.pos/8
 	// ff_h264_init_cabac_states.
 	qp := min(max(s.qp-6*(d.bitDepth-8), 0), 51)
 	tab := &cabacInit[0]
@@ -400,11 +401,9 @@ func (d *Decoder) cabacPCM() bool {
 	var r bitReader
 	r.init(c.b[start : start+n])
 	d.pcm(&r)
-	end := c.end - start - n
-	if !c.init(c.b[start+n:]) {
+	if !c.init(c.b[start+n:], c.end-start-n, (c.odd+start+n)&1) {
 		return false
 	}
-	c.end = end
 	for p := range 3 {
 		for i := range s.nzCache[p] {
 			s.nzCache[p][i] = 16

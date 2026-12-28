@@ -47,6 +47,18 @@ func (d *Decoder) sliceInit(sh *sliceHeader) error {
 	d.curSlice++
 	s.num = int32(d.curSlice)
 	d.setRef2frm()
+	if sh.nos == sliceI {
+		d.cur.gray = false
+		d.nonGray = true
+	} else {
+		gray := false
+		for l := range sh.listCount {
+			for i := range sh.refCount[l] {
+				gray = gray || s.refList[l][i].pic.gray
+			}
+		}
+		d.cur.gray = gray
+	}
 	d.setupDequant()
 	return nil
 }
@@ -154,8 +166,9 @@ func abs(v int) int {
 }
 
 // decodeSlice decodes the macroblocks of the slice, as FFmpeg's
-// decode_slice does, then deblocks those it decoded.
-func (d *Decoder) decodeSlice(r *bitReader) {
+// decode_slice does, then deblocks those it decoded; false where FFmpeg
+// fails the slice.
+func (d *Decoder) decodeSlice(r *bitReader) bool {
 	s := &d.s
 	sh := &s.sh
 	s.skipRun = -1
@@ -170,7 +183,7 @@ func (d *Decoder) decodeSlice(r *bitReader) {
 	}
 	if d.pps.cabac {
 		if !d.cabacStart(r) {
-			return
+			return false
 		}
 	}
 	// The macroblocks decoded end at (x1, y1), and so does the deblocking,
@@ -195,10 +208,6 @@ func (d *Decoder) decodeSlice(r *bitReader) {
 		}
 		if d.pps.cabac {
 			end := s.cab.terminate()
-			if s.cab.overread() {
-				ok = false
-				break
-			}
 			if s.mbX++; s.mbX >= d.mbW {
 				s.mbX = 0
 				s.mbY += rowStep
@@ -218,6 +227,7 @@ func (d *Decoder) decodeSlice(r *bitReader) {
 				d.predictFieldFlag()
 			}
 			if s.mbY >= d.mbH {
+				ok = r.left() >= 0
 				break
 			}
 		}
@@ -235,11 +245,11 @@ func (d *Decoder) decodeSlice(r *bitReader) {
 		if s.mbY < y0 || s.mbY == y0 && s.mbX <= x0 {
 			x1, y1 = x0, y0
 		}
-		d.err = ErrFormat
 	}
 	if sh.deblock != 0 {
 		d.deblockSlice(x0, y0, x1, y1, rowStep)
 	}
+	return ok
 }
 
 // predictFieldFlag is FFmpeg's predict_field_decoding_flag: the field

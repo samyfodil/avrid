@@ -83,8 +83,9 @@ func (d *Decoder) picNumExtract(n int) (int, int) {
 	return n, st
 }
 
-// markRefs is ff_h264_execute_ref_pic_marking (8.2.5).
-func (d *Decoder) markRefs() {
+// markRefs is ff_h264_execute_ref_pic_marking (8.2.5); false where that
+// gives an error.
+func (d *Decoder) markRefs() bool {
 	cur := d.cur
 	failed := false
 	mm := d.mmco[:d.nMMCO]
@@ -232,6 +233,7 @@ func (d *Decoder) markRefs() {
 			d.frameRecov |= recoveredHeuristic
 		}
 	}
+	return !failed
 }
 
 // splitFieldCopy is split_field_copy: the reference to the field parity
@@ -417,6 +419,9 @@ func (d *Decoder) buildRefLists() bool {
 				}
 			}
 			if !found || !p.f.same(&d.cur.f) {
+				if d.explode() {
+					return false
+				}
 				s.refList[l][idx] = ref{}
 				continue
 			}
@@ -445,6 +450,9 @@ func (d *Decoder) buildRefLists() bool {
 		for i := range sh.refCount[l] {
 			r := &s.refList[l][i]
 			if r.pic == nil || (d.structure == picFrame && r.pic.reference&3 != 3) {
+				if d.explode() {
+					return false
+				}
 				for j := range d.lastPocs {
 					d.lastPocs[j] = intMin
 				}
@@ -453,6 +461,17 @@ func (d *Decoder) buildRefLists() bool {
 					*r = dr
 				} else {
 					return false
+				}
+			}
+			// noref_gray, on by default: a grey gap frame is not used where
+			// a default reference that is not grey can be.
+			if r.pic.gray && d.nonGray {
+				for j := range sh.listCount {
+					dr := d.defaultRef[(l+j)&1]
+					if dr.pic != nil && !dr.pic.gray && !(d.structure == picFrame && dr.pic.reference&3 != 3) {
+						*r = dr
+						break
+					}
 				}
 			}
 		}

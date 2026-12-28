@@ -128,7 +128,9 @@ func TestStreams(t *testing.T) {
 				t.Fatal(err)
 			}
 			want := frameMD5s(t, strings.TrimSuffix(path, ".264")+".md5")
-			var d Decoder
+			// The MD5s are of FFmpeg's default decoding, without Chrome's
+			// AV_EF_EXPLODE.
+			d := Decoder{lenient: true}
 			got := decodeAll(t, &d, accessUnits(b))
 			bad := 0
 			for i := range max(len(got), len(want)) {

@@ -338,7 +338,7 @@ func ParseSPS(nal []byte) (SPSInfo, bool) {
 	rbsp, n := unescape(&buf, nal[1:])
 	var r bitReader
 	r.init(rbsp)
-	r.end = max(n, 0)
+	r.setEnd(max(n, 0))
 	var s sps
 	if !parseSPS(&r, &s) {
 		return SPSInfo{}, false
