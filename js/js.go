@@ -216,8 +216,10 @@ type Options struct {
 	Preloaded      func(url string, kind page.Kind) (*Response, bool)
 	FramePreloaded func(url string, iso Isolation) func(string, page.Kind) (*Response, bool)
 	// Modules, if set, are module scripts compiled as they were fetched,
-	// which the page and its frames take rather than compile.
+	// which the page and its frames take rather than compile, and Scripts
+	// the classic scripts.
 	Modules *Modules
+	Scripts *Scripts
 	// Navigation, if set, is how the page's document was fetched, its
 	// Start when its navigation began, which performance.now counts from
 	// with Clock.
@@ -1942,14 +1944,18 @@ func (r *Runtime) scriptRan(kind, url string, start float64) {
 	}
 }
 
-// evalScript runs classic script src, named name. It compiles it first,
-// outside the bound Options.Timeout puts on the task, as a browser compiles
-// a script while it loads; one that does not compile runs as RunScript
-// would, to throw its SyntaxError where the page sees it.
+// evalScript runs classic script src, named name. It takes it compiled
+// from Options.Scripts, or compiles it first, outside the bound
+// Options.Timeout puts on the task, as a browser compiles a script while it
+// loads; one that does not compile runs as RunScript would, to throw its
+// SyntaxError where the page sees it.
 func (r *Runtime) evalScript(name, src string) (wjs.Value, error) {
-	p, err := wjs.Compile(name, src)
-	if err != nil {
-		return r.vm.RunScript(name, src)
+	p := r.opt.Scripts.take(name, src)
+	if p == nil {
+		var err error
+		if p, err = wjs.Compile(name, src); err != nil {
+			return r.vm.RunScript(name, src)
+		}
 	}
 	return r.vm.RunProgram(p)
 }

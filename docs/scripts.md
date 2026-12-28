@@ -23,6 +23,12 @@ user's cache directory (`os.UserCacheDir`), so that the next process of the same
 instead of compiling them again. warp reaches that directory through a file system of its own that
 holds nothing else (`cacheFS`); pages' runtimes have none, and their scripts are not kept.
 
+A page's scripts compile off its goroutine as they arrive, as Chrome streams a script to V8 to
+compile on a background thread: the browser compiles each module script it fetches, and each
+classic script of 30 KB or more (`js.Scripts`, Blink's `ScriptStreamer` threshold), before the
+page is told it came, and the page takes the compiled script rather than compiling it again,
+unless its source differs. Smaller and inline scripts compile on the page's goroutine as they run.
+
 ## The event loop
 
 A runtime has its own clock. `Advance` moves it: timers due by then fire in order, tasks run, and

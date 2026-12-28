@@ -44,7 +44,8 @@ type resources struct {
 	done    map[resKey]fetched
 	// given are the modules the documents were given, which a module
 	// imported again is not fetched for in the background, and modules
-	// those fetched compiled, for their documents to take.
+	// and scripts the module and classic scripts fetched compiled, for
+	// their documents to take.
 	given map[resKey]bool
 	// had is what each document was given, by any referrer, which a style
 	// sheet's imports and fonts are not fetched again for in the
@@ -52,6 +53,7 @@ type resources struct {
 	// document has, and a load of one again the page asks for itself.
 	had     map[resKey]bool
 	modules js.Modules
+	scripts js.Scripts
 	arrived chan struct{}
 	// came is signalled as each fetch in the background ends.
 	came sync.Cond
@@ -253,6 +255,14 @@ func (r *resources) background(k resKey, a asker, kind page.Kind, n uint64) {
 		return err
 	})
 	<-r.slots
+	if err == nil && kind.Base() == page.KindScript {
+		// The page waits for the script compiled, as Chrome's waits for
+		// the script V8 streams to finish compiling.
+		panics.Try(func() error {
+			r.scripts.Compile(k.u, b)
+			return nil
+		})
+	}
 	r.mu.Lock()
 	delete(r.pending, k)
 	r.done[k] = fetched{b, t, err}
@@ -529,6 +539,7 @@ func (b *Tab) start(to navigation, from string) {
 			return l.res.preloaded(asker{url: at, iso: iso})
 		},
 		Modules:  &l.res.modules,
+		Scripts:  &l.res.scripts,
 		Navigate: func(to string, how js.Handling, policy string) { send(navigation{url: to, how: how, policy: policy}) },
 		Post:     func(to, typ string, body []byte) { send(navigation{url: to, post: &posted{typ, body}}) },
 		Download: func(d js.Download) { b.download(d, u) },
