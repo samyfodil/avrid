@@ -10,6 +10,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/samyfodil/avrid/pagemem"
 )
 
 // ivfFrames splits an IVF file into its frames.
@@ -124,6 +126,32 @@ func TestResize(t *testing.T) {
 				t.Errorf("%s frame %d: md5 %s, libvpx %s", name, i, got, want[i])
 			}
 		}
+	}
+}
+
+// TestFrameSize checks that a key frame of the largest size VP8 codes,
+// 16383x16383, is not refused for its size, as libvpx and Chrome do not
+// refuse it, and fails with ErrTooLarge where the arena has no room for it.
+func TestFrameSize(t *testing.T) {
+	b, err := os.ReadFile("testdata/basic.ivf")
+	if err != nil {
+		t.Fatal(err)
+	}
+	key := bytes.Clone(ivfFrames(t, b)[0])
+	binary.LittleEndian.PutUint16(key[6:], 16383)
+	binary.LittleEndian.PutUint16(key[8:], 16383)
+	if h, err := ParseKeyHeader(key); err != nil || h.W != 16383 || h.H != 16383 {
+		t.Fatalf("header %+v, %v", h, err)
+	}
+	mem, err := pagemem.New(1 << 26)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var a pagemem.Arena
+	a.Init(mem)
+	d := Decoder{Arena: &a}
+	if _, _, err := d.Decode(key); err != ErrTooLarge {
+		t.Errorf("16383x16383 in 64 MiB: %v, want %v", err, ErrTooLarge)
 	}
 }
 

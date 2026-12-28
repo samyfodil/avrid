@@ -19,13 +19,11 @@ var (
 	ErrTruncated = errors.New("vp8: truncated frame")
 	// ErrNoKeyFrame is an inter frame with no key frame before it.
 	ErrNoKeyFrame = errors.New("vp8: no key frame to start from")
-	// ErrTooLarge is a frame larger than the decoder takes.
+	// ErrTooLarge is a video frame whose pictures the arena has no room
+	// for. libvpx takes any frame 14 bits give the size of, and Chrome
+	// holds VP8 to no smaller size (VpxVideoDecoder).
 	ErrTooLarge = errors.New("vp8: frame too large")
 )
-
-// MaxPixels bounds the frames a video decoder takes: Chrome's software
-// decoders take none larger than 8192×4352 (kDefaultSwDecodeSizeMax).
-const MaxPixels = 8192 * 4352
 
 // Frame is a decoded picture: 8-bit Y samples, and U and V at half the
 // width and height, rounded up.
@@ -58,7 +56,7 @@ type Decoder struct {
 	// fails the image.
 	WebP bool
 
-	maxPixels int // MaxPixels if 0
+	maxPixels int // the most samples a frame has, any number if 0
 	hdr       Header
 	keyed     bool
 	mbw, mbh  int
@@ -202,11 +200,16 @@ func (d *Decoder) Header() Header { return d.hdr }
 func (d *Decoder) Decode(b []byte) (fr Frame, show bool, err error) {
 	defer func() {
 		if r := recover(); r != nil {
+			d.keyed = false
+			fr, show, err = Frame{}, false, ErrFormat
+			if e, ok := r.(error); ok && errors.Is(e, pagemem.ErrOutOfMemory) && !d.WebP {
+				d.mbs = nil
+				err = ErrTooLarge
+				return
+			}
 			if _, ok := r.(runtime.Error); !ok {
 				panic(r)
 			}
-			d.keyed = false
-			fr, show, err = Frame{}, false, ErrFormat
 		}
 	}()
 	if err := d.decode(b); err != nil {
@@ -310,11 +313,7 @@ func (d *Decoder) decode(b []byte) error {
 
 // resize sets the decoder up for key frames of size h.
 func (d *Decoder) resize(h Header) error {
-	limit := d.maxPixels
-	if limit == 0 {
-		limit = MaxPixels
-	}
-	if h.W*h.H > limit && !d.WebP {
+	if d.maxPixels > 0 && h.W*h.H > d.maxPixels {
 		return ErrTooLarge
 	}
 	mbw, mbh := (h.W+15)>>4, (h.H+15)>>4
