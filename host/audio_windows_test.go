@@ -477,8 +477,10 @@ func TestWASAPIFakeStream(t *testing.T) {
 	bound := time.Duration(1056+480) * time.Second / 48000
 	playSilence(t, s, r, p, 600*time.Millisecond, bound)
 
-	// No allocation per buffer. The runtime's own, for the fake engine's
-	// timer and the threads it starts, come to a few a second.
+	// No allocation per buffer, which would come to n or more. The
+	// runtime's own, for the fake engine's timer and the threads it
+	// starts, come to a few a second, and to about one in five buffers on
+	// GitHub's Windows runners.
 	r.stopped.Store(false)
 	if err := s.Start(); err != nil {
 		t.Fatal(err)
@@ -494,7 +496,7 @@ func TestWASAPIFakeStream(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Logf("%d allocations over %d buffers", m1.Mallocs-m0.Mallocs, n)
-	if n < 40 || m1.Mallocs-m0.Mallocs > uint64(n/10) {
+	if n < 40 || m1.Mallocs-m0.Mallocs > uint64(n/2) {
 		t.Errorf("%d allocations over %d buffers", m1.Mallocs-m0.Mallocs, n)
 	}
 
