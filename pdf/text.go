@@ -28,14 +28,44 @@ type TextChar struct {
 const maxTextChars = 1 << 20
 
 // Text is page i's text, as PDFium's CPDF_TextPage reads it for find and
-// selection, before it orders it.
+// selection, before it orders it: with the spaces and line breaks it
+// generates between characters apart on a line or on different lines,
+// which no character stands for.
 func (d *Document) Text(i int, fc *font.Cache, mem *pagemem.Memory) (*PageText, error) {
 	t := &PageText{}
-	if err := d.render(i, nil, fc, mem, 1, t); err != nil {
+	if err := d.render(i, nil, fc, mem, View{Scale: 1}, t); err != nil {
 		return nil, err
 	}
 	return t, nil
 }
+
+// generated is the character PDFium's CPDF_TextPage::ProcessInsertObject
+// puts between characters a and b, in content order, if any: a line
+// break where b is not on a's line (their boxes overlap by less than half
+// the smaller's height), a space where b starts more than an eighth of
+// its height past a's end on the same line and neither side is a space
+// already.
+func generated(a, b TextChar, ra, rb rune) rune {
+	ha, hb := a.Y1-a.Y0, b.Y1-b.Y0
+	overlap := min(a.Y1, b.Y1) - max(a.Y0, b.Y0)
+	if overlap < min(ha, hb)/2 {
+		return '\n'
+	}
+	if b.X0 < a.X0-max(ha, hb) {
+		return '\n'
+	}
+	if ra == ' ' || rb == ' ' {
+		return 0
+	}
+	if b.X0-a.X1 > hb/8 {
+		return ' '
+	}
+	return 0
+}
+
+// ligatures are the compatibility decompositions of the Latin ligatures
+// U+FB00 to U+FB06, which PDFium's text gives in their place.
+var ligatures = [...]string{"ff", "fi", "fl", "ffi", "ffl", "st", "st"}
 
 // addText records the character code of f shows, w thousandths wide,
 // drawn through text rendering matrix trm: its text from the ToUnicode
@@ -47,6 +77,15 @@ func (r *renderer) addText(f *pdfFont, code uint32, w float64, trm canvas.Matrix
 		return
 	}
 	start := len(t.Runes)
+	// last is the character before with text, which a character
+	// generated goes after.
+	var last TextChar
+	for k := len(t.Chars) - 1; k >= 0 && k >= len(t.Chars)-64; k-- {
+		if t.Chars[k].End > t.Chars[k].Start {
+			last = t.Chars[k]
+			break
+		}
+	}
 	ok := false
 	if f.toUnicode != nil {
 		t.Runes, ok = f.toUnicode.unicode(t.Runes, code)
@@ -69,8 +108,21 @@ func (r *renderer) addText(f *pdfFont, code uint32, w float64, trm canvas.Matrix
 		lo[0], lo[1] = min(lo[0], x), min(lo[1], y)
 		hi[0], hi[1] = max(hi[0], x), max(hi[1], y)
 	}
-	t.Chars = append(t.Chars, TextChar{Start: int32(start), End: int32(len(t.Runes)),
-		X0: float32(lo[0]), Y0: float32(lo[1]), X1: float32(hi[0]), Y1: float32(hi[1])})
+	c := TextChar{Start: int32(start), End: int32(len(t.Runes)), X0: float32(lo[0]), Y0: float32(lo[1]), X1: float32(hi[0]), Y1: float32(hi[1])}
+	if c.End > c.Start {
+		if r := t.Runes[start]; r >= 0xfb00 && r <= 0xfb06 && c.End == c.Start+1 {
+			t.Runes = append(t.Runes[:start], []rune(ligatures[r-0xfb00])...)
+			c.End = int32(len(t.Runes))
+		}
+	}
+	if c.End > c.Start && last.End > last.Start {
+		if g := generated(last, c, t.Runes[last.End-1], t.Runes[c.Start]); g != 0 {
+			t.Runes = append(t.Runes[:start], append([]rune{g}, t.Runes[start:]...)...)
+			c.Start++
+			c.End++
+		}
+	}
+	t.Chars = append(t.Chars, c)
 }
 
 // String is the text's characters, in content order.

@@ -33,7 +33,9 @@ type Document struct {
 	used    int // bytes decoded so far, against lim.Decoded
 	crypt   *crypt
 	pages   []Dict
-	stms    map[int]*objStream
+	// pageOf is the index of the page of each page object's number.
+	pageOf map[int]int
+	stms   map[int]*objStream
 }
 
 // xrefEntry is where object n is: at offset off in the file, or the

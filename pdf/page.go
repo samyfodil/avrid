@@ -6,10 +6,10 @@ const maxPages = 1 << 16
 // collectPages walks the page tree (§7.7.3), giving each page the
 // attributes it inherits.
 func (d *Document) collectPages() {
-	d.pages = nil
+	d.pages, d.pageOf = nil, map[int]int{}
 	root, _ := d.resolve(d.catalog()["Pages"]).(Dict)
-	var walk func(n Dict, inherit Dict, depth int)
-	walk = func(n Dict, inherit Dict, depth int) {
+	var walk func(n Dict, inherit Dict, depth, self int)
+	walk = func(n Dict, inherit Dict, depth, self int) {
 		if depth > 64 || len(d.pages) >= maxPages {
 			return
 		}
@@ -31,6 +31,9 @@ func (d *Document) collectPages() {
 			for k, v := range n {
 				p[k] = v
 			}
+			if self >= 0 {
+				d.pageOf[self] = len(d.pages)
+			}
 			d.pages = append(d.pages, p)
 			return
 		}
@@ -42,18 +45,18 @@ func (d *Document) collectPages() {
 				d.busy[-r.Num-1] = true
 				kid, _ := d.resolve(k).(Dict)
 				if kid != nil {
-					walk(kid, inh, depth+1)
+					walk(kid, inh, depth+1, r.Num)
 				}
 				delete(d.busy, -r.Num-1)
 				continue
 			}
 			if kid, ok := k.(Dict); ok {
-				walk(kid, inh, depth+1)
+				walk(kid, inh, depth+1, -1)
 			}
 		}
 	}
 	if root != nil {
-		walk(root, nil, 0)
+		walk(root, nil, 0, -1)
 	}
 }
 

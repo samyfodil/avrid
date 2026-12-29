@@ -139,6 +139,11 @@ func (d *Document) loadFont(fd Dict, fc *font.Cache) *pdfFont {
 			_, n = f.face.BuiltinGlyph(byte(c))
 		}
 		f.uni[c] = glyphRune(n)
+		// A Differences name with no character, .notdef say, leaves the
+		// code the base encoding's character, as Chrome's text has it.
+		if f.uni[c] == 0 && baseEnc != nil {
+			f.uni[c] = glyphRune(baseEnc[c])
+		}
 	}
 	switch {
 	case f.type3 != nil:

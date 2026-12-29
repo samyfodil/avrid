@@ -78,12 +78,27 @@ type renderer struct {
 // Fonts the file does not embed are drawn in fc's built-in faces, and
 // images are decoded in mem.
 func (d *Document) Render(i int, s *canvas.Surface, fc *font.Cache, mem *pagemem.Memory, scale float64) (err error) {
-	return d.render(i, s, fc, mem, scale, nil)
+	return d.render(i, s, fc, mem, View{Scale: scale}, nil)
 }
 
-// render is Render, collecting the page's text into text if it is not
-// nil, and drawing nothing else if s is nil.
-func (d *Document) render(i int, s *canvas.Surface, fc *font.Cache, mem *pagemem.Memory, scale float64, text *PageText) (err error) {
+// A View is how RenderView shows a page: at Scale device pixels a point,
+// turned Rotate more quarter turns clockwise, the device pixel X, Y of
+// the page so turned at the surface's top left.
+type View struct {
+	Scale  float64
+	Rotate int
+	X, Y   float64
+}
+
+// RenderView is Render, the page shown as v has it: the part of it a
+// viewer shows at a zoom too large to draw whole.
+func (d *Document) RenderView(i int, s *canvas.Surface, fc *font.Cache, mem *pagemem.Memory, v View) error {
+	return d.render(i, s, fc, mem, v, nil)
+}
+
+// render is RenderView, collecting the page's text into text if it is
+// not nil, and drawing nothing else if s is nil.
+func (d *Document) render(i int, s *canvas.Surface, fc *font.Cache, mem *pagemem.Memory, v View, text *PageText) (err error) {
 	textOnly := s == nil
 	if textOnly {
 		s = canvas.NewSurface(mem, 1, 1)
@@ -101,19 +116,9 @@ func (d *Document) render(i int, s *canvas.Surface, fc *font.Cache, mem *pagemem
 	c.SetFill(canvas.Paint{Color: 0xffffffff})
 	c.FillRect(0, 0, float64(s.W), float64(s.H))
 	b := d.box(i)
-	// User space, y up from the crop box's corner, to device pixels, y
-	// down, turned by the page's rotation.
-	var dev canvas.Matrix
-	switch d.rotation(i) {
-	case 0:
-		dev = canvas.Matrix{scale, 0, 0, -scale, -b.x0 * scale, b.y1 * scale}
-	case 1:
-		dev = canvas.Matrix{0, scale, scale, 0, -b.y0 * scale, -b.x0 * scale}
-	case 2:
-		dev = canvas.Matrix{-scale, 0, 0, scale, b.x1 * scale, -b.y0 * scale}
-	case 3:
-		dev = canvas.Matrix{0, -scale, -scale, 0, b.y1 * scale, b.x1 * scale}
-	}
+	dev := d.pageMatrix(i, v.Scale, (v.Rotate%4+4)%4)
+	dev[4] -= v.X
+	dev[5] -= v.Y
 	r := &renderer{d: d, c: c, fc: fc, mem: mem, dev: dev, fonts: map[Ref]*pdfFont{}, text: text, textOnly: textOnly,
 		base: canvas.Identity}
 	r.scratch = pagemem.NewArena(mem)
