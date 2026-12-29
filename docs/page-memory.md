@@ -52,6 +52,11 @@ copies the live document into a spare arena and swaps the two, and Go code that 
 holds them through handles that survive the move. Code that keeps a `Ref` across anything that
 may run scripts or collect must go through a handle instead.
 
+The document of an about:blank frame is the page's, in its arena; its view, which the page lays
+out again in place of the last one each time it restyles, takes its own arenas and coverage masks
+from the page's memory and gives all of them back as it closes. A frame that shows a document of
+its own is a page of its own, with its own memory, closed as the frame leaves the document.
+
 ## What a page's memory grows with
 
 The canvas, as wide and tall as the page scrolls across, and what the page draws. A transformed

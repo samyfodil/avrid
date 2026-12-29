@@ -47,18 +47,20 @@ const maxRasterBytes = 64 << 20
 
 var rasterSeeds = [2]maphash.Seed{maphash.MakeSeed(), maphash.MakeSeed()}
 
-// Init has r keep its masks in m.
+// Init has r keep its masks in m, from its first layout.
 func (r *Rasters) Init(m *pagemem.Memory) {
 	for i := range r.gens {
 		r.gens[i].arena.Init(m)
-		r.gens[i].table = pagemem.NewVec[rasterEntry](&r.gens[i].arena, 0)
 	}
 }
 
-// Reset forgets the masks r keeps.
+// Reset forgets the masks r keeps and gives back all their memory, the
+// tables' too, until a layout uses r again.
 func (r *Rasters) Reset() {
 	for i := range r.gens {
-		r.gens[i].reset(0)
+		g := &r.gens[i]
+		g.arena.Reset()
+		g.table, g.n, g.bytes = pagemem.Vec[rasterEntry]{}, 0, 0
 	}
 }
 

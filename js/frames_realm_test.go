@@ -367,6 +367,67 @@ function srcs(n) {
 	}
 }
 
+// TestFramesReplacedPageMemory: a page that replaces its frames over and
+// over, about:blank, srcdoc and of another origin, as a page that rotates
+// embeds does, and one that restyles around an about:blank frame, keep
+// the page memory they use bounded: what the page kept for a frame's
+// document, and for each view of an about:blank one it laid out, goes as
+// they go.
+func TestFramesReplacedPageMemory(t *testing.T) {
+	opt := Options{Error: func(error) {}}
+	opt.Fetch = func(req *Request) (*Response, error) {
+		if req.Document {
+			return &Response{Body: []byte(`<!doctype html><b>child</b>`)}, nil
+		}
+		return &Response{Status: 404}, nil
+	}
+	r, err := Open([]byte(`<!doctype html><style>iframe{width:40px;height:20px;border:0}</style><body><div id=fr></div><script>
+function replace(g) {
+	const fr = document.getElementById('fr');
+	fr.textContent = '';
+	for (let i = 0; i < 3; i++) {
+		const f = document.createElement('iframe');
+		if (i === 1) f.srcdoc = '<b>srcdoc</b>';
+		else if (i === 2) f.src = 'https://other.test/f.html?' + g;
+		fr.appendChild(f);
+		if (i === 0) f.contentDocument.body.textContent = g;
+	}
+}
+function restyle(g) {
+	document.body.style.marginLeft = g % 7 + 'px';
+}
+</script>`), page.Options{Width: 200, Height: 100, BaseURL: "https://e.test/p.html"}, opt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	used := func() uint64 {
+		total, _ := r.Page().Memory().Room()
+		return r.Page().Memory().Max() - total
+	}
+	for _, c := range []struct {
+		name  string
+		round func(g int) string
+	}{{"replaced", func(g int) string { return "replace(" + strconv.Itoa(g) + ")" }}, {"restyled", func(g int) string { return "restyle(" + strconv.Itoa(g) + ")" }}} {
+		var base uint64
+		for g := range 60 {
+			if g == 15 {
+				base = used()
+			}
+			if _, err := r.Run("", c.round(g)); err != nil {
+				t.Fatal(err)
+			}
+			for range 3 {
+				r.Frame()
+				r.Advance(10 * time.Millisecond)
+			}
+		}
+		if n := used(); n > base+3<<20 {
+			t.Errorf("%s: the page uses %.1f MiB of page memory, %.1f MiB more than 45 rounds before", c.name, float64(n)/(1<<20), float64(n-base)/(1<<20))
+		}
+	}
+}
+
 // TestBlankFrameRealm: an about:blank frame's window leaves the page its
 // document's named properties, and its CSS Typed OM and SVG DOM objects of
 // its own realm, as Chrome 143 does; testdata/blankframerealm.html.
