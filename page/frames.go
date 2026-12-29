@@ -93,12 +93,12 @@ func (fp *framePainter) paint(f int, x, y int32, fb []byte, w, h int, lcd bool) 
 		paintLive(c, img, pix)
 		return
 	}
-	var src, url, base []byte
+	var src, url, base, pdf []byte
 	ok := true
 	if fr.Placeholder {
 		src = []byte(pluginPlaceholder)
 	} else {
-		src, url, base, ok = fp.source(fr.Node)
+		src, url, base, pdf, ok = fp.source(fr.Node)
 	}
 	if !ok {
 		return
@@ -121,7 +121,7 @@ func (fp *framePainter) paint(f int, x, y int32, fb []byte, w, h int, lcd bool) 
 	opt := *fp.opt
 	opt.Width, opt.Height = int(img.W), int(img.H)
 	opt.MinHeight, opt.MaxHeight = int(img.H), int(img.H)
-	opt.BaseURL, opt.DocumentURL, opt.Charset = string(base), "", ""
+	opt.BaseURL, opt.DocumentURL, opt.Charset, opt.PDFFile = string(base), "", "", pdf
 	opt.frame = &ctx
 	// The live page's cache holds what it decodes in its own memory,
 	// which the frame's document does not share.
@@ -141,13 +141,24 @@ func (fp *framePainter) paint(f int, x, y int32, fb []byte, w, h int, lcd bool) 
 // source is the document frame element n shows, its URL and its base
 // URL: an iframe's srcdoc, which has no URL of its own and its
 // document's base URL, or the document its src, or an object's data or
-// an embed's src, loads.
-func (fp *framePainter) source(n dom.Ref) (src, url, base []byte, ok bool) {
+// an embed's src, loads; for a PDF, Chrome's document for it, and the
+// file, or the viewer a PDF document's embed shows.
+func (fp *framePainter) source(n dom.Ref) (src, url, base, pdf []byte, ok bool) {
 	d := fp.doc
 	if d.Tag(n) == dom.TagIframe {
 		if s, ok := d.Attr(n, "srcdoc"); ok {
-			return s, nil, fp.baseURL(), true
+			return s, nil, fp.baseURL(), nil, true
 		}
+	}
+	if fp.opt.PDFFile != nil && pdfEmbed(d, n) {
+		at := fp.opt.BaseURL
+		if fp.opt.DocumentURL != "" {
+			at = fp.opt.DocumentURL
+		}
+		if fp.opt.offerPDF(at) {
+			return nil, nil, nil, nil, false
+		}
+		return PDFViewer(at, ""), []byte(PDFViewerURL), []byte(PDFViewerURL), nil, true
 	}
 	name := "src"
 	if d.Tag(n) == dom.TagObject {
@@ -155,7 +166,7 @@ func (fp *framePainter) source(n dom.Ref) (src, url, base []byte, ok bool) {
 	}
 	ref, ok := d.Attr(n, name)
 	if !ok || isSpace(ref) || fp.opt.Resources == nil && !isDataURL(trimSpace(ref)) {
-		return nil, nil, nil, false
+		return nil, nil, nil, nil, false
 	}
 	a := &fp.tmp
 	defer a.Reset()
@@ -163,15 +174,18 @@ func (fp *framePainter) source(n dom.Ref) (src, url, base []byte, ok bool) {
 	url = append([]byte(nil), u...)
 	b, err := load(fp.opt, a, string(url), KindDocument, byElement(d, n, false))
 	if err != nil {
-		return nil, nil, nil, false
+		return nil, nil, nil, nil, false
 	}
 	if imgdec.Type(b) != "" {
-		return imageDocument(b), url, url, true
+		return imageDocument(b), url, url, nil, true
+	}
+	if IsPDF("", b) {
+		return PDFDocument(d.Tag(n) != dom.TagIframe), url, url, append([]byte(nil), b...), true
 	}
 	if isDataURL(url) {
 		b = append([]byte(nil), b...)
 	}
-	return b, url, url, true
+	return b, url, url, nil, true
 }
 
 // imageDocument is the document Chrome makes of image file b to show it

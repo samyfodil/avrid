@@ -168,6 +168,13 @@ type Options struct {
 	Clipboard *js.Clipboard
 	// Crash is what the page shown in place of one that crashed offers.
 	Crash Crash
+	// PDF, if set, is offered each PDF the tab shows, at the top or in a
+	// frame, with its URL, before avrid's viewer shows it, on the page's
+	// goroutine: it reports whether it takes it, to show it its own way,
+	// and the viewer's frame then stays empty. The document shows the PDF
+	// as Chrome's does either way, of type application/pdf, its body an
+	// embed of that type.
+	PDF func(url string, body []byte) bool
 
 	// intercept, if set, routes each request, and routed reports whether
 	// any route is set up; observe is told what happens to each request

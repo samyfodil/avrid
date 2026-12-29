@@ -63,8 +63,8 @@ func imageType(t []byte) bool {
 }
 
 // docType reports whether MIME type t is of a document Chrome shows in a
-// frame: text other than the kinds it downloads, XML, JSON, script and
-// SVG.
+// frame: text other than the kinds it downloads, XML, JSON, script, SVG
+// and PDF, which its viewer shows.
 func docType(t []byte) bool {
 	if hasPrefixFold(t, "text/") {
 		for _, x := range [...]string{"text/calendar", "text/x-calendar", "text/x-vcalendar", "text/vcalendar", "text/vcard",
@@ -79,7 +79,7 @@ func docType(t []byte) bool {
 	}
 	for _, x := range [...]string{"image/svg+xml", "application/xml", "application/xhtml+xml", "application/json",
 		"application/javascript", "application/ecmascript", "application/x-javascript", "message/rfc822",
-		"multipart/related", "application/x-mimearchive"} {
+		"multipart/related", "application/x-mimearchive", "application/pdf"} {
 		if equalFold(t, x) {
 			return true
 		}

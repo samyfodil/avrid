@@ -114,6 +114,12 @@ type Options struct {
 	// pages for a printer: the app prints by its own means, such as a
 	// screenshot of the window or a document of its own.
 	OnPrint func(ctx context.Context)
+	// OnPDF is offered each PDF a window shows, at the top or in a frame,
+	// with its URL, before avrid's viewer shows it, on the page's
+	// goroutine: it reports whether the app takes it, to show it its own
+	// way, such as in the system's viewer, and the viewer's frame then
+	// stays empty, as browser.Options.PDF has it.
+	OnPDF func(ctx context.Context, url string, body []byte) bool
 	// Menu is the menu bar of the app's windows: nil gives macOS's App,
 	// Edit and Window menus there, which a Mac app has, and none
 	// elsewhere; an empty one none. On macOS its first menu is the
@@ -385,6 +391,9 @@ func (a *App) tabOptions(w *Window) browser.Options {
 	}
 	if fn := w.opt.OnPrint; fn != nil && opt.Print == nil {
 		opt.Print = func() { fn(w.ctx) }
+	}
+	if fn := a.opt.OnPDF; fn != nil && opt.PDF == nil {
+		opt.PDF = func(u string, body []byte) bool { return fn(w.ctx, u, body) }
 	}
 	opt.Bindings = a.bindings(w)
 	maps.Copy(opt.Bindings, a.opt.Browser.Bindings)

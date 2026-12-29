@@ -149,6 +149,11 @@ type frameLoad struct {
 	// its request's referrer after redirects (Response.Referrer), and
 	// docPolicy the referrer policy its own header gives it.
 	policy, hop, docPolicy string
+	// pdf is the PDF a PDF document shows, src then being Chrome's
+	// document for it; for the viewer of one, which is src, it is
+	// downloaded from blob: URL save.
+	pdf  []byte
+	save string
 }
 
 // prefetched is a resource a frame's document was prefetched with, and
@@ -165,6 +170,13 @@ const srcdocURL = "about:srcdoc"
 // or "" for none: an iframe's srcdoc, at srcdocURL, or its src, not an
 // about: or javascript: URL.
 func (r *Runtime) frameURL(n page.Node) string {
+	if r.page.PDFEmbed(n) {
+		// The viewer, but where the embedder shows the PDF its own way.
+		if r.page.OfferPDF(r.page.URL()) {
+			return ""
+		}
+		return page.PDFViewerURL
+	}
 	if n.LocalName() != "iframe" {
 		return ""
 	}
@@ -216,8 +228,7 @@ func (r *Runtime) syncFrames() {
 	}
 	clear(r.frames[len(kept):])
 	r.frames = kept
-	els, _ := r.page.Document().QuerySelectorAll("iframe")
-	for _, n := range els {
+	for _, n := range frameElements(r.page.Document()) {
 		u := r.frameURL(n)
 		fd := r.frameOf(n)
 		switch {
@@ -465,6 +476,11 @@ func (r *Runtime) loadFrameFor(fd *frameDoc, u string, post *posted, nav *FrameN
 		ch <- frameLoad{src: []byte(fd.srcdoc), url: u, srcdoc: true, travel: travel, policy: policy}
 		return
 	}
+	if u == page.PDFViewerURL {
+		save := newBlobURL("chrome-extension://mhjfbmdgcfjbbpaeojofohoefgiehjai")
+		ch <- frameLoad{src: page.PDFViewer(r.page.URL(), save), url: u, asked: u, at: u, status: 200, policy: policy, pdf: r.page.PDF(), save: save}
+		return
+	}
 	fetch := r.opt.Fetch
 	data := len(u) >= 5 && strings.EqualFold(u[:5], "data:")
 	if data {
@@ -529,9 +545,16 @@ func (r *Runtime) loadFrameFor(fd *frameDoc, u string, post *posted, nav *FrameN
 			respURL = u
 		}
 		docPolicy := page.HeaderReferrerPolicy(resp.Header.Values("Referrer-Policy"))
-		send(frameLoad{src: resp.Body, url: at, pre: prefetch(resp.Body, at, docPolicy, iso.frame(at, opaque), fetch), asked: u, timing: resp.Timing, refresh: resp.Header.Get("Refresh"),
+		src, pdf := resp.Body, []byte(nil)
+		var pre map[string]prefetched
+		if page.IsPDF(resp.Header.Get("Content-Type"), resp.Body) {
+			src, pdf = page.PDFDocument(false), resp.Body
+		} else {
+			pre = prefetch(resp.Body, at, docPolicy, iso.frame(at, opaque), fetch)
+		}
+		send(frameLoad{src: src, url: at, pre: pre, asked: u, timing: resp.Timing, refresh: resp.Header.Get("Refresh"),
 			at: respURL, status: cmp.Or(resp.Status, 200), statusText: resp.StatusText, header: resp.Header, user: nav != nil, travel: travel, policy: policy, hop: resp.Referrer, docPolicy: docPolicy,
-			upload: upload})
+			upload: upload, pdf: pdf})
 	}, func(err error) { send(frameLoad{err: err}) })
 }
 
@@ -686,6 +709,9 @@ func (r *Runtime) arrivedFrames() {
 		if l.srcdoc {
 			popt.DocumentURL, popt.ReferrerPolicy = srcdocURL, r.page.ReferrerPolicy()
 		}
+		if l.save == "" {
+			popt.PDFFile = l.pdf
+		}
 		if r.opt.FrameResources != nil {
 			popt.Resources = r.opt.FrameResources(at, r.isolation().frame(at, sandboxedFrame(fd.el, "allow-same-origin")))
 		}
@@ -725,7 +751,7 @@ func (r *Runtime) arrivedFrames() {
 			opt.Preloaded = r.opt.FramePreloaded(at, r.isolation().frame(at, sandboxedFrame(fd.el, "allow-same-origin")))
 		}
 		opt.Referrer = frameReferrer(r.page.URL(), l)
-		if !l.srcdoc && l.err == nil {
+		if !l.srcdoc && l.err == nil && l.save == "" {
 			r.timed(page.Timed{URL: l.asked, Initiator: page.Initiator{Type: frameInitiator(fd.el)}, Timing: l.timing})
 		}
 		opt.Navigation, opt.Refresh = &l.timing, l.refresh
@@ -801,6 +827,9 @@ func (r *Runtime) arrivedFrames() {
 			continue
 		}
 		fd.rt = child
+		if l.save != "" {
+			child.blobs = map[string]blobURL{l.save: {l.pdf, "application/pdf"}}
+		}
 		if nav != nil {
 			nav.Done, nav.Runtime, nav.URL, nav.Status, nav.StatusText, nav.Header = true, child, l.at, l.status, l.statusText, l.header
 		}

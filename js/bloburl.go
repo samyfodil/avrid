@@ -23,16 +23,21 @@ func (r *Runtime) objectURL(body []byte, typ string) string {
 	if u, ok := parseURL(r.page.URL(), nil, nil, stNone); ok {
 		origin = u.origin()
 	}
-	var id [16]byte
-	crand.Read(id[:])
-	id[6] = id[6]&0x0f | 0x40
-	id[8] = id[8]&0x3f | 0x80
-	u := fmt.Sprintf("blob:%s/%x-%x-%x-%x-%x", origin, id[0:4], id[4:6], id[6:8], id[8:10], id[10:])
+	u := newBlobURL(origin)
 	if r.blobs == nil {
 		r.blobs = map[string]blobURL{}
 	}
 	r.blobs[u] = blobURL{append([]byte(nil), body...), typ}
 	return u
+}
+
+// newBlobURL is a new blob: URL of origin.
+func newBlobURL(origin string) string {
+	var id [16]byte
+	crand.Read(id[:])
+	id[6] = id[6]&0x0f | 0x40
+	id[8] = id[8]&0x3f | 0x80
+	return fmt.Sprintf("blob:%s/%x-%x-%x-%x-%x", origin, id[0:4], id[4:6], id[6:8], id[8:10], id[10:])
 }
 
 // blob is the blob blob: URL u stands for, its fragment aside.

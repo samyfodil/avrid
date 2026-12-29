@@ -121,6 +121,17 @@ type Options struct {
 	// document is parsed, the document empty, as a browser makes the
 	// document's window.
 	Started func(*Page)
+	// PDFFile, if set, is the PDF the document shows: src is then
+	// PDFDocument's, of type application/pdf.
+	PDFFile []byte
+	// PDF, if set, is offered each PDF the page or one of its frames
+	// shows, with its URL, before avrid's viewer shows it, on the page's
+	// goroutine, once a URL: it reports whether it takes it, to show
+	// it its own way, and the viewer's frame then stays empty.
+	PDF func(url string, body []byte) bool
+	// pdfOffers are the PDFs offered to PDF, by URL, and whether it took
+	// each, shared by the page and its frames.
+	pdfOffers map[string]bool
 
 	frame *frameCtx // set for a frame's document
 	cache *resCache // set for a live page
@@ -728,6 +739,9 @@ func open(src []byte, opt Options, live bool) (p *Page, err error) {
 	}
 	if opt.MaxMemory <= 0 {
 		opt.MaxMemory = 512 << 20
+	}
+	if opt.PDF != nil && opt.pdfOffers == nil {
+		opt.pdfOffers = map[string]bool{}
 	}
 	fc, err := Fonts()
 	if err != nil {

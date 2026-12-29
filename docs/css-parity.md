@@ -214,11 +214,12 @@ Each test:
 - `<object>` and `<embed>`: as in Chrome, what one shows follows its
   `type` (lowercased, without parameters) or else the type Chrome knows
   its URL's extension by. An image type shows the image, sized as an
-  `<img>`'s. A document type (text, XML, JSON, script, SVG) or a URL of no
-  known type shows the document as a frame, 300×150 unless sized: an
-  image it answers with as Chrome's image document, the image at the
-  frame's corner, and an SVG document sized as an SVG image but drawn at
-  its own size. Any other type is a plugin, which Chrome has none for:
+  `<img>`'s. A document type (text, XML, JSON, script, SVG, PDF) or a URL
+  of no known type shows the document as a frame, 300×150 unless sized:
+  an image it answers with as Chrome's image document, the image at the
+  frame's corner, a PDF in the document Chrome shows one in (as
+  docs/status.md has it), and an SVG document sized as an SVG image but
+  drawn at its own size. Any other type is a plugin, which Chrome has none for:
   an object shows its fallback content (anything but white space and
   `<param>`), and otherwise, as an embed, Chrome's "This plugin is not
   supported" placeholder, its document drawn in the box. An object with
@@ -229,8 +230,7 @@ Each test:
   shows an empty box or the error page. An embed with neither `src` nor
   `type` makes no box. To tell a missing document, an object fetches it
   as an image would, so an embed or frame loading the same missing URL
-  finds it failed too. PDF shows the placeholder rather than Chrome's
-  viewer, and in a placeholder that shows its message, the icon's
+  finds it failed too. In a placeholder that shows its message, the icon's
   antialiased edges can be a level off Chrome's, which antialiases an
   image otherwise in a document with text.
 - Multi-column layout: `columns`, `column-count`, `column-width`,

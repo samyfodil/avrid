@@ -466,6 +466,15 @@ no `@media print` rules: a program prints by its own means, a screenshot for one
 - The favicons the server has none of are remembered by each process, so contexts that each run
   in a process of their own ask for them again, where Chrome asks once for the whole browser. An
   SVG favicon counts as drawn if its body has an `<svg` tag, without being parsed.
+- A PDF, gone to or in a frame, object or embed, is shown in the document Chrome shows one in, of
+  type `application/pdf`, whose body is an embed of that type with its own window, but its
+  viewer only names the file and offers to download it: avrid has no PDF renderer yet. An
+  embedder can take PDFs instead (`browser.Options.PDF`, `desktop.Options.OnPDF`).
+  `navigator.pdfViewerEnabled` is false and `navigator.plugins` empty, as in a Chrome set to
+  download PDFs, where a Chrome with its viewer lists five plugins. The embed's `postMessage` does
+  nothing and is listed among its own properties, which Chrome's plugin's is not. An object or
+  embed in a document shows its PDF as a frame without scripts, with no `contentDocument` or
+  window of its own.
 - The resources a page asks for once it is shown are fetched each on a goroutine of its own, so
   the resource timing entries of those that end together come in no set order, where Chrome's
   follow the order the document asked for them in. Their `request` events follow that order,

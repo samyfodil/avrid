@@ -304,6 +304,10 @@ function wrapAs(r, proto) {
 		proto === selectProto ? h.selectObject(r, proto, setOptionAt) : Object.create(proto);
 	if (proto === HTMLDocument.prototype || proto === XMLDocument.prototype || proto === Document.prototype)
 		Object.defineProperty(o, 'location', docLocation(proto));
+	// The embed showing a PDF has the plugin's postMessage, as Chrome's
+	// PdfViewWebPlugin's scriptable object gives it.
+	else if (proto === g.HTMLEmbedElement?.prototype && h.pdfEmbed(r))
+		Object.defineProperty(o, 'postMessage', { value: function () {}, writable: true, configurable: true });
 	h.hold(o, r);
 	refs.set(o, r);
 	nodes.set(r, o);
@@ -5656,9 +5660,11 @@ class Document extends Node {
 	getAnimations() { return animations.getAnimations(this, { subtree: true }); }
 	get doctype() { return [...this.childNodes].find(n => n.nodeType === 10) || null; }
 	get compatMode() { return (this !== document ? !this.doctype && !templateDocs.has(this) : h.quirks()) ? 'BackCompat' : 'CSS1Compat'; }
-	get characterSet() { return 'UTF-8'; }
-	get charset() { return 'UTF-8'; }
-	get inputEncoding() { return 'UTF-8'; }
+	// The document Chrome shows a PDF in is made with no charset, which
+	// it decodes as its default encoding's.
+	get characterSet() { return this === document && h.pdf() ? 'windows-1252' : 'UTF-8'; }
+	get charset() { return this === document && h.pdf() ? 'windows-1252' : 'UTF-8'; }
+	get inputEncoding() { return this === document && h.pdf() ? 'windows-1252' : 'UTF-8'; }
 	get xmlEncoding() { return null; }
 	get xmlVersion() { return null; }
 	get xmlStandalone() { return false; }
@@ -5684,7 +5690,7 @@ class Document extends Node {
 	captureEvents() {}
 	releaseEvents() {}
 	clear() {}
-	get contentType() { return docTypes.get(this) ?? 'text/html'; }
+	get contentType() { return docTypes.get(this) ?? (this === document && h.pdf() ? 'application/pdf' : 'text/html'); }
 	get URL() { return inertURL.get(this) ?? h.url(); }
 	get referrer() { return this === document ? h.referrer() : ''; }
 	get documentURI() { return this.URL; }

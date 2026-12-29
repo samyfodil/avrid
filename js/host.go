@@ -163,6 +163,8 @@ func (r *Runtime) host() wjs.Value {
 		return val("about:blank"), nil
 	})
 	set("quirks", func(wjs.FunctionCall) (wjs.Value, error) { return val(p.Quirks()), nil })
+	set("pdf", func(wjs.FunctionCall) (wjs.Value, error) { return val(p.PDF() != nil), nil })
+	set("pdfEmbed", func(c wjs.FunctionCall) (wjs.Value, error) { return val(p.PDFEmbed(node(c, 0))), nil })
 	set("referrer", func(wjs.FunctionCall) (wjs.Value, error) { return val(r.opt.Referrer), nil })
 	set("open", func(wjs.FunctionCall) (wjs.Value, error) {
 		if len(r.writes) == 0 && (r.loaded || r.opened != nil) {

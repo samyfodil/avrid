@@ -483,7 +483,8 @@ func (b *Tab) start(to navigation, from string) {
 	b.loading = l
 	vh := b.viewHeight()
 	popt := page.Options{Width: b.w, Height: vh, MinHeight: vh, Scrolled: true, BaseURL: u, Resources: l.res.get, Referred: l.res.referred(asker{}), Timing: l.res.timing(asker{}),
-		MaxMemory: b.opt.MaxMemory, CJKFonts: b.opt.CJKFonts, EmojiFont: b.opt.EmojiFont, Dark: b.opt.Dark, HWVideo: b.opt.HWVideo, MuteAudio: b.opt.MuteAudio, Screen: b.screen(), OpenFile: page.OpenFile}
+		MaxMemory: b.opt.MaxMemory, CJKFonts: b.opt.CJKFonts, EmojiFont: b.opt.EmojiFont, Dark: b.opt.Dark, HWVideo: b.opt.HWVideo, MuteAudio: b.opt.MuteAudio, Screen: b.screen(), OpenFile: page.OpenFile,
+		PDF: b.opt.PDF}
 	send := func(to navigation) {
 		to.user = rt != nil && rt.Page().UserActive()
 		if to.policy == "" && rt != nil {
@@ -621,6 +622,9 @@ func (b *Tab) start(to navigation, from string) {
 					err = ErrDownloadStarting
 					return nil
 				}
+				if l.failed == nil && page.IsPDF(l.reply.Header.Get("Content-Type"), src) {
+					popt.PDFFile, src = src, page.PDFDocument(false)
+				}
 				if at != u {
 					u, popt.BaseURL = at, at
 					l.mu.Lock()
@@ -730,7 +734,9 @@ func (b *Tab) fetchDocument(to navigation, u, from string, began time.Time, l *l
 	// A redirected document is at the URL it came from, which keeps the
 	// fragment asked for if it has none of its own, as in Chrome.
 	u = landed(u, rep.URL)
-	preload(src, u, page.HeaderReferrerPolicy(rep.Header.Values("Referrer-Policy")), l.res)
+	if !page.IsPDF(rep.Header.Get("Content-Type"), src) {
+		preload(src, u, page.HeaderReferrerPolicy(rep.Header.Values("Referrer-Policy")), l.res)
+	}
 	if !req.Timing.FetchStart.IsZero() {
 		opt.Navigation = req.Timing
 	}

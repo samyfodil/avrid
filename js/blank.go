@@ -430,14 +430,27 @@ func (r *Runtime) frameDocOf(id int) page.Node {
 }
 
 // framesOf are the iframes of window id's document, in tree order, whose
-// windows are its frames.
+// windows are its frames, and the embed of a PDF document, whose window
+// is its viewer's.
 func (r *Runtime) framesOf(id int) []page.Node {
 	d := r.frameDocOf(id)
 	if d.IsZero() {
 		return nil
 	}
-	els, _ := d.QuerySelectorAll("iframe")
-	return els
+	return frameElements(d)
+}
+
+// frameElements are the elements of document d that show documents in
+// windows of their own, as r.frames has them: its iframes and, in a PDF
+// document, its embed.
+func frameElements(d page.Node) []page.Node {
+	p := d.Page()
+	if p == nil || p.PDF() == nil {
+		els, _ := d.QuerySelectorAll("iframe")
+		return els
+	}
+	els, _ := d.QuerySelectorAll("iframe, embed")
+	return slices.DeleteFunc(els, func(n page.Node) bool { return n.LocalName() == "embed" && !p.PDFEmbed(n) })
 }
 
 // frameWindowOf is the id of the window of iframe el, 0 if it has none
