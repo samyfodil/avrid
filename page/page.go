@@ -124,6 +124,9 @@ type Options struct {
 	// PDFFile, if set, is the PDF the document shows: src is then
 	// PDFDocument's, of type application/pdf.
 	PDFFile []byte
+	// PDFView, if set, is the PDF the document, Chrome's PDF viewer's
+	// (PDFViewer), shows.
+	PDFView []byte
 	// PDF, if set, is offered each PDF the page or one of its frames
 	// shows, with its URL, before avrid's viewer shows it, on the page's
 	// goroutine, once a URL: it reports whether it takes it, to show
@@ -184,7 +187,9 @@ type Page struct {
 	Title string
 	Stats Stats
 	mem   *pagemem.Memory
-	img   image.RGBA
+	// pdfView is the state of the viewer the page is, of Options.PDFView.
+	pdfView *PDFView
+	img     image.RGBA
 	// closed is whether Close has given mem back, which it does once.
 	closed bool
 	// One arena per data lifetime; scratch holds a stage's working state and
@@ -1866,6 +1871,10 @@ func (p *Page) Close() error {
 	}
 	p.closed = true
 	p.img = image.RGBA{}
+	if p.pdfView != nil {
+		p.pdfView.Close()
+		p.pdfView = nil
+	}
 	// It lets go of what its embedder gave it, which the node objects of a
 	// script engine, holding their nodes and so the page as long as they
 	// live, would keep: its listeners, hooks and callbacks.

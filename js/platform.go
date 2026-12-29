@@ -550,6 +550,7 @@ func (r *Runtime) webHost() wjs.Value {
 	r.frameHost(set)
 	r.popupHost(set)
 	r.canvasHost(set)
+	r.pdfHost(set)
 	r.offscreenHost(set)
 	r.blobHost(set)
 	r.webglHost(set)

@@ -1,0 +1,287 @@
+// Chrome's PDF viewer, in the document page.PDFViewer makes for it: its
+// toolbar, sidebar of thumbnails, find bar and input, as pdf_viewer.ts,
+// viewport.ts and viewer_toolbar.ts have them, over the view of the PDF
+// (page.PDFView) that h.pdf(op, ...) runs.
+(function (h, g, api, shared) {
+'use strict';
+const doc = g.document;
+const $ = id => doc.getElementById(id);
+const pdf = (...args) => h.pdf(...args);
+const ref = el => api.ref(el);
+
+function start() {
+	const main = $('main'), plugin = $('plugin'), thumbs = $('thumbnails'), side = $('sidenav-container');
+	const [pages, sizes] = pdf('info');
+	$('pagelength').textContent = String(pages);
+	$('pageselector').style.setProperty('--digits', String(String(pages).length));
+
+	// The thumbnails, each drawn as it comes into the sidebar's view, a
+	// bounded number kept drawn.
+	const items = [], drawn = [];
+	for (let i = 0; i < pages; i++) {
+		const [w, hgt] = sizes[i];
+		const item = doc.createElement('div'), frame = doc.createElement('div'), c = doc.createElement('canvas'), n = doc.createElement('div');
+		item.className = 'thumb';
+		frame.className = 'frame';
+		frame.style.width = w + 'px';
+		frame.style.height = hgt + 'px';
+		c.width = 0;
+		c.height = 0;
+		c.style.width = w + 'px';
+		c.style.height = hgt + 'px';
+		n.className = 'pn';
+		n.textContent = String(i + 1);
+		frame.append(c);
+		item.append(frame, n);
+		frame.addEventListener('click', () => { pdf('goTo', i); changed(); });
+		thumbs.append(item);
+		items.push({ item, c, drawn: false });
+	}
+	const MAX_THUMBS = 64;
+	function drawThumbs() {
+		if (side.offsetWidth === 0) return;
+		const top = thumbs.scrollTop - thumbs.clientHeight, bottom = thumbs.scrollTop + 2 * thumbs.clientHeight;
+		for (let i = 0; i < items.length; i++) {
+			const t = items[i];
+			const y = t.item.offsetTop - thumbs.offsetTop;
+			if (t.drawn || y + t.item.offsetHeight < top || y > bottom) continue;
+			pdf('thumb', ref(t.c), i);
+			t.drawn = true;
+			drawn.push(i);
+			if (drawn.length > MAX_THUMBS) {
+				// The one drawn longest ago that is out of view goes.
+				const k = drawn.findIndex(j => { const it = items[j]; const yy = it.item.offsetTop - thumbs.offsetTop; return yy + it.item.offsetHeight < top || yy > bottom; });
+				if (k >= 0) {
+					const old = items[drawn[k]];
+					old.c.width = 0;
+					old.drawn = false;
+					drawn.splice(k, 1);
+				}
+			}
+		}
+	}
+	thumbs.addEventListener('scroll', drawThumbs);
+
+	// state is the view's: its page, zoom, fitting, position, whether it
+	// scrolls across and down, and whether it is paged.
+	let state = pdf('state'), queued = false, active = -1;
+	function paint() {
+		queued = false;
+		const w = main.clientWidth, hgt = main.clientHeight;
+		if (plugin.width !== w) plugin.width = w;
+		if (plugin.height !== hgt) plugin.height = hgt;
+		pdf('resize', w, hgt);
+		state = pdf('paint', ref(plugin));
+		toolbar();
+	}
+	// changed has the toolbar show state s at once, and the view drawn
+	// at the next frame.
+	function changed(s) {
+		if (s) {
+			state = s;
+			toolbar();
+		}
+		if (!queued) {
+			queued = true;
+			g.requestAnimationFrame(paint);
+		}
+	}
+	function toolbar() {
+		const [page, zoom, fit] = state;
+		const ps = $('pageSelector'), zf = $('zoom');
+		if (doc.activeElement !== ps) ps.value = String(page + 1);
+		if (doc.activeElement !== zf) zf.value = Math.round(zoom * 100) + '%';
+		const fb = $('fit'), paged = fit === 'page';
+		fb.title = paged ? 'Fit to width' : 'Fit to page';
+		fb.setAttribute('aria-label', fb.title);
+		fb.querySelector('path').setAttribute('d', paged ? fb.dataset.width : fb.dataset.page);
+		if (active !== page) {
+			if (items[active]) items[active].item.classList.remove('active');
+			active = page;
+			const t = items[page];
+			if (t) {
+				t.item.classList.add('active');
+				const y = t.item.offsetTop - thumbs.offsetTop;
+				if (y < thumbs.scrollTop || y + t.item.offsetHeight > thumbs.scrollTop + thumbs.clientHeight)
+					thumbs.scrollTop = y + t.item.offsetHeight - thumbs.clientHeight;
+			}
+		}
+		drawThumbs();
+	}
+	if (typeof g.ResizeObserver === 'function') new g.ResizeObserver(() => changed()).observe(main);
+	else g.addEventListener('resize', () => changed());
+	paint();
+
+	// The toolbar.
+	const click = (id, fn) => $(id).addEventListener('click', e => { e.preventDefault(); fn(); });
+	click('sidenavToggle', () => { side.classList.toggle('closed'); changed(); drawThumbs(); });
+	click('zoomOut', () => changed(pdf('zoomStep', -1)));
+	click('zoomIn', () => changed(pdf('zoomStep', 1)));
+	click('fit', () => changed(pdf('fit')));
+	click('rotate', () => changed(pdf('rotate', -1)));
+	click('save', save);
+	click('print', () => pdf('print'));
+	function save() { $('saveLink').click(); }
+	const field = (id, fn) => {
+		const el = $(id);
+		el.addEventListener('focus', () => el.select());
+		el.addEventListener('change', () => { fn(el.value); el.blur(); changed(); });
+		el.addEventListener('keydown', e => {
+			if (e.key === 'Enter') { e.preventDefault(); el.blur(); }
+			if (e.key === 'Escape') { el.blur(); changed(); }
+		});
+		el.addEventListener('blur', () => toolbar());
+	};
+	field('pageSelector', v => {
+		const n = parseInt(v, 10);
+		if (n >= 1 && n <= pages) pdf('goTo', n - 1);
+	});
+	field('zoom', v => {
+		const z = parseFloat(v);
+		if (z > 0) changed(pdf('zoom', Math.min(500, Math.max(25, z)) / 100, NaN, NaN));
+	});
+
+	// The mouse: selection by dragging, words and lines by double and
+	// triple clicks, links followed by a click, and the cursor as what is
+	// under it has it.
+	let pressed = null;
+	const at = e => { const r = main.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
+	main.addEventListener('mousedown', e => {
+		if (e.button !== 0 || e.target !== plugin) return;
+		const [x, y] = at(e);
+		if (doc.activeElement && doc.activeElement !== doc.body) doc.activeElement.blur();
+		pressed = { x, y, moved: false };
+		changed(pdf('select', x, y, e.detail, e.shiftKey));
+		e.preventDefault();
+	});
+	doc.addEventListener('mousemove', e => {
+		const [x, y] = at(e);
+		if (pressed && e.buttons & 1) {
+			if (Math.abs(x - pressed.x) + Math.abs(y - pressed.y) > 2) pressed.moved = true;
+			if (pressed.moved) changed(pdf('select', x, y, 1, true));
+			return;
+		}
+		if (e.target === plugin) plugin.style.cursor = pdf('cursor', x, y);
+	});
+	doc.addEventListener('mouseup', e => {
+		const p = pressed;
+		pressed = null;
+		if (!p || p.moved || e.button !== 0) return;
+		const [x, y] = at(e);
+		const l = pdf('link', x, y);
+		if (typeof l === 'string') pdf('navigate', l);
+		else if (l === true) changed();
+	});
+	main.addEventListener('wheel', e => {
+		e.preventDefault();
+		let dx = e.deltaX, dy = e.deltaY;
+		if (e.deltaMode === 1) { dx *= 40; dy *= 40; }
+		if (e.ctrlKey) {
+			// viewport.ts's onWheel_: a pinch, by e^(-dy/100), at most a
+			// quarter either way an event, about the cursor.
+			const scale = Math.min(1.25, Math.max(0.75, Math.exp(-dy / 100)));
+			const [x, y] = at(e);
+			changed(pdf('zoom', state[1] * scale, x, y));
+			return;
+		}
+		if (e.shiftKey && !dx) { dx = dy; dy = 0; }
+		changed(pdf('scroll', dx, dy));
+	}, { passive: false });
+
+	// The find bar, which Ctrl+F opens.
+	const find = $('find'), fi = $('findInput');
+	function findStep(dir) {
+		const [i, n] = pdf('find', fi.value, dir);
+		$('findCount').textContent = fi.value ? (n ? (i + 1) + '/' + n : '0/0') : '';
+		changed();
+	}
+	function openFind() {
+		find.classList.add('open');
+		fi.focus();
+		fi.select();
+	}
+	function closeFind() {
+		find.classList.remove('open');
+		pdf('endFind');
+		fi.blur();
+		changed();
+	}
+	fi.addEventListener('input', () => findStep(0));
+	fi.addEventListener('keydown', e => {
+		if (e.key === 'Enter') { e.preventDefault(); findStep(e.shiftKey ? -1 : 1); }
+		else if (e.key === 'Escape') { e.preventDefault(); closeFind(); }
+	});
+	click('findNext', () => findStep(1));
+	click('findPrev', () => findStep(-1));
+	click('findClose', closeFind);
+
+	// The keys, as the viewer's handleKeyEvent and the viewport's
+	// handleDirectionalKeyEvent take them, and the browser's zoom, find,
+	// print and save shortcuts, which Chrome gives the viewer.
+	const SCROLL_INCREMENT = 40;
+	doc.addEventListener('keydown', e => {
+		if (e.defaultPrevented) return;
+		const ctrl = e.ctrlKey || e.metaKey, typing = e.target instanceof g.HTMLInputElement;
+		const [, , , , , sx, , paged] = state;
+		const page = state[0];
+		let s = null;
+		if (ctrl && !e.altKey) {
+			switch (e.key) {
+			case '=': case '+': s = pdf('zoomStep', 1); break;
+			case '-': case '_': s = pdf('zoomStep', -1); break;
+			case '0': s = pdf('defaultZoom'); break;
+			case '[': s = pdf('rotate', -1); break;
+			case ']': s = pdf('rotate', 1); break;
+			case '\\': s = pdf('fit'); break;
+			case 'f': case 'F': openFind(); break;
+			case 'p': case 'P': pdf('print'); break;
+			case 's': case 'S': save(); break;
+			case 'a': case 'A': if (typing) return; s = pdf('selectAll'); break;
+			case 'c': case 'C': {
+				if (typing) return;
+				const t = pdf('selected');
+				if (t) h.clipWrite([['text/plain', t]]);
+				break;
+			}
+			default: return;
+			}
+			e.preventDefault();
+			if (s) changed(s);
+			return;
+		}
+		if (typing || e.altKey) return;
+		const h0 = main.clientHeight;
+		switch (e.key) {
+		case ' ': case 'PageDown': case 'PageUp': {
+			if (e.key !== ' ' && e.shiftKey) return;
+			const down = e.key === 'PageDown' || e.key === ' ' && !e.shiftKey;
+			s = paged ? pdf('goTo', page + (down ? 1 : -1)) : pdf('scroll', 0, (down ? 1 : -1) * h0 * 0.875);
+			break;
+		}
+		case 'ArrowLeft': case 'ArrowRight': {
+			if (e.shiftKey) return;
+			const right = e.key === 'ArrowRight';
+			s = sx ? pdf('scroll', (right ? 1 : -1) * SCROLL_INCREMENT, 0) : pdf('goTo', page + (right ? 1 : -1));
+			break;
+		}
+		case 'ArrowUp': case 'ArrowDown':
+			if (e.shiftKey) return;
+			s = pdf('scroll', 0, (e.key === 'ArrowDown' ? 1 : -1) * SCROLL_INCREMENT);
+			break;
+		case 'Home': s = pdf('scrollTo', NaN, 0); break;
+		case 'End': s = pdf('scrollTo', NaN, Infinity); break;
+		case 'Escape':
+			if (find.classList.contains('open')) { closeFind(); break; }
+			s = pdf('unselect');
+			break;
+		default: return;
+		}
+		e.preventDefault();
+		if (s) changed(s);
+	});
+}
+
+if (doc.readyState === 'loading') doc.addEventListener('DOMContentLoaded', start);
+else start();
+return {};
+})

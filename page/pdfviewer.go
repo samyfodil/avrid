@@ -1,0 +1,133 @@
+package page
+
+import (
+	"html"
+	"strings"
+)
+
+// PDFViewer is the viewer's document for the PDF at u, whose saved copy
+// is at blob: URL save: Chrome 143's viewer, its toolbar, its sidebar of
+// thumbnails and the area its plugin draws the pages in, laid out as
+// Chrome lays them out (pdf_viewer.ts's and viewer_toolbar.ts's styles),
+// which its script (js/web/pdfviewer.js) runs.
+func PDFViewer(u, save string) []byte {
+	name := html.EscapeString(PDFName(u))
+	r := strings.NewReplacer("{name}", name, "{save}", html.EscapeString(save))
+	var b strings.Builder
+	b.WriteString(r.Replace(pdfViewerHead))
+	for _, s := range []string{"sidenavToggle", "title", "center", "end"} {
+		b.WriteString(r.Replace(pdfViewerParts[s]))
+	}
+	b.WriteString(pdfViewerTail)
+	return []byte(b.String())
+}
+
+// icon is a button of the toolbar showing a Material Symbols icon, path d
+// in its 960-unit box, as Chrome's cr-icon-button draws it.
+func icon(id, label, d string, disabled bool) string {
+	dis := ""
+	if disabled {
+		dis = " disabled"
+	}
+	return `<button class="icon" id="` + id + `" title="` + label + `" aria-label="` + label + `"` + dis +
+		`><svg viewBox="0 -960 960 960"><path d="` + d + `"/></svg></button>`
+}
+
+// The paths of the toolbar's icons, Material Symbols' (Apache License
+// 2.0, see THIRD_PARTY.md), as Chrome's viewer has them.
+const (
+	iconMenu     = "M144-264v-72h672v72H144Zm0-180v-72h672v72H144Zm0-180v-72h672v72H144Z"
+	iconRemove   = "M232-444v-72h496v72H232Z"
+	iconAdd      = "M444-444H240v-72h204v-204h72v204h204v72H516v204h-72v-204Z"
+	iconFitPage  = "M263.72-96Q234-96 213-117.15T192-168v-624q0-29.7 21.16-50.85Q234.32-864 264.04-864h432.24Q726-864 747-842.85T768-792v624q0 29.7-21.16 50.85Q725.68-96 695.96-96H263.72ZM696-168v-624H264v624h432Zm0-624H264h432ZM360-600h240L480-720 360-600Zm120 360 120-120H360l120 120Z"
+	iconFitWidth = "M168-192q-29.7 0-50.85-21.16Q96-234.32 96-264.04v-432.24Q96-726 117.15-747T168-768h624q29.7 0 50.85 21.16Q864-725.68 864-695.96v432.24Q864-234 842.85-213T792-192H168Zm624-504H168v432h624v-432Zm-624 0v432-432Zm192 336v-240L240-480l120 120Zm360-120L600-600v240l120-120Z"
+	iconRotate   = "M528-84q-52 0-98.5-14.5T343-140l52-52q29 17 63 26.5t70 9.5q109 0 186.5-77.5T792-420q0-109-77.5-187.5T522-684l57 57-51 51-144-144 144-144 51 51-57 57q144-3 243 96.5T864-420q0 70-26.5 131t-72 106.5Q720-137 659-110.5T528-84Zm-240-96L48-420l240-240 240 240-240 240Zm0-102 138-138-138-138-138 138 138 138Zm0-138Z"
+	iconAnnotate = "M547-144q-46 0-77-32t-31-80q0-69 62.5-127.5T649-454q-7-48-26-73t-49-25q-35 0-74.5 33.5T418-420q-44 68-85 100t-83 32q-45 0-72.5-31.5T150-402q0-42 20-90.5T231-599q29-41 43.5-70.5T289-719q0-11-4.5-17.5T272-743q-11 0-29 13.5T195-686l-51-50q44-44 73-62t56-18q37 0 62 27t25 68q0 33-19 75.5T287-555q-32 44-49 81.5T221-406q0 20 9 33t23 13q12 0 23.5-6.5T304-390q11-11 23.5-27.5T354-455q57-85 112-127t109-42q60 0 100 46t46 122h95v72h-92q0 95-53.5 167.5T547-144Zm3-71q37 0 69.5-53T652-381q-53 9-97.5 47.5T510-258q0 18 11.5 30.5T550-215Z"
+	iconUndo     = "M288-192v-72h288q50 0 85-35t35-85q0-50-35-85t-85-35H330l93 93-51 51-180-180 180-180 51 51-93 93h246q80 0 136 56t56 136q0 80-56 136t-136 56H288Z"
+	iconRedo     = "M384-192q-80 0-136-56t-56-136q0-80 56-136t136-56h246l-93-93 51-51 180 180-180 180-51-51 93-93H384q-50 0-85 35t-35 85q0 50 35 85t85 35h288v72H384Z"
+	iconDownload = "M480-336 288-528l51-51 105 105v-342h72v342l105-105 51 51-192 192ZM263.72-192Q234-192 213-213.15T192-264v-72h72v72h432v-72h72v72q0 29.7-21.16 50.85Q725.68-192 695.96-192H263.72Z"
+	iconPrint    = "M648-624v-120H312v120h-72v-192h480v192h-72Zm-480 72h625-625Zm539.79 96q15.21 0 25.71-10.29t10.5-25.5q0-15.21-10.29-25.71t-25.5-10.5q-15.21 0-25.71 10.29t-10.5 25.5q0 15.21 10.29 25.71t25.5 10.5ZM648-216v-144H312v144h336Zm72 72H240v-144H96v-240q0-40 28-68t68-28h576q40 0 68 28t28 68v240H720v144Zm73-216v-153.67Q793-530 781-541t-28-11H206q-16.15 0-27.07 11.04Q168-529.92 168-513.6V-360h72v-72h480v72h73Z"
+	iconMore     = "M479.79-192Q450-192 429-213.21t-21-51Q408-294 429.21-315t51-21Q510-336 531-314.79t21 51Q552-234 530.79-213t-51 21Zm0-216Q450-408 429-429.21t-21-51Q408-510 429.21-531t51-21Q510-552 531-530.79t21 51Q552-450 530.79-429t-51 21Zm0-216Q450-624 429-645.21t-21-51Q408-726 429.21-747t51-21Q510-768 531-746.79t21 51Q552-666 530.79-645t-51 21Z"
+	// The find bar's, avrid's own.
+	iconUp    = "M480-528 296-344l-56-56 240-240 240 240-56 56-184-184Z"
+	iconDown  = "M480-344 240-584l56-56 184 184 184-184 56 56-240 240Z"
+	iconClose = "m256-200-56-56 224-224-224-224 56-56 224 224 224-224 56 56-224 224 224 224-56 56-224-224-224 224Z"
+)
+
+const pdfViewerHead = `<!DOCTYPE html><html dir="ltr" lang="en"><head><meta charset="utf-8"><title>{name}</title><style>
+html, body { height: 100%; margin: 0; }
+body { background-color: rgb(40, 40, 40); font-family: Roboto, "Noto Sans", Arial, sans-serif; font-size: 13px; line-height: 20.02px;
+  overflow: hidden; user-select: none; }
+#viewer { display: flex; flex-direction: column; height: 100%; width: 100%; }
+#toolbar { align-items: center; background-color: rgb(60, 60, 60); color: white; display: flex; flex: none; height: 56px; padding: 0 16px;
+  position: relative; z-index: 1; }
+#start, #end { flex: 1; }
+#start { align-items: center; display: flex; overflow: hidden; padding-inline-end: 20px; }
+#title { font-size: 0.87rem; font-weight: 500; margin-inline-start: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#center { align-items: center; display: flex; }
+#end { display: flex; justify-content: flex-end; padding-inline-start: 20px; text-align: end; white-space: nowrap; }
+.sep { background: rgba(255, 255, 255, 0.3); flex: none; height: 20px; width: 1px; }
+#pageselector { align-items: center; color: #fff; direction: ltr; display: inline-flex; font-size: 0.81rem; height: 36px;
+  margin-inline-end: 20px; text-align: center; --digits: 1; }
+input { background: rgba(0, 0, 0, 0.5); border: none; border-radius: 0; caret-color: currentColor; color: inherit; font-family: inherit;
+  font-size: 13.3333px; line-height: inherit; margin: 0 4px; max-height: 56px; outline: none; padding: 0 4px; text-align: center; width: 5ch; }
+#pageselector input { color: white; margin: 0; width: calc(max(2, var(--digits)) * 1ch + 1px); }
+#pagelength { width: calc(max(2, var(--digits)) * 1ch + 1px); }
+#divider { margin: 0 4px; }
+#zoom-controls { align-items: center; display: flex; padding: 0 4px; }
+button.icon { align-items: center; appearance: none; background: none; border: 0; border-radius: 50%; color: rgb(241, 241, 241); cursor: pointer;
+  display: inline-flex; fill: rgb(241, 241, 241); flex: none; height: 32px; justify-content: center; margin: 0; outline: none; padding: 0; width: 32px; }
+button.icon:hover { background: rgba(255, 255, 255, 0.08); }
+button.icon[disabled] { cursor: auto; opacity: 0.38; pointer-events: none; }
+button.icon svg { display: block; height: 20px; width: 20px; }
+#fit { margin-inline-start: 12px; }
+#annotate-controls { align-items: center; display: flex; margin-inline-start: 6px; }
+#annotate-controls .sep { margin-inline: 6px; }
+#save, #print, #more { margin-inline-start: 4px; }
+@media (max-width: 600px) { #title, #zoom-controls input { display: none; } }
+@media (max-width: 500px) { #start, #fit { display: none; } }
+@media (max-width: 420px) { #center { display: none; } #end { padding-inline-start: initial; text-align: center; } }
+@media (max-width: 200px), (max-height: 250px) { #toolbar { display: none; } }
+#container { display: flex; flex: 1; overflow: hidden; position: relative; }
+#sidenav-container { border-inline-end: 1px solid rgb(94, 94, 94); flex: none; overflow: hidden; width: 300px; }
+#sidenav-container.closed { border: 0; width: 0; }
+@media (max-width: 500px), (max-height: 250px) { #sidenav-container { display: none; } }
+#sidenav { background-color: rgb(40, 41, 42); color: white; display: flex; height: 100%; width: 300px; }
+#thumbnails { box-sizing: border-box; height: 100%; overflow: auto; padding-bottom: 24px; scrollbar-width: none; text-align: center; width: 100%; }
+.thumb { display: block; padding-top: 24px; }
+.frame { align-items: center; background-color: white; cursor: pointer; display: flex; height: 140px; justify-content: center; margin: 0 auto 12px; width: 108px; }
+.thumb.active .frame { box-shadow: 0 0 0 6px rgb(138, 180, 248); }
+.frame canvas { display: block; opacity: 0.5; }
+.thumb.active canvas { opacity: 1; }
+.frame:hover canvas { opacity: 0.7; }
+.pn { line-height: 1; }
+#main { flex: 1; overflow: hidden; position: relative; }
+#plugin { display: block; height: 100%; width: 100%; }
+#find { align-items: center; background: rgb(41, 42, 45); border-radius: 0 0 8px 8px; box-shadow: rgba(0, 0, 0, 0.3) 0 1px 2px, rgba(0, 0, 0, 0.15) 0 2px 6px 2px;
+  color: rgb(232, 234, 237); display: none; gap: 4px; padding: 6px 8px; position: absolute; right: 16px; top: 0; }
+#find.open { display: flex; }
+#find input { background: transparent; margin: 0; text-align: start; width: 180px; }
+#findCount { color: rgb(154, 160, 166); min-width: 40px; text-align: end; }
+</style></head><body><div id="viewer"><div id="toolbar">`
+
+// pdfViewerParts are the toolbar's parts, then the sidebar, the
+// plugin's area and the find bar; the thumbnails are the script's.
+var pdfViewerParts = map[string]string{
+	"sidenavToggle": `<div id="start">` + icon("sidenavToggle", "Menu", iconMenu, false),
+	"title":         `<span id="title">{name}</span></div>`,
+	"center": `<div id="center"><span id="pageselector"><input id="pageSelector" aria-label="Page number" value="1"><span id="divider">/</span>` +
+		`<span id="pagelength">1</span></span><span class="sep"></span><span id="zoom-controls">` +
+		icon("zoomOut", "Zoom out", iconRemove, false) + `<input id="zoom" aria-label="Zoom level" value="100%">` +
+		icon("zoomIn", "Zoom in", iconAdd, false) + `</span><span class="sep"></span>` +
+		strings.Replace(icon("fit", "Fit to page", iconFitPage, false), "<button", `<button data-page="`+iconFitPage+`" data-width="`+iconFitWidth+`"`, 1) + icon("rotate", "Rotate counterclockwise", iconRotate, false) +
+		`<span id="annotate-controls"><span class="sep"></span>` + icon("annotate", "Annotate", iconAnnotate, false) +
+		`<span class="sep"></span>` + icon("undo", "Undo", iconUndo, true) + icon("redo", "Redo", iconRedo, true) + `</span></div>`,
+	"end": `<div id="end">` + icon("save", "Download", iconDownload, false) + icon("print", "Print", iconPrint, false) +
+		icon("more", "More actions", iconMore, false) + `</div></div><div id="container"><div id="sidenav-container"><div id="sidenav">` +
+		`<div id="thumbnails"></div></div></div><div id="main"><canvas id="plugin" width="0" height="0"></canvas>` +
+		`<div id="find"><input id="findInput" aria-label="Find in document"><span id="findCount"></span>` +
+		icon("findPrev", "Previous", iconUp, false) + icon("findNext", "Next", iconDown, false) + icon("findClose", "Close", iconClose, false) +
+		`</div></div></div><a id="saveLink" href="{save}" download="{name}" hidden></a>`,
+}
+
+const pdfViewerTail = `</div></body></html>`

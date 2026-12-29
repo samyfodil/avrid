@@ -1,0 +1,132 @@
+package js
+
+import (
+	"math"
+
+	"github.com/samyfodil/avrid/page"
+	wjs "github.com/samyfodil/warp/js"
+)
+
+// pdfHost gives the script of Chrome's PDF viewer (web/pdfviewer.js),
+// in the viewer's own document only, the view of its PDF (page.PDFView):
+// pdf(op, args...) runs op on it.
+func (r *Runtime) pdfHost(set func(string, func(wjs.FunctionCall) (wjs.Value, error))) {
+	set("pdfViewer", func(wjs.FunctionCall) (wjs.Value, error) { return r.val(r.page.PDFView() != nil), nil })
+	set("pdf", func(c wjs.FunctionCall) (wjs.Value, error) {
+		v := r.page.PDFView()
+		if v == nil {
+			return wjs.Value{}, nil
+		}
+		num := func(i int) float64 {
+			f, err := c.Argument(i).ToNumber()
+			if err != nil {
+				return math.NaN()
+			}
+			return f
+		}
+		canvas := func(i int) page.Node {
+			id, err := c.Argument(i).ToNumber()
+			if err != nil {
+				return page.Node{}
+			}
+			return r.page.NodeOf(uint32(id))
+		}
+		state := func() (wjs.Value, error) {
+			x, y := v.Position()
+			sx, sy := v.Scrolls()
+			return r.vm.ToValue([]any{v.Page(), v.Zoom(), v.Fit(), x, y, sx, sy, v.Paged()})
+		}
+		switch c.Argument(0).String() {
+		case "info":
+			thumbs := make([]any, v.Pages())
+			for i := range thumbs {
+				w, h := v.ThumbSize(i)
+				thumbs[i] = []any{w, h}
+			}
+			return r.vm.ToValue([]any{v.Pages(), thumbs, v.Err() != nil})
+		case "state":
+			return state()
+		case "resize":
+			v.Resize(int(num(1)), int(num(2)))
+		case "paint":
+			if cx := canvas(1).Canvas2D(); cx != nil {
+				v.Paint(cx.Surface())
+				r.page.CanvasChanged()
+			}
+		case "thumb":
+			if cx := canvas(1).Canvas2D(); cx != nil {
+				v.Thumb(int(num(2)), cx.Surface())
+				r.page.CanvasChanged()
+			}
+		case "scroll":
+			v.ScrollBy(num(1), num(2))
+		case "scrollTo":
+			v.ScrollTo(num(1), num(2))
+		case "zoom":
+			v.SetZoom(num(1), num(2), num(3))
+		case "zoomStep":
+			v.ZoomStep(int(num(1)))
+		case "defaultZoom":
+			v.DefaultZoom()
+		case "fit":
+			v.FitToggle()
+		case "rotate":
+			v.Rotate(int(num(1)))
+		case "goTo":
+			v.GoTo(int(num(1)), math.NaN(), math.NaN())
+		case "cursor":
+			return r.val(v.Cursor(num(1), num(2))), nil
+		case "link":
+			// A link within the document is followed here; one to a URL
+			// is given back for the viewer to navigate to.
+			l, ok := v.LinkAt(num(1), num(2))
+			if !ok {
+				return r.val(false), nil
+			}
+			if l.URI != "" {
+				return r.val(l.URI), nil
+			}
+			v.Follow(l)
+			return r.val(true), nil
+		case "navigate":
+			r.pdfNavigate(c.Argument(1).String())
+		case "select":
+			v.Select(num(1), num(2), int(num(3)), c.Argument(4).ToBoolean())
+		case "selectAll":
+			v.SelectAll()
+		case "unselect":
+			v.ClearSelection()
+		case "selected":
+			return r.val(v.SelectedText()), nil
+		case "find":
+			i, n := v.Find(c.Argument(1).String(), int(num(2)))
+			return r.vm.ToValue([]any{i, n})
+		case "endFind":
+			v.EndFind()
+		case "print":
+			// The viewer prints the PDF document it is in.
+			if p := r.parent; p != nil {
+				p.print()
+			} else {
+				r.print()
+			}
+		}
+		return state()
+	})
+}
+
+// pdfNavigate follows a link of the viewer's PDF to u, in the PDF
+// document's navigable, as the viewer's navigator does for a link
+// followed in the current tab.
+func (r *Runtime) pdfNavigate(u string) {
+	p := r.parent
+	if p == nil {
+		return
+	}
+	for _, fd := range p.frames {
+		if fd.rt == r {
+			p.followFrom(fd.el, u, "")
+			return
+		}
+	}
+}

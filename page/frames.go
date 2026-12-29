@@ -121,7 +121,7 @@ func (fp *framePainter) paint(f int, x, y int32, fb []byte, w, h int, lcd bool) 
 	opt := *fp.opt
 	opt.Width, opt.Height = int(img.W), int(img.H)
 	opt.MinHeight, opt.MaxHeight = int(img.H), int(img.H)
-	opt.BaseURL, opt.DocumentURL, opt.Charset, opt.PDFFile = string(base), "", "", pdf
+	opt.BaseURL, opt.DocumentURL, opt.Charset, opt.PDFFile, opt.PDFView = string(base), "", "", pdf, nil
 	opt.frame = &ctx
 	// The live page's cache holds what it decodes in its own memory,
 	// which the frame's document does not share.
@@ -158,7 +158,7 @@ func (fp *framePainter) source(n dom.Ref) (src, url, base, pdf []byte, ok bool) 
 		if fp.opt.offerPDF(at) {
 			return nil, nil, nil, nil, false
 		}
-		return PDFViewer(at, ""), []byte(PDFViewerURL), []byte(PDFViewerURL), nil, true
+		return pdfPlaceholder(at, ""), []byte(PDFViewerURL), []byte(PDFViewerURL), nil, true
 	}
 	name := "src"
 	if d.Tag(n) == dom.TagObject {

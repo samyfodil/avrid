@@ -1,5 +1,5 @@
-nav Google Inc.  20030107 number true number true function false get/-/true/true get/-/true/true [object Navigator]
-plugins [object PluginArray] 0 null null undefined [object MimeTypeArray] 0 null 0 true true function function
+nav Google Inc.  20030107 number true number true function true get/-/true/true get/-/true/true [object Navigator]
+plugins [object PluginArray] 5 [object Plugin] null [object Plugin] [object MimeTypeArray] 2 [object MimeType] 5 true true function function
 plugin protos constructor,item,length,namedItem,refresh | constructor,item,length,namedItem | constructor,description,filename,item,length,name,namedItem | constructor,description,enabledPlugin,suffixes,type
 plugin errs TypeError: Failed to construct 'PluginArray': Illegal constructor | TypeError: Failed to construct 'MimeType': Illegal constructor | TypeError: Failed to execute 'item' on 'PluginArray': 1 argument required, but only 0 present. | TypeError: Failed to execute 'namedItem' on 'MimeTypeArray': 1 argument required, but only 0 present.
 connection [object NetworkInformation] 4g number 0 0 false undefined undefined constructor,downlink,effectiveType,onchange,rtt,saveData true null true TypeError: Failed to construct 'NetworkInformation': Illegal constructor

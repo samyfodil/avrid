@@ -16,7 +16,8 @@ var (
 // Limits bound what a file may make the reader do.
 type Limits struct {
 	// Decoded is the most bytes the file's streams may decode to, all
-	// together (0: 1 GiB).
+	// together, while it is opened and while each page is drawn or read
+	// (0: 1 GiB).
 	Decoded int
 	// Objects is the most objects the file may have (0: 1<<22).
 	Objects int

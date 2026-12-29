@@ -693,10 +693,13 @@ func (f *finder) run(scopes []page.Node, steps []locStep) ([]page.Node, error) {
 				cur = cur[:1]
 			}
 			for _, n := range cur {
-				if n.LocalName() != "iframe" || n.Namespace() != nsHTML {
+				// The embed of a PDF document has the viewer's window, as an
+				// iframe has its document's.
+				w, ok := f.window(n, true)
+				if (n.LocalName() != "iframe" || n.Namespace() != nsHTML) && !ok {
 					return nil, fmt.Errorf("browser: %s finds %s, not an iframe", describeSteps(steps[:i]), describe(n))
 				}
-				if w, ok := f.window(n, true); ok {
+				if ok {
 					next = append(next, w.Document)
 				}
 			}

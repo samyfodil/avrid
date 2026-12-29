@@ -14,8 +14,8 @@ import (
 )
 
 // TestNavigatorObjects checks testdata/navigator.html's log against Chrome
-// 143's in a secure and an insecure context, Chrome set to download PDFs
-// rather than show them: navigator's plugin and MIME type arrays, network
+// 143's in a secure and an insecure context: navigator's PDF viewer plugin
+// and MIME type arrays, network
 // information, permissions, user activation, notifications, the screen
 // and its orientation, window.chrome and performance.memory, their
 // interfaces, the states and names of permissions and the errors each

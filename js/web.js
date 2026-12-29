@@ -1294,40 +1294,66 @@ const [userAgent, platform, ...languages] = h.agent();
 Object.freeze(languages);
 const [cores, deviceMemory] = h.device();
 
-// A browser without a PDF viewer has no plugins or MIME types, as Chrome
-// set to download PDFs has none.
+// The plugins and MIME types Chrome 143 gives with its PDF viewer, as
+// Blink's NavigatorPlugins lists them where the viewer is on: five
+// plugins of the internal PDF viewer, each with application/pdf and
+// text/pdf, and those two MIME types, of the first.
+const pdfPluginNames = ['PDF Viewer', 'Chrome PDF Viewer', 'Chromium PDF Viewer', 'Microsoft Edge PDF Viewer', 'WebKit built-in PDF'];
+const pdfTypes = ['application/pdf', 'text/pdf'];
+const pluginOf = new WeakMap(), mimeOf = new WeakMap();
+const index = i => { const n = Number(i) >>> 0; return n; };
+// listed gives o the items of list as its indexed properties, enumerable,
+// and as its named ones by name, not, as a legacy platform object has
+// them.
+function listed(o, list, name) {
+	list.forEach((x, i) => Object.defineProperty(o, i, { value: x, enumerable: true, configurable: true }));
+	for (const x of list) if (!Object.hasOwn(o, name(x))) Object.defineProperty(o, name(x), { value: x, configurable: true });
+}
 class PluginArray {
 	constructor(key) { if (key !== made) illegal('PluginArray'); }
-	get length() { return 0; }
-	item(i) { argsNeeded('PluginArray', 'item', 1, arguments.length); return null; }
-	namedItem(n) { argsNeeded('PluginArray', 'namedItem', 1, arguments.length); return null; }
+	get length() { return pluginList.length; }
+	item(i) { argsNeeded('PluginArray', 'item', 1, arguments.length); return pluginList[index(i)] ?? null; }
+	namedItem(n) { argsNeeded('PluginArray', 'namedItem', 1, arguments.length); return pluginList.find(p => pluginOf.get(p).name === String(n)) ?? null; }
 	refresh() {}
 }
 class MimeTypeArray {
 	constructor(key) { if (key !== made) illegal('MimeTypeArray'); }
-	get length() { return 0; }
-	item(i) { argsNeeded('MimeTypeArray', 'item', 1, arguments.length); return null; }
-	namedItem(n) { argsNeeded('MimeTypeArray', 'namedItem', 1, arguments.length); return null; }
+	get length() { return mimeList.length; }
+	item(i) { argsNeeded('MimeTypeArray', 'item', 1, arguments.length); return mimeList[index(i)] ?? null; }
+	namedItem(n) { argsNeeded('MimeTypeArray', 'namedItem', 1, arguments.length); return mimeList.find(m => mimeOf.get(m).type === String(n)) ?? null; }
 }
+const ownPlugin = o => { const p = pluginOf.get(o); if (!p) illegal('Plugin'); return p; };
+const ownMime = o => { const m = mimeOf.get(o); if (!m) illegal('MimeType'); return m; };
 class Plugin {
 	constructor() { illegal('Plugin'); }
-	get name() { return ''; }
-	get filename() { return ''; }
-	get description() { return ''; }
-	get length() { return 0; }
-	item(i) { argsNeeded('Plugin', 'item', 1, arguments.length); return null; }
-	namedItem(n) { argsNeeded('Plugin', 'namedItem', 1, arguments.length); return null; }
+	get name() { return ownPlugin(this).name; }
+	get filename() { ownPlugin(this); return 'internal-pdf-viewer'; }
+	get description() { ownPlugin(this); return 'Portable Document Format'; }
+	get length() { return ownPlugin(this).types.length; }
+	item(i) { argsNeeded('Plugin', 'item', 1, arguments.length); return ownPlugin(this).types[index(i)] ?? null; }
+	namedItem(n) { argsNeeded('Plugin', 'namedItem', 1, arguments.length); return ownPlugin(this).types.find(m => mimeOf.get(m).type === String(n)) ?? null; }
 }
 class MimeType {
 	constructor() { illegal('MimeType'); }
-	get type() { return ''; }
-	get suffixes() { return ''; }
-	get description() { return ''; }
-	get enabledPlugin() { return null; }
+	get type() { return ownMime(this).type; }
+	get suffixes() { ownMime(this); return 'pdf'; }
+	get description() { ownMime(this); return 'Portable Document Format'; }
+	get enabledPlugin() { return ownMime(this).plugin; }
 }
 for (const c of [PluginArray, MimeTypeArray, Plugin])
 	Object.defineProperty(c.prototype, Symbol.iterator, { configurable: true, writable: true, value: Array.prototype.values });
+const mimeTypeFor = (type, plugin) => { const m = Object.create(MimeType.prototype); mimeOf.set(m, { type, plugin }); return m; };
+const pluginList = pdfPluginNames.map(name => {
+	const p = Object.create(Plugin.prototype), d = { name, types: [] };
+	pluginOf.set(p, d);
+	d.types = pdfTypes.map(t => mimeTypeFor(t, p));
+	listed(p, d.types, m => mimeOf.get(m).type);
+	return p;
+});
+const mimeList = pdfTypes.map(t => mimeTypeFor(t, pluginList[0]));
 const plugins = new PluginArray(made), mimeTypes = new MimeTypeArray(made);
+listed(plugins, pluginList, p => pluginOf.get(p).name);
+listed(mimeTypes, mimeList, m => mimeOf.get(m).type);
 
 // The network's quality as Chrome gives it, with noise of the page's host.
 class NetworkInformation extends EventTarget {
@@ -1464,7 +1490,7 @@ class Navigator {
 	get maxTouchPoints() { return 0; }
 	get deviceMemory() { return deviceMemory; }
 	get webdriver() { return false; }
-	get pdfViewerEnabled() { return false; }
+	get pdfViewerEnabled() { return true; }
 	get plugins() { return plugins; }
 	get mimeTypes() { return mimeTypes; }
 	get connection() { return connection; }
@@ -6350,6 +6376,9 @@ if (scope === null) {
 		}
 	}
 }
+
+// The document of Chrome's PDF viewer runs the viewer.
+if (h.pdfViewer?.()) load('pdfviewer');
 
 const captureFrames = () => shared.captureFrames?.();
 const videoFrames = () => shared.videoFrames?.();

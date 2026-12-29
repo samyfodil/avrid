@@ -107,6 +107,7 @@ func (d *Document) render(i int, s *canvas.Surface, fc *font.Cache, mem *pagemem
 	if i < 0 || i >= len(d.pages) {
 		return fmt.Errorf("pdf: no page %d", i)
 	}
+	d.used = 0
 	defer func() {
 		if r := recover(); r != nil {
 			err = fmt.Errorf("pdf: page %d: %v", i, r)

@@ -26,8 +26,17 @@ func pdfServer(t *testing.T) *httptest.Server {
 	if err != nil {
 		t.Fatal(err)
 	}
+	multi, err := os.ReadFile("../pdf/testdata/multi.pdf")
+	if err != nil {
+		t.Fatal(err)
+	}
 	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
+		case "/multi.pdf":
+			w.Header().Set("Content-Type", "application/pdf")
+			w.Write(multi)
+		case "/frame-multi.html":
+			w.Write([]byte(`<!doctype html><body><iframe id=f src="multi.pdf" width="500" height="250"></iframe>`))
 		case "/hello.pdf":
 			w.Header().Set("Content-Type", "application/pdf")
 			w.Write(pdf)
@@ -116,8 +125,11 @@ func TestPDFDocumentChrome(t *testing.T) {
 			}
 		}
 	}
-	// Without a renderer, the viewer offers the file to download: its
-	// button saves the PDF under the name its URL gives it.
+	// The viewer's download button, in its toolbar at Chrome 143's place,
+	// saves the PDF under the name its URL gives it.
+	if _, err := p.Goto(ctx, srv.URL+"/hello.pdf", GotoOptions{}); err != nil {
+		t.Fatal(err)
+	}
 	var mu sync.Mutex
 	var got []*Download
 	if err := p.OnDownload(func(d *Download) {
@@ -127,7 +139,7 @@ func TestPDFDocumentChrome(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if err := p.Mouse().Click(ctx, 260, 199); err != nil {
+	if err := p.Mouse().Click(ctx, 696, 28); err != nil {
 		t.Fatal(err)
 	}
 	for end := time.Now().Add(5 * time.Second); time.Now().Before(end); time.Sleep(10 * time.Millisecond) {
@@ -224,5 +236,147 @@ func TestPDFHook(t *testing.T) {
 		if take != (lit == 0) {
 			t.Errorf("take %v: %d light pixels in the frame", take, lit)
 		}
+	}
+}
+
+// TestPDFViewerChrome shows multi.pdf in a tab at 800×600, scrolls it with
+// the wheel, selects and copies text by dragging over it, steps its zoom
+// and pages with keys, and shows it in a 500×250 iframe, comparing the
+// viewer with Chrome 143's (pdf-notes/tools/cdpv.mjs drove Chrome the
+// same way): its toolbar's fields, the text copied, and screenshots.
+func TestPDFViewerChrome(t *testing.T) {
+	srv := pdfServer(t)
+	defer srv.Close()
+	p := newAutomatedOn(t, ContextOptions{Width: 800, Height: 600}, srv)
+	ctx := context.Background()
+	viewer := p.Locator("embed").ContentFrame()
+	fields := func() string {
+		t.Helper()
+		v, err := viewer.Evaluate(ctx, `[pageSelector.value, pagelength.textContent, zoom.value, document.querySelectorAll('.thumb').length,
+			document.querySelector('.thumb.active .pn').textContent, fit.title].join()`, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(v)
+	}
+	shot := func(want string) {
+		t.Helper()
+		b, err := p.Screenshot(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		pdfShotLike(t, b, "testdata/pdf/"+want)
+	}
+	if _, err := p.Goto(ctx, srv.URL+"/multi.pdf", GotoOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := fields(), `"1,5,47%,5,1,Fit to page"`; got != want {
+		t.Errorf("fields %s, want %s", got, want)
+	}
+	shot("chrome-viewer-800.png")
+	m, k := p.Mouse(), p.Keyboard()
+	for _, step := range []func() error{
+		func() error { return m.Move(ctx, 600, 300) },
+		func() error { return m.Wheel(ctx, 0, 300) },
+	} {
+		if err := step(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	shot("chrome-viewer-wheel.png")
+	for _, step := range []func() error{
+		func() error { return k.Press(ctx, "Home") },
+		func() error { return m.Move(ctx, 400, 140) },
+		func() error { return m.Down(ctx) },
+		func() error { return m.Move(ctx, 460, 150) },
+		func() error { return m.Move(ctx, 520, 175) },
+		func() error { return m.Up(ctx) },
+		func() error { return k.Press(ctx, "Control+c") },
+	} {
+		if err := step(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	shot("chrome-viewer-select.png")
+	const copied = "The quick brown fox jumps over the lazy dog 1.1\nquick brown fox jumps over the lazy dog while 1.2\n" +
+		"brown fox jumps over the lazy dog while five 1.3\nfox jumps over the lazy dog while five"
+	if items := p.c.clip.Read(); len(items) != 1 || string(items[0].Data) != copied {
+		t.Errorf("copied %q, want %q", items, copied)
+	}
+	for _, c := range []struct{ key, want string }{
+		{"Control+Equal", `"1,5,50%,5,1,Fit to page"`},
+		{"Control+Minus", `"1,5,33%,5,1,Fit to page"`},
+		{"Control+0", `"1,5,47%,5,1,Fit to page"`},
+		{"PageDown", `"2,5,47%,5,2,Fit to page"`},
+		{"Control+Backslash", `"2,5,47%,5,2,Fit to width"`},
+		{"ArrowRight", `"3,5,47%,5,3,Fit to width"`},
+		{"End", `"5,5,47%,5,5,Fit to width"`},
+	} {
+		if err := k.Press(ctx, c.key); err != nil {
+			t.Fatal(err)
+		}
+		if got := fields(); got != c.want {
+			t.Errorf("after %s: fields %s, want %s", c.key, got, c.want)
+		}
+	}
+	if _, err := p.Goto(ctx, srv.URL+"/frame-multi.html", GotoOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	shot("chrome-viewer-frame.png")
+}
+
+// pdfShotLike compares screenshot b with Chrome's, file want, in
+// luminance: few pixels far apart, which text drawn with another
+// rasterizer's antialiasing gives, and the backgrounds, shadows and
+// page edges, where both are dark all around, alike.
+func pdfShotLike(t *testing.T, b []byte, want string) {
+	t.Helper()
+	got, err := png.Decode(bytes.NewReader(b))
+	if err != nil {
+		t.Fatal(err)
+	}
+	f, err := os.ReadFile(want)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ref, err := png.Decode(bytes.NewReader(f))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Bounds() != ref.Bounds() {
+		t.Fatalf("%s: %v, want %v", want, got.Bounds(), ref.Bounds())
+	}
+	lum := func(img image.Image, x, y int) int {
+		r, g, b, _ := img.At(x, y).RGBA()
+		return int(299*r+587*g+114*b) / 1000 >> 8
+	}
+	r := ref.Bounds()
+	n, far, dark, off := 0, 0, 0, 0
+	for y := r.Min.Y; y < r.Max.Y; y++ {
+		for x := r.Min.X; x < r.Max.X; x++ {
+			d := lum(got, x, y) - lum(ref, x, y)
+			if d < 0 {
+				d = -d
+			}
+			n++
+			if d > 48 {
+				far++
+			}
+			bg := true
+			for _, o := range [9][2]int{{-1, -1}, {0, -1}, {1, -1}, {-1, 0}, {0, 0}, {1, 0}, {-1, 1}, {0, 1}, {1, 1}} {
+				if p := (image.Point{x + o[0], y + o[1]}); p.In(r) && lum(ref, p.X, p.Y) > 64 {
+					bg = false
+				}
+			}
+			if bg {
+				dark++
+				if d > 3 {
+					off++
+				}
+			}
+		}
+	}
+	if far*100 > 3*n || off*1000 > 2*dark {
+		t.Errorf("%s: %d of %d pixels far from Chrome's, %d of %d dark ones off", want, far, n, off, dark)
 	}
 }

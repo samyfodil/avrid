@@ -364,11 +364,12 @@ type Window struct {
 	URL      string
 }
 
-// FrameWindow is the window of iframe el of a document r scripts, made
-// now, with make, if el shows about:blank and no script has reached it
-// yet; false while its document is on its way.
+// FrameWindow is the window of iframe el of a document r scripts, or of
+// the embed of a PDF document, its viewer's, made now, with make, if el
+// shows about:blank and no script has reached it yet; false while its
+// document is on its way.
 func (r *Runtime) FrameWindow(el page.Node, make bool) (Window, bool) {
-	if el.LocalName() != "iframe" || !el.IsConnected() {
+	if el.LocalName() != "iframe" && !r.page.PDFEmbed(el) || !el.IsConnected() {
 		return Window{}, false
 	}
 	if fd := r.frameOf(el); fd != nil {
@@ -711,6 +712,8 @@ func (r *Runtime) arrivedFrames() {
 		}
 		if l.save == "" {
 			popt.PDFFile = l.pdf
+		} else {
+			popt.PDFView = l.pdf
 		}
 		if r.opt.FrameResources != nil {
 			popt.Resources = r.opt.FrameResources(at, r.isolation().frame(at, sandboxedFrame(fd.el, "allow-same-origin")))
@@ -834,6 +837,11 @@ func (r *Runtime) arrivedFrames() {
 			nav.Done, nav.Runtime, nav.URL, nav.Status, nav.StatusText, nav.Header = true, child, l.at, l.status, l.statusText, l.header
 		}
 		r.page.SetFrame(fd.el, child.page)
+		// A tab's PDF viewer has the keys, as Chrome gives its plugin
+		// focus.
+		if l.save != "" && r.parent == nil {
+			r.page.FocusFrame(fd.el)
+		}
 		// The element's load event follows its document's, before the
 		// page's next task, as in Chrome.
 		// What the document posted before the task its load event fires in

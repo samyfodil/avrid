@@ -106,10 +106,10 @@ func PDFName(u string) string {
 	return name
 }
 
-// PDFViewer is the viewer's document for the PDF at u, whose saved copy
-// is at blob: URL save: with no renderer to draw its pages, it says it
-// cannot show the PDF and offers to download it.
-func PDFViewer(u, save string) []byte {
+// pdfPlaceholder is what a viewer without scripts shows of the PDF at
+// u: that it cannot show it, and a link to download it from blob: URL
+// save, if any.
+func pdfPlaceholder(u, save string) []byte {
 	name := html.EscapeString(PDFName(u))
 	return []byte(`<!DOCTYPE html><html dir="ltr" lang="en"><head><meta charset="utf-8"><title>` + name + `</title><style>
 html, body { height: 100%; margin: 0; }
