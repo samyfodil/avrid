@@ -66,7 +66,7 @@ func (r *renderer) annotations(i int) {
 			continue
 		}
 		sx, sy := (rc.x1-rc.x0)/(hi[0]-lo[0]), (rc.y1-rc.y0)/(hi[1]-lo[1])
-		r.gs = defaultGState()
+		r.resetGS()
 		r.gs.ctm = canvas.Matrix{sx, 0, 0, sy, rc.x0 - lo[0]*sx, rc.y0 - lo[1]*sy}
 		r.base = canvas.Identity
 		r.path.Reset()

@@ -36,6 +36,8 @@ type gstate struct {
 	op                                          canvas.Op
 	// The patterns of a Pattern color space's fill and stroke colors.
 	fillPat, strokePat Object
+	// clip bounds the clip in device pixels: x0, y0, x1, y1.
+	clip [4]int
 }
 
 // renderer draws one page.
@@ -117,7 +119,7 @@ func (d *Document) render(i int, s *canvas.Surface, fc *font.Cache, mem *pagemem
 	r.scratch = pagemem.NewArena(mem)
 	defer r.scratch.Reset()
 	r.outliner = font.NewOutliner(r.scratch)
-	r.gs = defaultGState()
+	r.resetGS()
 	// The page is clipped to its crop box.
 	c.Save()
 	var cp canvas.Path
@@ -359,8 +361,7 @@ func (r *renderer) op(op string, a []Object, res Dict) {
 	case "ET":
 		r.inText = false
 		if gs.render >= 4 {
-			r.setMatrix(canvas.Identity)
-			r.c.Clip(&r.textClip, scan.NonZero)
+			r.clipPath(&r.textClip, scan.NonZero, canvas.Identity)
 		}
 	case "Tc":
 		gs.charSp = f(0)
@@ -456,7 +457,9 @@ func (r *renderer) endPath() {
 // clips to the whole pixels it touches, unantialiased, as PDFium's
 // CPDF_RenderStatus::ProcessClipPath clips to its outer integer box.
 func (r *renderer) clipPath(p *canvas.Path, rule scan.FillRule, m canvas.Matrix) {
-	if x0, y0, x1, y1, ok := deviceRect(p, m); ok {
+	bx, by, bw, bh := r.deviceRect(p, m)
+	r.gs.clip = [4]int{bx, by, bx + bw, by + bh}
+	if x0, y0, x1, y1, ok := uprightRect(p, m); ok {
 		var q canvas.Path
 		q.Rect(math.Floor(x0), math.Floor(y0), math.Ceil(x1)-math.Floor(x0), math.Ceil(y1)-math.Floor(y0))
 		r.c.SetTransform(1, 0, 0, 1, 0, 0)
@@ -467,9 +470,9 @@ func (r *renderer) clipPath(p *canvas.Path, rule scan.FillRule, m canvas.Matrix)
 	r.c.Clip(p, rule)
 }
 
-// deviceRect is the device box of p through m if p is one rectangle
+// uprightRect is the device box of p through m if p is one rectangle
 // that stays upright.
-func deviceRect(p *canvas.Path, m canvas.Matrix) (x0, y0, x1, y1 float64, ok bool) {
+func uprightRect(p *canvas.Path, m canvas.Matrix) (x0, y0, x1, y1 float64, ok bool) {
 	v, pts := p.P.Verbs, p.P.Points
 	if len(pts) < 4 || len(pts) > 5 || len(v) < 4 || v[0] != scan.Move {
 		return

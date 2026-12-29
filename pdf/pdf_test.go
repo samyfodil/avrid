@@ -456,3 +456,39 @@ func TestFontPrograms(t *testing.T) {
 		}
 	}
 }
+
+// BenchmarkPages opens each test file and draws its first page at
+// Chrome's 100% zoom: embedded Type 1 and CFF fonts, a CMap, shadings and
+// patterns, annotations.
+func BenchmarkPages(b *testing.B) {
+	mem, err := pagemem.New(64 << 20)
+	if err != nil {
+		b.Fatal(err)
+	}
+	fc := fonts(b)
+	for _, name := range []string{"t1.pdf", "type1c.pdf", "lo.pdf", "cmap.pdf", "shade.pdf", "annot.pdf"} {
+		file, err := os.ReadFile("testdata/" + name)
+		if err != nil {
+			b.Fatal(err)
+		}
+		b.Run(name, func(b *testing.B) {
+			d, err := Open(file, Limits{})
+			if err != nil {
+				b.Fatal(err)
+			}
+			pw, ph := d.PageSize(0)
+			s := canvas.NewSurface(mem, int(pw*96/72), int(ph*96/72))
+			defer s.Close()
+			b.ReportAllocs()
+			for b.Loop() {
+				d, err := Open(file, Limits{})
+				if err != nil {
+					b.Fatal(err)
+				}
+				if err := d.Render(0, s, fc, mem, 96.0/72); err != nil {
+					b.Fatal(err)
+				}
+			}
+		})
+	}
+}

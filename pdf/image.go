@@ -6,6 +6,7 @@ import (
 	"github.com/samyfodil/avrid/canvas"
 	"github.com/samyfodil/avrid/imgdec"
 	"github.com/samyfodil/avrid/pagemem"
+	"github.com/samyfodil/avrid/scan"
 )
 
 // maxImagePixels bounds an image's pixels.
@@ -48,8 +49,7 @@ func (r *renderer) form(s *Stream, res Dict) {
 	if b, ok := r.d.rectOf(s.Dict["BBox"]); ok {
 		var p canvas.Path
 		p.Rect(b.x0, b.y0, b.x1-b.x0, b.y1-b.y0)
-		r.setMatrix(r.mat())
-		r.c.Clip(&p, 0)
+		r.clipPath(&p, scan.NonZero, r.mat())
 	}
 	fres, ok := r.d.resolve(s.Dict["Resources"]).(Dict)
 	if !ok {

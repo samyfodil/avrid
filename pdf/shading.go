@@ -163,12 +163,21 @@ func (r *renderer) paintShading(sh *shading, m canvas.Matrix, x0, y0, w, h int, 
 			dm = sh.matrix.Inverse().Mul(inv)
 		}
 		dom := sh.domain
-		const n = 256
-		var grid [n * n][4]byte
+		// The grid is as fine as the domain is on the device, up to 256
+		// samples a side.
+		fm := m.Mul(sh.matrix)
+		ext := 0.0
+		for _, p := range [3][2]float64{{dom[1], dom[2]}, {dom[0], dom[3]}, {dom[1], dom[3]}} {
+			x, y := fm.Apply(p[0], p[1])
+			x0, y0 := fm.Apply(dom[0], dom[2])
+			ext = max(ext, math.Abs(x-x0), math.Abs(y-y0))
+		}
+		n := max(2, min(256, int(ext)+1))
+		grid := make([][4]byte, n*n)
 		for j := range n {
 			for i := range n {
-				x := dom[0] + (dom[1]-dom[0])*float64(i)/(n-1)
-				y := dom[2] + (dom[3]-dom[2])*float64(j)/(n-1)
+				x := dom[0] + (dom[1]-dom[0])*float64(i)/float64(n-1)
+				y := dom[2] + (dom[3]-dom[2])*float64(j)/float64(n-1)
 				cr, cg, cb := sh.color([]float64{x, y})
 				grid[j*n+i] = premul(cr, cg, cb, alpha)
 			}
@@ -179,8 +188,8 @@ func (r *renderer) paintShading(sh *shading, m canvas.Matrix, x0, y0, w, h int, 
 				if x < dom[0] || x > dom[1] || y < dom[2] || y > dom[3] || dom[1] == dom[0] || dom[3] == dom[2] {
 					continue
 				}
-				i := int((x - dom[0]) / (dom[1] - dom[0]) * (n - 1))
-				j := int((y - dom[2]) / (dom[3] - dom[2]) * (n - 1))
+				i := int((x - dom[0]) / (dom[1] - dom[0]) * float64(n-1))
+				j := int((y - dom[2]) / (dom[3] - dom[2]) * float64(n-1))
 				put(px, py, grid[j*n+i])
 			}
 		}
@@ -231,6 +240,8 @@ func (r *renderer) paintShading(sh *shading, m canvas.Matrix, x0, y0, w, h int, 
 	r.c.Save()
 	r.c.SetTransform(1, 0, 0, 1, 0, 0)
 	r.c.SetOp(r.gs.op)
+	// Pixel for pixel: no filtering.
+	r.c.SetSmoothing(false)
 	r.c.DrawImage(pix, w, h, 4*w, 0, 0, float64(w), float64(h), float64(x0), float64(y0), float64(w), float64(h))
 	r.c.Restore()
 }

@@ -11,9 +11,9 @@ import (
 const maxTileSide = 2048
 
 // deviceRect is the rectangle of device pixels path p, through m,
-// covers on the renderer's surface.
+// covers within the clip's bounds.
 func (r *renderer) deviceRect(p *canvas.Path, m canvas.Matrix) (x0, y0, w, h int) {
-	s := r.c.Surface()
+	cl := r.gs.clip
 	lo, hi := [2]float64{math.Inf(1), math.Inf(1)}, [2]float64{math.Inf(-1), math.Inf(-1)}
 	for _, q := range p.P.Points {
 		x, y := m.Apply(float64(q.X), float64(q.Y))
@@ -22,8 +22,8 @@ func (r *renderer) deviceRect(p *canvas.Path, m canvas.Matrix) (x0, y0, w, h int
 	if lo[0] > hi[0] {
 		return 0, 0, 0, 0
 	}
-	x0, y0 = max(int(math.Floor(lo[0])), 0), max(int(math.Floor(lo[1])), 0)
-	x1, y1 := min(int(math.Ceil(hi[0]))+1, s.W), min(int(math.Ceil(hi[1]))+1, s.H)
+	x0, y0 = max(int(max(math.Floor(lo[0]), -1<<30)), cl[0]), max(int(max(math.Floor(lo[1]), -1<<30)), cl[1])
+	x1, y1 := min(int(min(math.Ceil(hi[0]), 1<<30))+1, cl[2]), min(int(min(math.Ceil(hi[1]), 1<<30))+1, cl[3])
 	return x0, y0, max(x1-x0, 0), max(y1-y0, 0)
 }
 
@@ -105,7 +105,7 @@ func (r *renderer) paintTiling(s *Stream, full canvas.Matrix, cs *colorSpace, co
 	}
 	for dy := -1; dy <= 1; dy++ {
 		for dx := -1; dx <= 1; dx++ {
-			sub.gs = defaultGState()
+			sub.resetGS()
 			sub.gs.ctm = canvas.Matrix{1, 0, 0, 1, float64(dx) * math.Abs(xs), float64(dy) * math.Abs(ys)}
 			sub.base = sub.gs.ctm
 			sub.c.Save()
@@ -141,13 +141,15 @@ func (r *renderer) paintTiling(s *Stream, full canvas.Matrix, cs *colorSpace, co
 func (r *renderer) sub(c *canvas.Context, dev canvas.Matrix) *renderer {
 	s := &renderer{d: r.d, c: c, fc: r.fc, mem: r.mem, dev: dev, fonts: r.fonts, scratch: r.scratch,
 		outliner: r.outliner, ops: r.ops, depth: r.depth + 1, base: canvas.Identity}
-	s.gs = defaultGState()
+	s.resetGS()
 	return s
 }
 
-func defaultGState() gstate {
-	return gstate{ctm: canvas.Identity, fillCS: csGray, strokeCS: csGray, fill: []float64{0}, stroke: []float64{0},
-		fillA: 1, strokeA: 1, lineWidth: 1, miter: 10, hScale: 1}
+// resetGS sets the initial graphics state, its clip the surface.
+func (r *renderer) resetGS() {
+	s := r.c.Surface()
+	r.gs = gstate{ctm: canvas.Identity, fillCS: csGray, strokeCS: csGray, fill: []float64{0}, stroke: []float64{0},
+		fillA: 1, strokeA: 1, lineWidth: 1, miter: 10, hScale: 1, clip: [4]int{0, 0, s.W, s.H}}
 }
 
 // shade paints shading o over the clip (the sh operator, §8.7.4.2).
@@ -156,8 +158,8 @@ func (r *renderer) shade(o Object) {
 	if sh == nil || r.textOnly {
 		return
 	}
-	s := r.c.Surface()
-	x0, y0, w, h := 0, 0, s.W, s.H
+	cl := r.gs.clip
+	x0, y0, w, h := cl[0], cl[1], cl[2]-cl[0], cl[3]-cl[1]
 	m := r.mat()
 	if sh.bbox != nil {
 		var p canvas.Path
