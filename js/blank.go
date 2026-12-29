@@ -348,7 +348,9 @@ func (r *Runtime) dropBlanks() {
 	}
 	// The objects of the nodes of their documents, which are no longer
 	// the page's, are held only weakly, and the events at them or their
-	// windows are done with.
+	// windows are done with. The others' objects, whose dispatch is over,
+	// go too: one may hold a window that closed, as a message event its
+	// source does.
 	r.handles(r.sweep, nil)
 	closed := map[page.Node]bool{}
 	for _, b := range r.closedBlanks {
@@ -356,16 +358,15 @@ func (r *Runtime) dropBlanks() {
 	}
 	for id, x := range r.events.byID {
 		n := x.ev.Target
-		if n.IsZero() {
-			continue
-		}
-		for up := n.Parent(); !up.IsZero(); up = up.Parent() {
+		for up := n; !up.IsZero(); up = up.Parent() {
 			n = up
 		}
-		if closed[n] {
+		if !n.IsZero() && closed[n] {
 			delete(r.events.byID, id)
 			delete(r.events.byEv, x.ev)
+			continue
 		}
+		x.release()
 	}
 	for _, b := range r.closedBlanks {
 		b.held.drop()

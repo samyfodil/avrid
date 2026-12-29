@@ -61,7 +61,27 @@ const { illegal, below, needs } = api;
 // it prints with, or null.
 const natives = S.natives ??= new WeakMap();
 const windows = S.windows ??= new Set();
-windows.add({ g, modules: () => modules.values() });
+windows.add({ g, modules: () => modules.values(), closed });
+// closed lets go of what this window's objects hold in the tables the
+// windows share once the window closed, as Chrome stops them when their
+// context is destroyed (ExecutionContextLifecycleObserver::ContextDestroyed):
+// its observers, media query lists and broadcast channels are told nothing
+// more, what its channels post goes nowhere, and its workers end. Else they
+// keep its realm.
+function closed() {
+	for (const o of resizing) if (o instanceof ResizeObserver) resizing.delete(o);
+	for (const o of intersecting) if (o instanceof IntersectionObserver) intersecting.delete(o);
+	for (const l of watched) if (l instanceof MediaQueryList) watched.delete(l);
+	for (const o of perfObservers) if (o instanceof PerformanceObserver) perfObservers.delete(o);
+	for (const set of channels.values()) {
+		for (const c of set) {
+			if (!(c instanceof BroadcastChannel)) continue;
+			broadcast.get(c).gone = true;
+			unlist(c);
+		}
+	}
+	for (const w of workers.values()) if (w instanceof Worker) w.terminate();
+}
 const sourceText = Function.prototype.toString;
 const nameOf = fn => {
 	const n = Object.getOwnPropertyDescriptor(fn, 'name')?.value;
@@ -5248,6 +5268,7 @@ class BroadcastChannel extends EventTarget {
 	postMessage(msg) {
 		const s = broadcast.get(this);
 		if (s.closed) throw new DOMException("Failed to execute 'postMessage' on 'BroadcastChannel': Channel is closed", 'InvalidStateError');
+		if (s.gone) return;
 		let data;
 		try {
 			data = clone(msg);
@@ -5258,7 +5279,8 @@ class BroadcastChannel extends EventTarget {
 		for (const c of channels.get(s.name)) {
 			if (c === this) continue;
 			task(() => {
-				if (!broadcast.get(c).closed) api.fireNative(c, message({ data: clone(data), origin }));
+				const t = broadcast.get(c);
+				if (!t.closed && !t.gone) api.fireNative(c, message({ data: clone(data), origin }));
 			});
 		}
 	}
@@ -5266,10 +5288,13 @@ class BroadcastChannel extends EventTarget {
 		const s = broadcast.get(this);
 		if (s.closed) return;
 		s.closed = true;
-		const set = channels.get(s.name);
-		set.delete(this);
-		if (!set.size) channels.delete(s.name);
+		unlist(this);
 	}
+}
+function unlist(c) {
+	const s = broadcast.get(c), set = channels.get(s.name);
+	if (!set?.delete(c)) return;
+	if (!set.size) channels.delete(s.name);
 }
 handlers(BroadcastChannel.prototype, ['message', 'messageerror']);
 

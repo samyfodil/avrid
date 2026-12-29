@@ -3152,9 +3152,22 @@ func (e *eventRing) add(ev *page.Event, obj wjs.Value) *ringEntry {
 	return x
 }
 
+// release lets go of x's object, once its dispatch is over: the methods
+// called on it after need only x.ev.
+func (x *ringEntry) release() {
+	x.obj = wjs.Value{}
+	if _, ok := x.ev.Data.(wjs.Value); ok {
+		x.ev.Data = dispatched{}
+	}
+}
+
+// dispatched is the Data of an event a script made once its object was
+// released.
+type dispatched struct{}
+
 // object is the script object of event ev, made for it the first time.
 func (r *Runtime) object(ev *page.Event) *ringEntry {
-	if x, ok := r.events.byEv[ev]; ok {
+	if x, ok := r.events.byEv[ev]; ok && x.obj.IsObject() {
 		return x
 	}
 	if v, ok := ev.Data.(wjs.Value); ok && v.Runtime() == r.vm && v.IsObject() {

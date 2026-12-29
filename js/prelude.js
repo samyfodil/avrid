@@ -1478,7 +1478,9 @@ const trust = S.trust ??= { next: false };
 let native = false;
 const lists = S.lists ??= new WeakMap();  // node object → [{type, cb, capture, lid}]
 const byLid = S.byLid ??= new Map();      // lid → WeakRef of that record
-const lidGone = new FinalizationRegistry(lid => byLid.delete(lid));
+// The first window's, as byLid is: a registry is collected with its realm,
+// and its callbacks never run then.
+const lidGone = S.lidGone ??= new FinalizationRegistry(lid => byLid.delete(lid));
 const jsLists = S.jsLists ??= new WeakMap();
 // jsParents gives the event target an event at a target that is not a
 // node goes on to, as its interface's "get the parent" has it.
@@ -12176,7 +12178,11 @@ return {
 			if (outDocs.has(d)) S.closedOut = true;
 		}
 		const w = winOf.get(target);
-		for (const e of S.windows ?? []) if (e.g === w) S.windows.delete(e);
+		for (const e of S.windows ?? []) {
+			if (e.g !== w) continue;
+			e.closed();
+			S.windows.delete(e);
+		}
 		winOf.delete(target);
 		makers.delete(doc);
 		S.sameVM?.delete(id);

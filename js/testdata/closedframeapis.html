@@ -1,0 +1,30 @@
+<!doctype html><body><script>
+window.log = [];
+const f = document.createElement('iframe');
+document.body.appendChild(f);
+const w = f.contentWindow;
+w.eval(`
+const c = new BroadcastChannel('c');
+c.onmessage = e => parent.log.push('frame channel got ' + e.data);
+parent.frameChannel = c;
+const el = document.createElement('div');
+document.body.appendChild(el);
+new ResizeObserver(() => parent.log.push('frame resize observer')).observe(el);
+window.el = el;
+`);
+const p = new BroadcastChannel('c');
+p.postMessage('before');
+setTimeout(() => {
+	f.remove();
+	p.postMessage('after');
+	try {
+		frameChannel.postMessage('from closed');
+		log.push('closed frame posted');
+	} catch (e) {
+		log.push('closed frame post threw ' + e.name);
+	}
+	document.body.appendChild(w.el);
+	w.el.style.width = '50px';
+	setTimeout(() => { window.result = log.join('\n'); }, 200);
+}, 100);
+</script>

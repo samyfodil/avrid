@@ -636,6 +636,13 @@ A script-heavy page's memory is well above Chrome's renderer and GPU processes t
 same page, most of it the JavaScript heap and what lives as long as the page does. Allocation is
 being cut where it is measured.
 
+A page that keeps replacing about:blank frames grows its script heap in two ways that are warp's:
+the engine collects no realm past the 254 it numbers, so a page that makes that many frames between
+two full collections keeps every one made after, each a few MiB; and a realm it collects leaves
+part of its scripts' heap behind (about 0.3 MiB a frame). What avrid's own tables kept of a closed
+frame's realm (its observers, media query lists, channels, listeners and the events that reached
+the page from it) goes as the frame closes.
+
 A YouTube watch page fills in its masthead icons and like, share and save buttons about four times
 later than Chrome does (19 s against 5 on a lightly loaded 4-core Xeon). A fifth of the page's time
 went to warp compiling every function of a script before it runs, where V8 compiles a function when

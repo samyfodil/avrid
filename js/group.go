@@ -217,6 +217,7 @@ func (r *Runtime) receive() {
 func (r *Runtime) firePosted() {
 	for len(r.posted) > 0 {
 		fn := r.posted[0]
+		r.posted[0] = wjs.Value{}
 		r.posted = r.posted[1:]
 		r.task(func() { r.call(fn) })
 	}

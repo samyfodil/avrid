@@ -511,3 +511,84 @@ probe('same', '/inner.html?same', () => probe('cross', 'https://other.test/inner
 		t.Fatalf("console:\n%s\nwant\n%s", got, strings.Join(want, "\n"))
 	}
 }
+
+// TestFramesReplacedRealms replaces about:blank frames 30 times, each of
+// whose scripts listens, observes, opens a broadcast channel and posts to
+// its parent: their realms are collected once the frames are gone, and
+// the script heap stays as small as the page's few windows, as Chrome's
+// does.
+func TestFramesReplacedRealms(t *testing.T) {
+	r, err := Open([]byte(`<!doctype html><style>iframe{width:40px;height:20px;border:0}</style><body><div id=fr></div><script>
+const script = [
+	"const el = document.createElement('div'); el.textContent = 'x'; document.body.appendChild(el); window.kept = el;",
+	"el.addEventListener('click', () => {}); addEventListener('resize', () => {}); document.addEventListener('visibilitychange', () => {});",
+	"new ResizeObserver(() => {}).observe(el); new IntersectionObserver(() => {}).observe(el);",
+	"new MutationObserver(() => {}).observe(document.body, { childList: true });",
+	"matchMedia('(min-width: 10px)').addEventListener('change', () => {});",
+	"new PerformanceObserver(() => {}).observe({ entryTypes: ['mark'] });",
+	"new BroadcastChannel('c').onmessage = () => {};",
+	"parent.postMessage(1, '*'); parent.postMessage(2, '*'); top.dispatchEvent(new Event('x'));",
+].join('\n');
+function replace() {
+	const fr = document.getElementById('fr');
+	fr.textContent = '';
+	for (let i = 0; i < 3; i++) {
+		const f = document.createElement('iframe');
+		fr.appendChild(f);
+		f.contentWindow.eval(script);
+	}
+}
+</script>`), page.Options{Width: 200, Height: 100, BaseURL: "https://e.test/p.html"}, Options{Error: func(error) {}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	collect := func() {
+		for range 3 {
+			runtime.GC()
+			r.vm.ReduceMemory()
+		}
+	}
+	for g := range 30 {
+		if _, err := r.Run("", "replace()"); err != nil {
+			t.Fatal(err)
+		}
+		for range 3 {
+			r.Frame()
+			r.Advance(150 * time.Millisecond)
+		}
+		// Fewer realms than the engine numbers live between collections.
+		if g%10 == 9 {
+			collect()
+		}
+	}
+	// The registries' cleanups run after a script.
+	collect()
+	if _, err := r.Run("", "0"); err != nil {
+		t.Fatal(err)
+	}
+	hs := r.vm.HeapStatistics()
+	if hs.NativeContexts > 6 {
+		t.Errorf("%d realms live, of a page and its 3 frames", hs.NativeContexts)
+	}
+	if mib := float64(hs.UsedHeapSize) / (1 << 20); mib > 120 {
+		t.Errorf("the script heap holds %.1f MiB", mib)
+	}
+	byLid, err := r.shared.Get("byLid")
+	if err != nil {
+		t.Fatal(err)
+	}
+	n, err := byLid.Get("size")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n, err := n.ToInteger(); err != nil || n > 40 {
+		t.Errorf("%d listeners known by id, %v", n, err)
+	}
+}
+
+// TestClosedFrameAPIs: the broadcast channel and resize observer of an
+// about:blank frame's window that closed are told nothing more, and what
+// its channel posts goes nowhere, as in Chrome 143;
+// testdata/closedframeapis.html.
+func TestClosedFrameAPIs(t *testing.T) { chromePageFrames(t, "closedframeapis") }
