@@ -316,7 +316,14 @@ func (e *engine) order(frame *pagemem.Arena) {
 	if o.extent > 0 {
 		l.Height = max(l.Height, int(o.extent))
 	}
-	o.grayFixed(e.pins.Slice())
+	// Blink composites the boxes fixed in a frame's viewport only if it
+	// has overflow (CompositingReasonsForScrollDependentPosition), those
+	// of the outermost main frame's for its overscroll too
+	// (CompositingReasonsForViewportScrollEffect). The page draws those it
+	// lays out apart on planes all the same.
+	if e.res == nil || e.res.Frame == FramePage || e.layered || l.Height > int(e.vh) || l.ScrollW > int(e.vw) {
+		o.grayFixed(e.pins.Slice())
+	}
 	o.grayFixed(o.sticks)
 	if e.layered {
 		o.composite(false)
@@ -1294,6 +1301,7 @@ func (o *orderer) grayInks(pins [][2]uint32, of []int, n int) {
 		opaque         [4]int32
 		text           bool // its text is on the opaque fill
 		cover          bool // a fill covers all it draws
+		bleed          int  // the bleed layers open (see LayerBleed)
 	}
 	inks := make([]ink, n)
 	for i := range inks {
@@ -1311,6 +1319,11 @@ func (o *orderer) grayInks(pins [][2]uint32, of []int, n int) {
 			p, k := pins[j], &inks[inkOf(j)]
 			for i := max(r.Lo, p[0]); i < min(r.Hi, p[1]); i++ {
 				c := &o.src[i]
+				if c.Color&LayerBleed != 0 && c.Kind == CmdLayer {
+					k.bleed++
+				} else if c.Color&LayerBleed != 0 && c.Kind == CmdLayerEnd {
+					k.bleed--
+				}
 				if !c.Draws() {
 					continue
 				}
@@ -1328,6 +1341,12 @@ func (o *orderer) grayInks(pins [][2]uint32, of []int, n int) {
 					cx0, cy0, cx1, cy1 = max(cx0, cl.X0), max(cy0, cl.Y0), min(cx1, cl.X1), min(cy1, cl.Y1)
 				}
 				k.x0, k.y0, k.x1, k.y1 = min(k.x0, cx0), min(k.y0, cy0), max(k.x1, cx1), max(k.y1, cy1)
+				if k.bleed > 0 {
+					// Blink paints in a bleed layer inside a rounded clip,
+					// which ends what DrawingDisplayItem's
+					// CalculateRectKnownToBeOpaqueForRecord looks at.
+					continue
+				}
 				if q, ok := o.opaqueRect(c); ok && area(q) > area(k.opaque) {
 					k.opaque = q
 				}

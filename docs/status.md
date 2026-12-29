@@ -526,6 +526,10 @@ no `@media print` rules: a program prints by its own means, a screenshot for one
   its glyphs' gray coverage, where Chrome draws their LCD coverage without the text's gamma.
 - A pill with a 1px border, a box shadow or a rounded clip around it draws a pixel or two at its
   corners a level or two off.
+- Text in a box sticky in a scroller is LCD antialiased, where Chrome composites the box and
+  draws it grayscale. A box fixed in the viewport of a frame shown live is drawn apart, its text
+  grayscale, where Chrome paints it with the frame, LCD antialiased, while the frame's document
+  fits the frame.
 - Where draws overlap at the antialiased edge of a rounded overflow clip, what the clip holds is
   clipped once, as a whole, where Chrome clips each draw on its own and blends what is under them
   in again: those pixels are up to 64 levels off.

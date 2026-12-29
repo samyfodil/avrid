@@ -1,6 +1,7 @@
 package page
 
 import (
+	"image"
 	"image/png"
 	"os"
 	"testing"
@@ -36,4 +37,33 @@ func TestShapeBleedChrome(t *testing.T) {
 	if n, at := unlikePixels(p.Image(), want); n > 0 {
 		t.Errorf("%d pixels unlike Chrome's, first at %v", n, at)
 	}
+}
+
+// TestFrameFixedChrome draws the text of a box fixed in the viewport of
+// a frame whose document fits it, which Chrome paints with the frame
+// rather than composite it, LCD antialiased, against Chrome 143's
+// screenshot of testdata/shapes/framefixed.html, to the pixel.
+func TestFrameFixedChrome(t *testing.T) {
+	src, err := os.ReadFile("testdata/shapes/framefixed.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := openScrolled(t, string(src), 800, 600)
+	if n, at := unlikePixels(viewport(p), chromePNG(t, "testdata/shapes/framefixed.png")); n > 0 {
+		t.Errorf("%d pixels unlike Chrome's, first at %v", n, at)
+	}
+}
+
+func chromePNG(t *testing.T, path string) image.Image {
+	t.Helper()
+	f, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	img, err := png.Decode(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return img
 }
