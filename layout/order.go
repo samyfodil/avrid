@@ -2265,12 +2265,7 @@ func (o *orderer) xform(ri uint32, from int, alpha uint32, op float32, fx, pos b
 			}
 			switch {
 			case c.Kind == CmdLayerEnd && c.Mask != 0 && c.Color&LayerSaved == 0:
-				lm := (*LayerMask)(o.mem.Ptr(c.Mask))
-				lm.Box[0] -= float32(x0)
-				lm.Box[1] -= float32(y0)
-				lm.Box[2] -= float32(x0)
-				lm.Box[3] -= float32(y0)
-				lm.CovRect = [4]int32{lm.CovRect[0] - x0, lm.CovRect[1] - y0, lm.CovRect[2] - x0, lm.CovRect[3] - y0}
+				(*LayerMask)(o.mem.Ptr(c.Mask)).move(-x0, -y0)
 			case c.Kind == CmdXform:
 				in := (*Xform)(o.mem.Ptr(c.Mask))
 				xf.Level = max(xf.Level, in.Level+1)

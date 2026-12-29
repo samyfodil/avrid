@@ -1326,7 +1326,24 @@ func (e *engine) unlayer(sign int32) {
 		}
 		xf := (*Xform)(e.mem.Ptr(c.Mask))
 		for _, r := range l.Sub.Slice()[xf.Lo:xf.Hi] {
-			l.translate(int(r.Lo), int(r.Hi), sign*xf.Org[0], sign*xf.Org[1])
+			e.translateLayers(int(r.Lo), int(r.Hi), sign*xf.Org[0], sign*xf.Org[1])
+		}
+	}
+}
+
+// translateLayers is translate for commands that are moved and back
+// again, with the masks, in canvas pixels, the layers ending among them
+// are drawn through: retileCmd sets a bleed layer's from where its
+// commands are while they are moved.
+func (e *engine) translateLayers(from, to int, dx, dy int32) {
+	l := e.list
+	l.translate(from, to, dx, dy)
+	if dx == 0 && dy == 0 {
+		return
+	}
+	for i := from; i < to; i++ {
+		if c := l.Cmds.At(i); c.Kind == CmdLayerEnd && c.Mask != 0 && c.Color&LayerSaved == 0 {
+			(*LayerMask)(e.mem.Ptr(c.Mask)).move(dx, dy)
 		}
 	}
 }
@@ -1409,7 +1426,7 @@ func (e *engine) retileLayers() {
 	page := e.grid
 	for k, f := range layers {
 		for _, r := range f.runs {
-			l.translate(int(r.Lo), int(r.Hi), -f.org[0], -f.org[1])
+			e.translateLayers(int(r.Lo), int(r.Hi), -f.org[0], -f.org[1])
 		}
 		w, h := int(f.size[0]), int(f.size[1])
 		t := scan.TileSize(w, h)
@@ -1426,7 +1443,7 @@ func (e *engine) retileLayers() {
 			e.svgRefill(e.svgRefills.At(int(i)), true)
 		}
 		for _, r := range f.runs {
-			l.translate(int(r.Lo), int(r.Hi), f.org[0], f.org[1])
+			e.translateLayers(int(r.Lo), int(r.Hi), f.org[0], f.org[1])
 		}
 	}
 	e.grid = page

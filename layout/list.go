@@ -406,6 +406,13 @@ type LayerMask struct {
 	tiled   tileOrigin
 }
 
+// move moves lm by dx, dy, as its layer's commands move.
+func (lm *LayerMask) move(dx, dy int32) {
+	fx, fy := float32(dx), float32(dy)
+	lm.Box = [4]float32{lm.Box[0] + fx, lm.Box[1] + fy, lm.Box[2] + fx, lm.Box[3] + fy}
+	lm.CovRect = [4]int32{lm.CovRect[0] + dx, lm.CovRect[1] + dy, lm.CovRect[2] + dx, lm.CovRect[3] + dy}
+}
+
 // Backdrop is a CmdBackdrop's corner radii, relative to its box, and its
 // filter list.
 type Backdrop struct {

@@ -1,0 +1,14 @@
+<!doctype html>
+<meta charset="utf-8">
+<style>
+body { height: 3000px }
+button { background: #262626; color: #fff; border: 1px solid transparent; border-radius: 8px; padding: 8px 16px; font: 13px sans-serif }
+.f { position: fixed }
+.box { width: 80px; height: 40px; border-radius: 12px; background: #262626 }
+</style>
+<div style="height: 320px"></div>
+<div style="position: sticky; top: 40px; margin-left: 20px; width: max-content"><button>Sticky</button></div>
+<div class="f" style="top: 100px; left: 20px"><button style="transform: translate(10px, 5px)">Moved</button></div>
+<div class="f" style="top: 100px; left: 200px; opacity: .8"><button>Faded</button></div>
+<div class="f box" style="top: 160px; left: 20px; border: 3px dashed #fff"></div>
+<div class="f box" style="top: 160px; left: 200px; background: linear-gradient(rgba(255, 0, 0, .5), transparent), #262626"></div>

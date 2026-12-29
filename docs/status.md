@@ -526,6 +526,11 @@ no `@media print` rules: a program prints by its own means, a screenshot for one
   its glyphs' gray coverage, where Chrome draws their LCD coverage without the text's gamma.
 - A pill with a 1px border, a box shadow or a rounded clip around it draws a pixel or two at its
   corners a level or two off.
+- A rounded box whose border does not hide the edge of its background, which Blink paints in a
+  layer clipped to its corners, draws a few corner pixels a level darker than Chrome when it is
+  painted with the page rather than composited. In a box fixed in the viewport, a rounded opaque
+  border draws a few corner pixels a level or two off, and a translucent one of several colors
+  a few up to 7 levels off.
 - Text in a box sticky in a scroller is LCD antialiased, where Chrome composites the box and
   draws it grayscale. A box fixed in the viewport of a frame shown live is drawn apart, its text
   grayscale, where Chrome paints it with the frame, LCD antialiased, while the frame's document
