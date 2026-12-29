@@ -419,7 +419,8 @@ func (e *engine) textOnly(n dom.Ref) ([]byte, bool) {
 }
 
 // mbox is a laid out math child: its commands, its border box size and
-// baseline, where its border box is, and its margins.
+// baseline, where its border box is, and its margins; and, if laid, the
+// edges of what it laid out, there.
 type mbox struct {
 	n         dom.Ref
 	c0, c1    int32
@@ -428,6 +429,8 @@ type mbox struct {
 	ic        float32 // its italics correction, if an operator
 	m         [4]float32
 	px, py    float32 // where its border box goes, while its box lays out
+	in        overflow
+	laid      bool
 }
 
 func (b *mbox) ascent() float32  { return b.m[style.Top] + b.asc }
@@ -454,11 +457,15 @@ func (mc *mathCtx) flip(x, w float32) float32 {
 	return 2*mc.x + mc.cw - x - w
 }
 
-// place moves child b's border box to (x, y).
+// place moves child b's border box to (x, y), and its edges.
 func (e *engine) place(b *mbox, x, y float32) {
 	dx, dy := x-b.ox, y-b.oy
 	e.moveBy(int(b.c0), int(b.c1), dx, dy)
 	b.ox, b.oy = x, y
+	if b.laid {
+		e.addEdges(b.in, dx, dy)
+		b.in = overflow{b.in[0] + dx, b.in[1] + dx, b.in[2] + dy, b.in[3] + dy}
+	}
 }
 
 func (e *engine) pushBox(b mbox) {
@@ -474,6 +481,7 @@ func (e *engine) layChild(c dom.Ref, t mathTarget) mbox {
 	defer e.unbind(e.bind(c, e.mathAvail, e.cbh))
 	s := e.styleOf(c)
 	b := mbox{n: c, c0: int32(e.list.Cmds.Len()), m: s.Margin}
+	out := e.asideEdges()
 	base, hasBase := e.base, e.hasBase
 	if s.Math&style.MathBox != 0 {
 		e.mathT = t
@@ -508,6 +516,7 @@ func (e *engine) layChild(c dom.Ref, t mathTarget) mbox {
 	}
 	e.base, e.hasBase = base, hasBase
 	b.c1 = int32(e.list.Cmds.Len())
+	b.in, b.laid = e.takeEdges(out), true
 	return b
 }
 
@@ -524,9 +533,10 @@ func (e *engine) mathBox(n dom.Ref, s *style.Style, avail float32, kind uint8) (
 	ma := e.mathAvail
 	e.mathAvail = avail
 	c0 := e.list.Cmds.Len()
+	out := e.asideEdges()
 	bw, bh, base := e.mathLayout(n, s, kind, style.Auto)
 	e.mathAvail = ma
-	b := mbox{c0: int32(c0), c1: int32(e.list.Cmds.Len())}
+	b := mbox{c0: int32(c0), c1: int32(e.list.Cmds.Len()), in: e.takeEdges(out), laid: true}
 	e.place(&b, s.Margin[style.Left], s.Margin[style.Top])
 	return bw + hMargins(s), bh + s.Margin[style.Top] + s.Margin[style.Bottom], s.Margin[style.Top] + base
 }
@@ -537,9 +547,10 @@ func (e *engine) mathAt(n dom.Ref, s *style.Style, kind uint8, bx, by, cw float3
 	ma := e.mathAvail
 	e.mathAvail = cw
 	c0 := e.list.Cmds.Len()
+	out := e.asideEdges()
 	_, bh, base = e.mathLayout(n, s, kind, cw)
 	e.mathAvail = ma
-	b := mbox{c0: int32(c0), c1: int32(e.list.Cmds.Len())}
+	b := mbox{c0: int32(c0), c1: int32(e.list.Cmds.Len()), in: e.takeEdges(out), laid: true}
 	e.place(&b, bx, by)
 	return bh, by + base
 }
@@ -563,10 +574,11 @@ func (e *engine) mathBlock(n dom.Ref, cx, cw, y float32, st *strut, floor float3
 	ma := e.mathAvail
 	e.mathAvail = cw
 	c0 := e.list.Cmds.Len()
+	out := e.asideEdges()
 	bw, bh, base := e.mathLayout(n, s, kindFlow, w)
 	e.mathAvail = ma
 	dx := boxOffset(s, e.parentAlign(n), cw, bw+hMargins(s), 0, 0)
-	b := mbox{c0: int32(c0), c1: int32(e.list.Cmds.Len())}
+	b := mbox{c0: int32(c0), c1: int32(e.list.Cmds.Len()), in: e.takeEdges(out), laid: true}
 	e.place(&b, cx+dx+s.Margin[style.Left], y)
 	e.base, e.hasBase = y+base, true
 	st.add(s.Margin[style.Bottom])
@@ -808,11 +820,13 @@ func (e *engine) mathRow(mc *mathCtx) {
 // anonymous row Blink wraps them in, with its border box at the origin.
 func (e *engine) anonRow(n dom.Ref, s *style.Style) mbox {
 	b := mbox{n: n, c0: int32(e.list.Cmds.Len())}
+	out := e.asideEdges()
 	mc := mathCtx{n: n, s: s, cw: style.Auto, anon: true}
 	op := e.groupCore(n) != 0
 	e.rowOf(&mc, n, !op, false)
 	e.mathAbs(&mc)
 	b.c1 = int32(e.list.Cmds.Len())
+	b.in, b.laid = e.takeEdges(out), true
 	b.w, b.h, b.asc = mc.cw, mc.asc+mc.desc, mc.asc
 	return b
 }
@@ -1009,10 +1023,14 @@ func (e *engine) mathToken(mc *mathCtx) {
 	c0 := e.list.Cmds.Len()
 	e.hasBase = false
 	var st strut
+	out := e.asideEdges()
 	e.flow(n, mc.x, cw, mc.y, &st)
+	var dy float32
 	if e.hasBase {
-		e.shiftY(c0, e.list.Cmds.Len(), mc.y+asc-e.base)
+		dy = mc.y + asc - e.base
+		e.shiftY(c0, e.list.Cmds.Len(), dy)
 	}
+	e.addEdges(e.takeEdges(out), 0, dy)
 	mc.asc, mc.desc = asc, desc
 }
 

@@ -1779,10 +1779,12 @@ func (e *engine) replacedBlock(n dom.Ref, cx, cw, y float32, st *strut, floor fl
 	st.add(s.Margin[style.Top])
 	y = e.clearTop(st, above, y, floor, cleared)
 	c0 := e.list.Cmds.Len()
+	out := e.asideEdges()
 	w, h, _ := e.replacedInline(n, s, cw, kindFlow)
 	dx := boxOffset(s, e.parentAlign(n), cw, w, 0, 0)
 	bx, by := cx+dx, y-s.Margin[style.Top]
 	e.moveBy(c0, e.list.Cmds.Len(), bx, by)
+	e.addEdges(e.takeEdges(out), bx, by)
 	st.add(s.Margin[style.Bottom])
 	return y - s.Margin[style.Top] + h - s.Margin[style.Bottom]
 }

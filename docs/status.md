@@ -508,6 +508,8 @@ no `@media print` rules: a program prints by its own means, a screenshot for one
   can differ by a few levels.
 - A curve drawn in a layer Chrome saves, as for `opacity` over a clip, draws a pixel or two at
   its left edge a few levels off.
+- A nested `<svg>` in a rotated group is clipped to the outer root's box, not to its own
+  viewport.
 - An SVG with `overflow: visible` whose box sits at the very corner of the space it is drawn in,
   the page's origin, draws one draw under `opacity` a level off: Chrome folds the opacity into
   it there, where it draws its content in no transform.
@@ -584,6 +586,10 @@ no `@media print` rules: a program prints by its own means, a screenshot for one
   once a float is in it.
 - A box in `vertical-lr` stacks its blocks and lines from its right side, as `vertical-rl` does,
   where Chrome stacks them from its left; only the root's own box is placed at the left.
+- Scripts read a box in a vertical writing mode the size of its box turned: its `offsetWidth`,
+  `offsetHeight`, `scrollWidth` and `scrollHeight` give its height as its width. One whose
+  overflow is auto and whose content overflows it down draws its scroll bar over its content,
+  where Chrome widens the box for it.
 - A ruby is laid out as one box that lines do not break inside, where Chrome breaks lines in its
   bases, and the rects of a ruby, of its `rt` and of an annotation's text are those of the
   glyphs, where Chrome's span the base's line and the annotation's column.

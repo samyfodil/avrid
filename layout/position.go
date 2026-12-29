@@ -612,6 +612,38 @@ func (e *engine) moveEdges(bs *boxState, dx, dy float32) {
 	e.left, e.right, e.top, e.bottom = min(bs.outer[0], l), max(bs.outer[1], r), min(bs.outer[2], t), max(bs.outer[3], b)
 }
 
+// overflow is e.left, e.right, e.top and e.bottom: the scrollable overflow
+// of what was laid out.
+type overflow [4]float32
+
+// asideEdges sets aside the edges of what was laid out so far, for a box
+// laid out at the origin and moved into place after, and returns them.
+func (e *engine) asideEdges() overflow {
+	out := overflow{e.left, e.right, e.top, e.bottom}
+	e.left, e.right, e.top, e.bottom = posInf, negInf, posInf, negInf
+	return out
+}
+
+// takeEdges puts back the edges asideEdges set aside, out, and returns
+// those of what was laid out since.
+func (e *engine) takeEdges(out overflow) overflow {
+	in := overflow{e.left, e.right, e.top, e.bottom}
+	e.left, e.right, e.top, e.bottom = out[0], out[1], out[2], out[3]
+	return in
+}
+
+// addEdges adds the edges takeEdges took of a box laid out at the origin,
+// moved by (dx, dy) to where it is placed: its scrollable overflow goes
+// with it, as Blink adds a child's ScrollableOverflowRectForPropagation at
+// its offset.
+func (e *engine) addEdges(in overflow, dx, dy float32) {
+	if in[0] > in[1] {
+		return
+	}
+	e.left, e.right = min(e.left, in[0]+dx), max(e.right, in[1]+dx)
+	e.top, e.bottom = min(e.top, in[2]+dy), max(e.bottom, in[3]+dy)
+}
+
 // backdropRoot gives a box with opacity or a backdrop-filter that has
 // backdrops inside a layer of its own, if it has none, so that they filter
 // only what it paints.
@@ -936,6 +968,7 @@ func (e *engine) absBox(p pending, cbx, cby, cbw, cbh float32) {
 		// Laid out where it starts, and then moved, the box is not broken
 		// across columns: it goes whole in the one its top is in.
 		e.colOOF = false
+		out := e.asideEdges()
 		var w, h float32
 		switch {
 		case e.orthogonal(n, s):
@@ -979,6 +1012,7 @@ func (e *engine) absBox(p pending, cbx, cby, cbw, cbh float32) {
 		bw, bh = w-ml-mr, h-mt-mb
 		x, y := solveX(bw), solveY(bh)
 		e.moveBy(c0, e.list.Cmds.Len(), x-s.Margin[style.Left], y-mt)
+		e.addEdges(e.takeEdges(out), x-s.Margin[style.Left], y-mt)
 		if oof {
 			e.colWhole(c0, y)
 		}

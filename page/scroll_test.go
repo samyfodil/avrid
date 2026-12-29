@@ -603,6 +603,26 @@ func TestRTLBoxScroll(t *testing.T) {
 	}
 }
 
+// TestRTLOverflowChrome draws right-to-left boxes whose overflow is auto,
+// holding an svg, a canvas, floats, a flex and a grid item and a block
+// svg, and vertical ones holding an svg, against Chrome 143's screenshots
+// of testdata/shapes/rtlsvg.html, the issue's page, and rtlplaced.html:
+// none overflows, so none shows a scroll bar. Laid out at the origin
+// before it was placed, each box took in the left edge of the page as
+// the edge of its content.
+func TestRTLOverflowChrome(t *testing.T) {
+	for _, name := range []string{"rtlsvg", "rtlplaced"} {
+		src, err := os.ReadFile("testdata/shapes/" + name + ".html")
+		if err != nil {
+			t.Fatal(err)
+		}
+		p := openScrolled(t, string(src), 600, 400)
+		if n, at := unlikePixels(viewport(p), chromePNG(t, "testdata/shapes/"+name+".png")); n > 0 {
+			t.Errorf("%s: %d pixels unlike Chrome's, first at %v", name, n, at)
+		}
+	}
+}
+
 // TestBarLooks checks that the thumb of the viewport's bar and of a box's
 // darkens while the mouse is over it, back when it leaves, and that an
 // arrow pressed is drawn smaller and darker.

@@ -61,7 +61,8 @@ type floatBox struct {
 	n      dom.Ref
 	c0, c1 uint32 // its commands
 	w, h   float32
-	at     float32 // inside an unbreakable chunk, how much of it comes first
+	in     overflow // laid out at the origin
+	at     float32  // inside an unbreakable chunk, how much of it comes first
 }
 
 func (e *engine) bfcFloats() []flt { return e.floats.Slice()[e.bfc.base:] }
@@ -203,8 +204,8 @@ func (e *engine) floatBottom() float32 {
 // block of width cw.
 func (e *engine) layoutFloat(n dom.Ref, cw float32) floatBox {
 	c0 := e.list.Cmds.Len()
-	w, h, _ := e.atomic(n, cw, kindFloat)
-	return floatBox{n: n, c0: uint32(c0), c1: uint32(e.list.Cmds.Len()), w: w, h: h}
+	w, h, _, in := e.atomic(n, cw, kindFloat)
+	return floatBox{n: n, c0: uint32(c0), c1: uint32(e.list.Cmds.Len()), w: w, h: h, in: in}
 }
 
 // placeFloat places a float in the containing block [cx, cx+cw) no higher
@@ -231,6 +232,7 @@ func (e *engine) placeFloat(fb floatBox, cx, cw, y float32) {
 	}
 	ix, iy := snap(x), snap(y)
 	e.moveBy(int(fb.c0), int(fb.c1), x, y)
+	e.addEdges(fb.in, x, y)
 	f := flt{x0: x, x1: x + fb.w, y0: y, y1: y + fb.h, pen: [2]float32{x - float32(ix), y - float32(iy)}, right: right, bot: negInf, left: negInf, rightBot: negInf}
 	if fs := e.bfcFloats(); len(fs) > 0 {
 		p := &fs[len(fs)-1]

@@ -1359,6 +1359,7 @@ func (e *engine) layoutItem(f *flexBox, i int, bx, by, cw, ch float32) (bh, cont
 		s := e.styleOf(it.node)
 		ml, mt := s.Margin[style.Left], s.Margin[style.Top]
 		c0 := e.list.Cmds.Len()
+		out := e.asideEdges()
 		var h, a float32
 		if it.kind == flexTable {
 			_, h, a = e.inlineTable(it.node, cw+hExtra(s)+hMargins(s), kindAtomic)
@@ -1384,6 +1385,7 @@ func (e *engine) layoutItem(f *flexBox, i int, bx, by, cw, ch float32) (bh, cont
 			e.leave(&bs, s)
 		}
 		e.moveBy(c0, e.list.Cmds.Len(), bx-ml, by-mt)
+		e.addEdges(e.takeEdges(out), bx-ml, by-mt)
 		bh = h - mt - s.Margin[style.Bottom]
 		content, asc, e.hasFirst = bh-vExtra(s), a-mt, it.kind == flexTable
 	default:
@@ -1408,8 +1410,10 @@ func (e *engine) layoutItem(f *flexBox, i int, bx, by, cw, ch float32) (bh, cont
 				}
 			}
 			c0 := e.list.Cmds.Len()
+			out := e.asideEdges()
 			_, h, _ := e.turnedBox(it.node, s, kindAtomic, f)
 			e.moveBy(c0, e.list.Cmds.Len(), bx-ml, by-mt)
+			e.addEdges(e.takeEdges(out), bx-ml, by-mt)
 			bh = h - mt - s.Margin[style.Bottom]
 			content, asc, e.hasFirst = bh-vExtra(s), bh, false
 			break

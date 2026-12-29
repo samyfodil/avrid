@@ -23,7 +23,8 @@ type cell struct {
 	// p0, p1 are the absolute boxes a positioned cell contains, pending
 	// until it is placed in its row; p0 is -1 if none wait.
 	p0, p1  int32
-	c0, c1  uint32 // content commands, laid out with the cell's top at 0
+	c0, c1  uint32   // content commands, laid out with the cell's top at 0
+	in      overflow // the edges of its content, laid out there
 	bg      int32
 	rowBg   int32 // its row's background color under it, or -1
 	groupBg int32 // its row group's background color under that, or -1
@@ -1000,6 +1001,7 @@ func (e *engine) layoutCell(g *grid, i int, cx float32) {
 		c.rowBg = e.colorUnder(e.styleOf(r.node))
 	}
 	c.c0 = uint32(e.list.Cmds.Len())
+	out := e.asideEdges()
 	cbh := e.cbh
 	e.cbh = e.partHeight(g.row(e, int(c.row)).node) // for the cell's relative offset
 	bs := e.enter(c.node, cs, kindFlow, c.w)
@@ -1045,6 +1047,7 @@ func (e *engine) layoutCell(g *grid, i int, cx float32) {
 		c.base = e.firstBase
 	}
 	c.c1 = uint32(e.list.Cmds.Len())
+	c.in = e.takeEdges(out)
 	e.marker = m
 	e.base, e.hasBase, e.firstBase, e.hasFirst = base, hasBase, firstBase, hasFirst
 	*g.cell(e, i) = c
@@ -1070,6 +1073,7 @@ func (e *engine) placeCells(g *grid) {
 			off = r.base - c.base
 		}
 		e.moveBy(int(c.c0), int(c.c1), r.dx, y+off+r.dy)
+		e.addEdges(c.in, r.dx, y+off+r.dy)
 		var dx, dy float32
 		if cs.Position == style.PosRelative {
 			dx, dy = RelOffset(cs, cs.RTL(), c.w, e.partHeight(r.node))

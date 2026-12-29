@@ -64,6 +64,7 @@ type frag struct {
 	// made is what an atomic's layout added: its groups, deferrals and
 	// pending absolute boxes.
 	made  made
+	in    overflow   // an atomic's edges, laid out at the origin
 	src   int32      // the item it came from, for text and inline box ends
 	over  [2]float32 // a ruby's start and end overhang
 	ruby  [2]float32 // a ruby's annotations' height above its bases' line, and its bases' em descent
@@ -1785,14 +1786,14 @@ func (l *liner) fill(from, to int, w float32) {
 			c0, g0 := e.list.Cmds.Len(), e.groups.Len()
 			d0, p0 := e.defers.Len(), e.pend.Len()
 			e.rubyOver, e.rubyEm, e.rubyNotes = [2]float32{}, [2]float32{}, rubyNotes{}
-			aw, ah, asc := e.atomic(it.text, w, kindAtomic)
+			aw, ah, asc, in := e.atomic(it.text, w, kindAtomic)
 			mk := made{uint32(g0), uint32(e.groups.Len()), uint32(d0), uint32(e.defers.Len()), uint32(p0), uint32(e.pend.Len())}
 			g := uint32(0)
 			if e.groups.Len() > g0 {
 				g = uint32(g0)
 			}
 			l.add(frag{kind: itemAtomic, style: it.style, text: it.text, n: uint32(c0),
-				c1: uint32(e.list.Cmds.Len()), w: aw, h: ah, asc: asc, g: g, made: mk, over: e.rubyOver, ruby: e.rubyEm, notes: e.rubyNotes, src: int32(i)})
+				c1: uint32(e.list.Cmds.Len()), w: aw, h: ah, asc: asc, g: g, made: mk, in: in, over: e.rubyOver, ruby: e.rubyEm, notes: e.rubyNotes, src: int32(i)})
 			if wrap {
 				l.commit()
 			}
@@ -2807,6 +2808,7 @@ func (e *engine) placeLineAt(l *liner, from, to int, empty pagemem.Ref) float32 
 			}
 			ox, oy := rel.offset()
 			e.moveBy(int(f.n), int(f.c1), fx+ox, y+oy)
+			e.addEdges(f.in, fx+ox, y+oy)
 			if d := lift(f, s); d != 0 {
 				e.shiftY(int(f.notes.c0), int(f.notes.c1), -d)
 			}

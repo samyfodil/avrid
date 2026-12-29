@@ -9,10 +9,12 @@ import (
 
 // atomic lays out atomic inline or float n (an inline-block, inline table,
 // ruby or replaced element) with its margin box at the origin, for a line
-// of width avail; the line moves its commands into place. It returns the
-// margin box size and the distance from its top to its baseline.
-func (e *engine) atomic(n dom.Ref, avail float32, kind uint8) (w, h, asc float32) {
+// of width avail; the line moves its commands into place, and its edges.
+// It returns the margin box size, the distance from its top to its
+// baseline and its edges at the origin.
+func (e *engine) atomic(n dom.Ref, avail float32, kind uint8) (w, h, asc float32, in overflow) {
 	defer e.unbind(e.bind(n, avail, e.cbh))
+	out := e.asideEdges()
 	rec, oof := e.colRec, e.colOOF
 	e.colRec, e.colOOF = false, false
 	defer func() { e.colRec, e.colOOF = rec, oof }()
@@ -51,7 +53,7 @@ func (e *engine) atomic(n dom.Ref, avail float32, kind uint8) (w, h, asc float32
 		}
 		asc += e.lift(s)
 	}
-	return w, h, asc
+	return w, h, asc, e.takeEdges(out)
 }
 
 // inlineBlock lays out a shrink-to-fit block container: an inline-block or
