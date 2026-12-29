@@ -62,11 +62,9 @@ func (r *Runtime) held(b *blankWin, fn func(wjs.FunctionCall) (wjs.Value, error)
 	return l
 }
 
-// hold is ic, held for window b as held has it.
+// hold is ic, held for window b as held has it. Every interceptor the
+// engine is given is one, which recovers what ic panics with (caught).
 func (r *Runtime) hold(b *blankWin, ic wjs.Interceptor) wjs.Interceptor {
-	if b == nil && !r.vmOutlives() {
-		return ic
-	}
 	return heldInterceptor{r.held(b, nil, ic)}
 }
 
@@ -80,51 +78,86 @@ func (r *Runtime) vmOutlives() bool { return r.guestOf != nil }
 // window closed.
 type heldInterceptor struct{ l *lent }
 
-func (h heldInterceptor) Get(g, key wjs.Value) (wjs.Value, bool, error) {
-	if ic := h.l.ic; ic != nil {
-		return ic.Get(g, key)
+func (h heldInterceptor) Get(g, key wjs.Value) (v wjs.Value, hit bool, err error) {
+	r, ic := h.l.r, h.l.ic
+	if ic == nil {
+		return wjs.Value{}, false, nil
 	}
-	return wjs.Value{}, false, nil
+	returned := false
+	defer r.caughtUnless(&returned, "interceptor", &err)
+	v, hit, err = ic.Get(g, key)
+	returned = true
+	return
 }
 
-func (h heldInterceptor) Set(g, key, v wjs.Value, contextual, throwOnError bool) (bool, error) {
-	if ic := h.l.ic; ic != nil {
-		return ic.Set(g, key, v, contextual, throwOnError)
+func (h heldInterceptor) Set(g, key, v wjs.Value, contextual, throwOnError bool) (hit bool, err error) {
+	r, ic := h.l.r, h.l.ic
+	if ic == nil {
+		return false, nil
 	}
-	return false, nil
+	returned := false
+	defer r.caughtUnless(&returned, "interceptor", &err)
+	hit, err = ic.Set(g, key, v, contextual, throwOnError)
+	returned = true
+	return
 }
 
-func (h heldInterceptor) Query(g, key wjs.Value) (wjs.PropertyFlags, bool, error) {
-	if ic := h.l.ic; ic != nil {
-		return ic.Query(g, key)
+func (h heldInterceptor) Query(g, key wjs.Value) (f wjs.PropertyFlags, hit bool, err error) {
+	r, ic := h.l.r, h.l.ic
+	if ic == nil {
+		return 0, false, nil
 	}
-	return 0, false, nil
+	returned := false
+	defer r.caughtUnless(&returned, "interceptor", &err)
+	f, hit, err = ic.Query(g, key)
+	returned = true
+	return
 }
 
-func (h heldInterceptor) Delete(g, key wjs.Value) (bool, bool, error) {
-	if ic := h.l.ic; ic != nil {
-		return ic.Delete(g, key)
+func (h heldInterceptor) Delete(g, key wjs.Value) (deleted, hit bool, err error) {
+	r, ic := h.l.r, h.l.ic
+	if ic == nil {
+		return false, false, nil
 	}
-	return false, false, nil
+	returned := false
+	defer r.caughtUnless(&returned, "interceptor", &err)
+	deleted, hit, err = ic.Delete(g, key)
+	returned = true
+	return
 }
 
-func (h heldInterceptor) Define(g, key, desc wjs.Value) (bool, error) {
-	if ic := h.l.ic; ic != nil {
-		return ic.Define(g, key, desc)
+func (h heldInterceptor) Define(g, key, desc wjs.Value) (hit bool, err error) {
+	r, ic := h.l.r, h.l.ic
+	if ic == nil {
+		return false, nil
 	}
-	return false, nil
+	returned := false
+	defer r.caughtUnless(&returned, "interceptor", &err)
+	hit, err = ic.Define(g, key, desc)
+	returned = true
+	return
 }
 
-func (h heldInterceptor) Descriptor(g, key wjs.Value) (wjs.Value, bool, error) {
-	if ic := h.l.ic; ic != nil {
-		return ic.Descriptor(g, key)
+func (h heldInterceptor) Descriptor(g, key wjs.Value) (d wjs.Value, hit bool, err error) {
+	r, ic := h.l.r, h.l.ic
+	if ic == nil {
+		return wjs.Value{}, false, nil
 	}
-	return wjs.Value{}, false, nil
+	returned := false
+	defer r.caughtUnless(&returned, "interceptor", &err)
+	d, hit, err = ic.Descriptor(g, key)
+	returned = true
+	return
 }
 
-func (h heldInterceptor) Keys(g wjs.Value) ([]wjs.Value, error) {
-	if ic := h.l.ic; ic != nil {
-		return ic.Keys(g)
+func (h heldInterceptor) Keys(g wjs.Value) (keys []wjs.Value, err error) {
+	r, ic := h.l.r, h.l.ic
+	if ic == nil {
+		return nil, nil
 	}
-	return nil, nil
+	returned := false
+	defer r.caughtUnless(&returned, "interceptor", &err)
+	keys, err = ic.Keys(g)
+	returned = true
+	return
 }

@@ -67,3 +67,33 @@ t.parentNode.addEventListener('x', () => {});
 		}
 	}
 }
+
+// BenchmarkWindowNamedLookup reads properties of the window that its named
+// properties object, an interceptor, is asked about: one it declines, as a
+// prototype after it has the name, and one no object has.
+func BenchmarkWindowNamedLookup(b *testing.B) {
+	asShipped(b)
+	r, err := Open([]byte(`<!doctype html><script>
+function lookups() {
+	let n = 0;
+	for (let i = 0; i < 1000; i++) {
+		if (window.addEventListener) n++;
+		if (typeof window.noSuchName === 'undefined') n++;
+	}
+	return n;
+}
+</script>`), page.Options{Width: 320, Height: 200}, Options{})
+	if err != nil {
+		b.Fatal(err)
+	}
+	defer r.Close()
+	if err := r.Load(); err != nil {
+		b.Fatal(err)
+	}
+	b.ReportAllocs()
+	for b.Loop() {
+		if _, err := r.Run("bench", "lookups()"); err != nil {
+			b.Fatal(err)
+		}
+	}
+}

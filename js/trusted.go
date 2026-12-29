@@ -16,7 +16,8 @@ func (r *Runtime) codeLike(c wjs.FunctionCall) (wjs.Value, error) {
 // codeGeneration is the code generation callback of the page's VM: eval
 // compiles the text of a TrustedScript, as in Chrome, and returns any
 // other object.
-func (r *Runtime) codeGeneration(_, source wjs.Value, codeLike bool) (wjs.ModifyCodeGenerationFromStringsResult, error) {
+func (r *Runtime) codeGeneration(_, source wjs.Value, codeLike bool) (_ wjs.ModifyCodeGenerationFromStringsResult, err error) {
+	defer r.caught("code generation callback", &err)
 	res := wjs.ModifyCodeGenerationFromStringsResult{CodegenAllowed: true}
 	if !codeLike {
 		return res, nil

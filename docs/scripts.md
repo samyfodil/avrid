@@ -17,6 +17,15 @@ adds is a page listener, so input Go gives the page reaches it, and Go sees what
 | `js/frames.go`, `js/blank.go`, `js/held.go` | Frames: documents in frames, and `about:blank` frames as realms in the same runtime, as is a frame's initial `about:blank` window while its first document is on its way, which a document of its origin takes over; their realms are collected once their frames are gone and no script reaches them. |
 | `js/timing.go` | The performance timeline: navigation, resource, paint, largest contentful paint, element, layout shift, event and long animation frame entries. |
 
+warp also calls Go that is no host function: interceptors (every one is a `heldInterceptor`,
+`js/held.go`), the serializer's delegates, the module host, getters of named properties, the code
+generation and class call callbacks, and interrupt callbacks. Each recovers what it panics with at
+its own boundary (`Runtime.caught`) and ends as a host function's panic does: an exception it
+panicked with is thrown on, any other error, such as `pagemem.ErrOutOfMemory`, ends the script
+uncaught, and anything else is a fault in Go code, which also fails the runtime. A panic that unwound warp's
+frames to a host function's boundary would leave its collector running where Go code holds the
+only reference to what a builtin works on.
+
 The JavaScript files are embedded in the binary and run when a runtime starts. The prelude and
 `web.js` are compiled once per process and kept in warp's compile cache, in `avrid/js` in the
 user's cache directory (`os.UserCacheDir`), so that the next process of the same build loads them

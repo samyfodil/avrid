@@ -983,10 +983,26 @@ func (r *Runtime) boot() (err error) {
 		return err
 	}
 	vm.SetModuleHost(wjs.ModuleHost{
-		Resolve:     func(req wjs.ModuleRequest) (string, error) { return r.running().resolveModule(req) },
-		Load:        func(key string) (string, error) { return r.running().loadModule(key) },
-		LoadProgram: func(key string) (*wjs.Program, error) { return r.running().loadProgram(key) },
-		ImportMeta:  func(key string, meta wjs.Value) error { return r.running().importMeta(key, meta) },
+		Resolve: func(req wjs.ModuleRequest) (_ string, err error) {
+			w := r.running()
+			defer w.caught("module host", &err)
+			return w.resolveModule(req)
+		},
+		Load: func(key string) (_ string, err error) {
+			w := r.running()
+			defer w.caught("module host", &err)
+			return w.loadModule(key)
+		},
+		LoadProgram: func(key string) (_ *wjs.Program, err error) {
+			w := r.running()
+			defer w.caught("module host", &err)
+			return w.loadProgram(key)
+		},
+		ImportMeta: func(key string, meta wjs.Value) (err error) {
+			w := r.running()
+			defer w.caught("module host", &err)
+			return w.importMeta(key, meta)
+		},
 	})
 	if err := vm.SetPromiseRejectCallback(r.onReject); err != nil {
 		return err
@@ -1206,6 +1222,47 @@ func goFault(p any) bool {
 	return true
 }
 
+// caught, deferred by a callback of the engine's that is no host function
+// (an interceptor, a delegate, a hook), makes what the callback panicked
+// with its error, err, which ends the script as a host function's panic
+// does. A host function's panic stops at its boundary (lend); a
+// callback's would unwind the engine's own frames, which leaves it
+// collecting where Go code holds what it works on.
+func (r *Runtime) caught(name string, err *error) {
+	if p := recover(); p != nil {
+		*err = r.unpanicked(name, p)
+	}
+}
+
+// caughtUnless is caught for a callback that sets *returned as it
+// returns, which then recovers nothing: a recover on every return would
+// cost a lookup through an interceptor a fifth of its time.
+func (r *Runtime) caughtUnless(returned *bool, name string, err *error) {
+	if *returned {
+		return
+	}
+	if p := recover(); p != nil {
+		*err = r.unpanicked(name, p)
+	}
+}
+
+// unpanicked is the error a callback that panicked with p returns, as warp
+// makes a host function's (Runtime.fromPanic): an exception thrown through
+// it is thrown on, and anything else ends the script uncaught; a fault in
+// Go code also fails the runtime, as lend does.
+func (r *Runtime) unpanicked(name string, p any) error {
+	err := fmt.Errorf("js: %s panicked: %v\n%s", name, p, debug.Stack())
+	r.report(err)
+	switch p.(type) {
+	case *wjs.Exception, *wjs.EngineError:
+		return p.(error)
+	}
+	if goFault(p) {
+		r.fail(err)
+	}
+	return &wjs.EngineError{Err: err}
+}
+
 func (r *Runtime) guard() {
 	if err := recovered(recover()); err != nil {
 		var re runtime.Error
@@ -1378,9 +1435,19 @@ func (r *Runtime) RequestInterrupt(fn func(stop func())) {
 	for vm := range g.vms {
 		vm.RequestInterrupt(func() {
 			if once.CompareAndSwap(false, true) {
+				defer r.interrupted(vm)
 				fn(vm.Interrupt)
 			}
 		})
+	}
+}
+
+// interrupted, deferred by an interrupt callback of vm's, recovers what it
+// panicked with, as caught does, and stops the script it interrupted.
+func (r *Runtime) interrupted(vm *wjs.Runtime) {
+	if p := recover(); p != nil {
+		r.unpanicked("interrupt callback", p)
+		vm.Interrupt()
 	}
 }
 

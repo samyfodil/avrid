@@ -385,7 +385,8 @@ func (r *Runtime) hookVM() {
 
 // classCalled is the class call callback of the page's VM: the platform's
 // interfaces, called without new, throw what Chrome's throw.
-func (r *Runtime) classCalled(class wjs.Value) error {
+func (r *Runtime) classCalled(class wjs.Value) (err error) {
+	defer r.caught("class call callback", &err)
 	msg, err := r.classCall.Call(wjs.Value{}, class)
 	if err != nil || !msg.IsString() {
 		return err
@@ -757,7 +758,8 @@ type cloner struct {
 
 func (*cloner) HasCustomHostObject() bool { return true }
 
-func (c *cloner) ThrowDataCloneError(_ *wjs.ValueSerializer, message string) error {
+func (c *cloner) ThrowDataCloneError(_ *wjs.ValueSerializer, message string) (err error) {
+	defer c.r.caught("serializer delegate", &err)
 	e, err := c.r.cloning.fail.Call(wjs.Value{}, c.r.val(message))
 	if err != nil {
 		return err
@@ -765,7 +767,8 @@ func (c *cloner) ThrowDataCloneError(_ *wjs.ValueSerializer, message string) err
 	return c.r.vm.Throw(e)
 }
 
-func (c *cloner) IsHostObject(_ *wjs.ValueSerializer, o wjs.Value) (bool, error) {
+func (c *cloner) IsHostObject(_ *wjs.ValueSerializer, o wjs.Value) (host bool, err error) {
+	defer c.r.caught("serializer delegate", &err)
 	p, err := o.Prototype()
 	if err != nil {
 		return false, err
@@ -781,7 +784,8 @@ func (c *cloner) IsHostObject(_ *wjs.ValueSerializer, o wjs.Value) (bool, error)
 	return true, nil
 }
 
-func (c *cloner) WriteHostObject(s *wjs.ValueSerializer, o wjs.Value) error {
+func (c *cloner) WriteHostObject(s *wjs.ValueSerializer, o wjs.Value) (err error) {
+	defer c.r.caught("serializer delegate", &err)
 	if !o.SameAs(c.o) {
 		host, err := c.IsHostObject(s, o)
 		if err != nil {
@@ -804,7 +808,8 @@ type reviver struct {
 	ports wjs.Value
 }
 
-func (v *reviver) ReadHostObject(d *wjs.ValueDeserializer) (wjs.Value, error) {
+func (v *reviver) ReadHostObject(d *wjs.ValueDeserializer) (o wjs.Value, err error) {
+	defer v.r.caught("deserializer delegate", &err)
 	data, err := d.ReadValue()
 	if err != nil {
 		return wjs.Value{}, err

@@ -135,11 +135,12 @@ func (r *Runtime) namedDocumentOf(b *blankWin, c wjs.FunctionCall) (wjs.Value, e
 		return resolve.Call(wjs.Value{}, arr)
 	}, nil)
 	get := func(name string) func() (wjs.Value, error) {
-		return func() (wjs.Value, error) {
+		return func() (v wjs.Value, err error) {
 			r, fn := l.r, l.fn
 			if r == nil {
 				return wjs.Value{}, nil
 			}
+			defer r.caught("named property getter", &err)
 			return fn(wjs.FunctionCall{Arguments: []wjs.Value{r.val(name)}})
 		}
 	}
