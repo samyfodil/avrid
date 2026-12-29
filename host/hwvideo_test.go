@@ -356,13 +356,13 @@ func TestHardwarePlayer(t *testing.T) {
 	video.SetAccelerator(acc)
 	defer video.SetAccelerator(nil)
 	for _, clip := range fileClips() {
-		playClip(t, clip)
+		playClip(t, acc, clip)
 	}
 }
 
-// playClip plays clip through a player on the hardware of the accelerator
-// set, and checks its pictures against FFmpeg's decode, then seeking back.
-func playClip(t *testing.T, clip string) {
+// playClip plays clip through a player on the hardware of acc, the
+// accelerator set, and checks its pictures against FFmpeg's decode, then seeking back.
+func playClip(t *testing.T, acc video.Accelerator, clip string) {
 	name := strings.TrimSuffix(clip, filepath.Ext(clip))
 	b, err := os.ReadFile(clip)
 	if err != nil {
@@ -381,6 +381,10 @@ func playClip(t *testing.T, clip string) {
 		t.Fatal(err)
 	}
 	p := video.NewPlayerOn(f, 0, mem, video.HWOn)
+	if p == nil {
+		_, err := acc.Decoder(&f.Tracks[0])
+		t.Fatalf("%s: no decoder for a track the hardware takes: %v", name, err)
+	}
 	want := md5s(t, name+".md5")
 	for i := range want {
 		pic, ok := p.Picture(i)

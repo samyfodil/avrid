@@ -25,6 +25,6 @@ func TestVTResize(t *testing.T) {
 	video.SetAccelerator(acc)
 	defer video.SetAccelerator(nil)
 	for _, clip := range clips {
-		playClip(t, clip)
+		playClip(t, acc, clip)
 	}
 }
