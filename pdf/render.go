@@ -126,6 +126,13 @@ func (d *Document) render(i int, s *canvas.Surface, fc *font.Cache, mem *pagemem
 	c.Clip(&cp, scan.NonZero)
 	res, _ := d.resolve(d.pages[i]["Resources"]).(Dict)
 	r.run(d.contents(d.pages[i]["Contents"]), res)
+	for len(r.stack) > 0 {
+		r.stack = r.stack[:len(r.stack)-1]
+		c.Restore()
+	}
+	if !textOnly {
+		r.annotations(i)
+	}
 	c.Restore()
 	return nil
 }

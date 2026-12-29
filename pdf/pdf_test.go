@@ -187,6 +187,26 @@ func TestShadings(t *testing.T) {
 	}
 }
 
+// TestAnnotations draws annotations' normal appearances over the page:
+// a square, a checkbox in the state /AS picks, a text field, a stamp whose
+// turned form is fitted to its rectangle; a hidden and a popup annotation
+// are not drawn. Checked against Chrome 143's viewer.
+func TestAnnotations(t *testing.T) {
+	b, err := os.ReadFile("testdata/annot.pdf")
+	if err != nil {
+		t.Fatal(err)
+	}
+	img := render(t, b, 0, 96.0/72)
+	if out := os.Getenv("ZZ_OUT"); out != "" {
+		writePNG(out+"annot.pdf.png", img)
+	}
+	near, far := chromeDiff(t, img, "chrome-annot.png")
+	t.Logf("%.1f%% within 8 levels of Chrome's, %.2f%% more than 64 off", 100*near, 100*far)
+	if near < 0.97 || far > 0.01 {
+		t.Errorf("%.1f%% within 8 levels of Chrome's, %.2f%% more than 64 off: want 97%% and at most 1%%", 100*near, 100*far)
+	}
+}
+
 // TestText reads pages' text: from glyph names (built-in, custom and
 // Differences encodings, Greek and the Symbol font's), from ToUnicode
 // CMaps (bfchar, bfrange with array, ligature and surrogate targets)
@@ -248,7 +268,7 @@ func TestText(t *testing.T) {
 // FuzzOpen opens and draws what it is given, which must not panic, hang
 // or use memory past its limits.
 func FuzzOpen(f *testing.F) {
-	for _, name := range []string{"hello.pdf", "objstm.pdf", "sample.pdf", "encrypted.pdf", "t1.pdf", "type1c.pdf", "cidcff.pdf", "cmap.pdf", "shade.pdf"} {
+	for _, name := range []string{"hello.pdf", "objstm.pdf", "sample.pdf", "encrypted.pdf", "t1.pdf", "type1c.pdf", "cidcff.pdf", "cmap.pdf", "shade.pdf", "annot.pdf"} {
 		b, err := os.ReadFile("testdata/" + name)
 		if err != nil {
 			f.Fatal(err)

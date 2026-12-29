@@ -479,7 +479,9 @@ no `@media print` rules: a program prints by its own means, a screenshot for one
   (raw, Flate, LZW, run-length, ASCII and JPEG), form XObjects, blend modes, the seven shading
   types and shading and tiling patterns (filling; a pattern stroke is drawn gray); not yet soft
   masks of groups, JPEG 2000, CCITT or JBIG2 images. A tiling pattern's tiles may sit a pixel
-  from Chrome's. A page's text (`Text`) comes
+  from Chrome's. Annotations are drawn from their normal appearances, form fields tinted as
+  Chrome's viewer tints them; an annotation without an appearance stream is not drawn, where
+  PDFium makes one for some kinds, and fields are not editable. A page's text (`Text`) comes
   from ToUnicode CMaps, glyph names and Unicode-coded CMaps, with each character's box; the
   predefined CJK CMaps other than the Unicode ones are not read (PDFium has their tables), so
   their codes are read as two-byte CIDs, and a font's CIDs are not turned into text by its
