@@ -1,0 +1,234 @@
+package pdf
+
+import "math"
+
+// A colorSpace turns a color's components into RGB (§8.6).
+type colorSpace struct {
+	kind  byte // 'g' gray, 'r' RGB, 'k' CMYK, 'l' Lab, 'i' indexed, 's' separation or DeviceN, 'p' pattern
+	n     int  // components
+	base  *colorSpace
+	hival int
+	table []byte
+	fn    *function
+	wp    [3]float64 // Lab white point
+	rng   [4]float64 // Lab a*, b* ranges
+}
+
+var (
+	csGray = &colorSpace{kind: 'g', n: 1}
+	csRGB  = &colorSpace{kind: 'r', n: 3}
+	csCMYK = &colorSpace{kind: 'k', n: 4}
+)
+
+// colorSpace is the color space o names, in resources res.
+func (d *Document) colorSpace(o Object, res Dict, depth int) *colorSpace {
+	if depth > 8 {
+		return csGray
+	}
+	o = d.resolve(o)
+	if n, ok := o.(Name); ok {
+		switch n {
+		case "DeviceGray", "G", "CalGray":
+			return csGray
+		case "DeviceRGB", "RGB", "CalRGB":
+			return csRGB
+		case "DeviceCMYK", "CMYK":
+			return csCMYK
+		case "Pattern":
+			return &colorSpace{kind: 'p', n: 1}
+		}
+		// A name of the page's ColorSpace resources.
+		if cs, ok := d.resolve(res["ColorSpace"]).(Dict); ok {
+			if v, ok := cs[n]; ok {
+				return d.colorSpace(v, res, depth+1)
+			}
+		}
+		return csGray
+	}
+	a, ok := o.(Array)
+	if !ok || len(a) == 0 {
+		return csGray
+	}
+	name, _ := d.resolve(a[0]).(Name)
+	switch name {
+	case "DeviceGray", "CalGray", "G":
+		return csGray
+	case "DeviceRGB", "CalRGB", "RGB":
+		return csRGB
+	case "DeviceCMYK", "CMYK":
+		return csCMYK
+	case "ICCBased":
+		// The profile is not applied: its alternate, or the device space
+		// of its number of components, stands in (§8.6.5.5).
+		if len(a) > 1 {
+			if s, ok := d.resolve(a[1]).(*Stream); ok {
+				if alt, ok := s.Dict["Alternate"]; ok {
+					return d.colorSpace(alt, res, depth+1)
+				}
+				switch n, _ := num(d.resolve(s.Dict["N"])); n {
+				case 1:
+					return csGray
+				case 4:
+					return csCMYK
+				}
+			}
+		}
+		return csRGB
+	case "Lab":
+		cs := &colorSpace{kind: 'l', n: 3, wp: [3]float64{0.9505, 1, 1.089}, rng: [4]float64{-100, 100, -100, 100}}
+		if len(a) > 1 {
+			if p, ok := d.resolve(a[1]).(Dict); ok {
+				if w, ok := d.resolve(p["WhitePoint"]).(Array); ok && len(w) == 3 {
+					for i := range 3 {
+						cs.wp[i], _ = num(d.resolve(w[i]))
+					}
+				}
+				if r, ok := d.resolve(p["Range"]).(Array); ok && len(r) == 4 {
+					for i := range 4 {
+						cs.rng[i], _ = num(d.resolve(r[i]))
+					}
+				}
+			}
+		}
+		return cs
+	case "Indexed", "I":
+		if len(a) < 4 {
+			return csGray
+		}
+		cs := &colorSpace{kind: 'i', n: 1, base: d.colorSpace(a[1], res, depth+1)}
+		h, _ := num(d.resolve(a[2]))
+		cs.hival = max(0, min(255, int(h)))
+		switch t := d.resolve(a[3]).(type) {
+		case String:
+			cs.table = t
+		case *Stream:
+			cs.table, _ = d.decode(t)
+		}
+		return cs
+	case "Separation", "DeviceN":
+		if len(a) < 4 {
+			return csGray
+		}
+		n := 1
+		if name == "DeviceN" {
+			names, _ := d.resolve(a[1]).(Array)
+			n = max(1, min(32, len(names)))
+		}
+		cs := &colorSpace{kind: 's', n: n, base: d.colorSpace(a[2], res, depth+1), fn: d.function(a[3], 0)}
+		// A separation named None draws nothing; All is every colorant,
+		// drawn as black, as Acrobat and PDFium show it.
+		if s, _ := d.resolve(a[1]).(Name); s == "All" && name == "Separation" {
+			cs.base, cs.fn = csGray, &function{kind: 'n'}
+		}
+		return cs
+	case "Pattern":
+		cs := &colorSpace{kind: 'p', n: 1}
+		if len(a) > 1 {
+			cs.base = d.colorSpace(a[1], res, depth+1)
+		}
+		return cs
+	}
+	return csGray
+}
+
+// initial is the initial color of a color space (§8.6.5–8.6.6).
+func (cs *colorSpace) initial() []float64 {
+	switch cs.kind {
+	case 'k':
+		return []float64{0, 0, 0, 1}
+	case 'r', 'l':
+		return []float64{0, 0, 0}
+	case 's':
+		v := make([]float64, cs.n)
+		for i := range v {
+			v[i] = 1
+		}
+		return v
+	}
+	return []float64{0}
+}
+
+func clamp01(v float64) float64 {
+	if !(v > 0) {
+		return 0
+	}
+	if v > 1 {
+		return 1
+	}
+	return v
+}
+
+// rgb is the color of components v, each 0 to 1.
+func (cs *colorSpace) rgb(v []float64) (r, g, b float64) {
+	at := func(i int) float64 {
+		if i < len(v) {
+			return v[i]
+		}
+		return 0
+	}
+	switch cs.kind {
+	case 'g':
+		x := clamp01(at(0))
+		return x, x, x
+	case 'r':
+		return clamp01(at(0)), clamp01(at(1)), clamp01(at(2))
+	case 'k':
+		c, m, y, k := clamp01(at(0)), clamp01(at(1)), clamp01(at(2)), clamp01(at(3))
+		return (1 - c) * (1 - k), (1 - m) * (1 - k), (1 - y) * (1 - k)
+	case 'l':
+		return lab(at(0), at(1), at(2), cs.wp)
+	case 'i':
+		i := max(0, min(cs.hival, int(at(0))))
+		n := cs.base.n
+		if (i+1)*n > len(cs.table) {
+			return 0, 0, 0
+		}
+		comp := make([]float64, n)
+		for k := range n {
+			comp[k] = float64(cs.table[i*n+k]) / 255
+		}
+		if cs.base.kind == 'l' {
+			comp[0] *= 100
+			comp[1] = cs.base.rng[0] + comp[1]*(cs.base.rng[1]-cs.base.rng[0])
+			comp[2] = cs.base.rng[2] + comp[2]*(cs.base.rng[3]-cs.base.rng[2])
+		}
+		return cs.base.rgb(comp)
+	case 's':
+		if cs.fn == nil || cs.base == nil {
+			x := 1 - clamp01(at(0))
+			return x, x, x
+		}
+		return cs.base.rgb(cs.fn.eval(v))
+	}
+	return 0, 0, 0
+}
+
+// lab converts CIE L*a*b* under white point wp to sRGB (§8.6.5.4).
+func lab(l, a, bb float64, wp [3]float64) (r, g, b float64) {
+	m := (l + 16) / 116
+	f := func(x float64) float64 {
+		if x >= 6.0/29 {
+			return x * x * x
+		}
+		return 108.0 / 841 * (x - 4.0/29)
+	}
+	x := wp[0] * f(m+a/500)
+	y := wp[1] * f(m)
+	z := wp[2] * f(m-bb/200)
+	lin := [3]float64{3.2406*x - 1.5372*y - 0.4986*z, -0.9689*x + 1.8758*y + 0.0415*z, 0.0557*x - 0.2040*y + 1.0570*z}
+	for i, c := range lin {
+		if c <= 0.0031308 {
+			lin[i] = 12.92 * c
+		} else {
+			lin[i] = 1.055*math.Pow(c, 1/2.4) - 0.055
+		}
+	}
+	return clamp01(lin[0]), clamp01(lin[1]), clamp01(lin[2])
+}
+
+// rgba packs r, g, b and alpha a, 0 to 1, as canvas colors are: red in the
+// low byte.
+func rgba(r, g, b, a float64) uint32 {
+	q := func(v float64) uint32 { return uint32(clamp01(v)*255 + 0.5) }
+	return q(r) | q(g)<<8 | q(b)<<16 | q(a)<<24
+}

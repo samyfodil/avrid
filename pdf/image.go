@@ -1,0 +1,428 @@
+package pdf
+
+import (
+	"bytes"
+
+	"github.com/samyfodil/avrid/canvas"
+	"github.com/samyfodil/avrid/imgdec"
+	"github.com/samyfodil/avrid/pagemem"
+)
+
+// maxImagePixels bounds an image's pixels.
+const maxImagePixels = 1 << 26
+
+// xobject draws external object o (§8.8, §8.10).
+func (r *renderer) xobject(o Object, res Dict) {
+	s, ok := r.d.resolve(o).(*Stream)
+	if !ok {
+		return
+	}
+	switch sub, _ := r.d.resolve(s.Dict["Subtype"]).(Name); sub {
+	case "Image":
+		r.image(s.Dict, s, nil, res)
+	case "Form":
+		r.form(s, res)
+	}
+}
+
+// form runs form XObject s (§8.10), its resources or else the page's.
+func (r *renderer) form(s *Stream, res Dict) {
+	if r.depth >= maxFormDepth {
+		return
+	}
+	data, err := r.d.decode(s)
+	if err != nil {
+		return
+	}
+	r.depth++
+	defer func() { r.depth-- }()
+	saved, savedStack := r.gs, len(r.stack)
+	r.c.Save()
+	if m := r.d.nums(s.Dict["Matrix"]); len(m) == 6 {
+		r.gs.ctm = r.gs.ctm.Mul(canvas.Matrix{m[0], m[1], m[2], m[3], m[4], m[5]})
+	}
+	if b, ok := r.d.rectOf(s.Dict["BBox"]); ok {
+		var p canvas.Path
+		p.Rect(b.x0, b.y0, b.x1-b.x0, b.y1-b.y0)
+		r.setMatrix(r.mat())
+		r.c.Clip(&p, 0)
+	}
+	fres, ok := r.d.resolve(s.Dict["Resources"]).(Dict)
+	if !ok {
+		fres = res
+	}
+	r.path.Reset()
+	r.run(data, fres)
+	for len(r.stack) > savedStack {
+		r.stack = r.stack[:len(r.stack)-1]
+		r.c.Restore()
+	}
+	r.gs = saved
+	r.c.Restore()
+}
+
+// type3Glyph runs the glyph procedure of code in Type 3 font f (§9.6.5).
+func (r *renderer) type3Glyph(f *pdfFont, code byte, trm canvas.Matrix, res Dict) {
+	p := f.type3.procs[code]
+	if p == nil || r.depth >= maxFormDepth {
+		return
+	}
+	data, err := r.d.decode(p)
+	if err != nil {
+		return
+	}
+	r.depth++
+	defer func() { r.depth-- }()
+	saved, savedStack, tm, tlm, inText := r.gs, len(r.stack), r.tm, r.tlm, r.inText
+	r.c.Save()
+	m := f.type3.matrix
+	r.gs.ctm = r.gs.ctm.Mul(trm).Mul(canvas.Matrix{m[0], m[1], m[2], m[3], m[4], m[5]})
+	gres := f.type3.res
+	if gres == nil {
+		gres = res
+	}
+	r.path.Reset()
+	r.run(data, gres)
+	for len(r.stack) > savedStack {
+		r.stack = r.stack[:len(r.stack)-1]
+		r.c.Restore()
+	}
+	r.c.Restore()
+	r.gs, r.tm, r.tlm, r.inText = saved, tm, tlm, inText
+}
+
+// type3Width is the width a Type 3 glyph procedure's d0 or d1 gives.
+func (r *renderer) type3Width(p *Stream) float64 {
+	data, err := r.d.decode(p)
+	if err != nil {
+		return 0
+	}
+	l := parser{lexer: lexer{b: data}}
+	var args []float64
+	for range 16 {
+		o, op, ok := l.object(0)
+		if !ok {
+			return 0
+		}
+		if op != nil {
+			if (string(op) == "d0" || string(op) == "d1") && len(args) >= 2 {
+				return args[len(args)-2]
+			}
+			return 0
+		}
+		if v, ok := num(o); ok {
+			args = append(args, v)
+		}
+	}
+	return 0
+}
+
+// inlineImage reads an inline image, BI already read, and draws it
+// (§8.9.7).
+func (r *renderer) inlineImage(p *parser, res Dict) {
+	dict := Dict{}
+	for {
+		o, op, ok := p.object(0)
+		if !ok {
+			return
+		}
+		if op != nil {
+			if string(op) == "ID" {
+				break
+			}
+			continue
+		}
+		k, isName := o.(Name)
+		if !isName {
+			continue
+		}
+		v, _, ok := p.object(0)
+		if !ok {
+			return
+		}
+		dict[inlineKey(k)] = inlineValue(v)
+	}
+	p.peek = p.peek[:0]
+	pos := p.pos
+	if pos < len(p.b) && isSpace(p.b[pos]) {
+		pos++
+	}
+	// The data ends at EI between white space; its length is known if it
+	// is not filtered.
+	end := -1
+	if dict["Filter"] == nil {
+		w, _ := num(dict["Width"])
+		h, _ := num(dict["Height"])
+		bpc, _ := num(dict["BitsPerComponent"])
+		comps := 1
+		if mask, _ := dict["ImageMask"].(bool); !mask {
+			comps = r.d.colorSpace(dict["ColorSpace"], res, 0).n
+		} else {
+			bpc = 1
+		}
+		if bpc == 0 {
+			bpc = 8
+		}
+		if w > 0 && h > 0 && w*h < maxImagePixels {
+			n := (int(w)*comps*int(bpc) + 7) / 8 * int(h)
+			if pos+n <= len(p.b) {
+				end = pos + n
+			}
+		}
+	}
+	if end < 0 {
+		end = len(p.b)
+		for i := pos; i+2 <= len(p.b); i++ {
+			if p.b[i] == 'E' && p.b[i+1] == 'I' && (i == 0 || isSpace(p.b[i-1])) && (i+2 == len(p.b) || isSpace(p.b[i+2])) {
+				end = i
+				break
+			}
+		}
+	}
+	data := p.b[pos:end]
+	p.pos = end
+	if i := bytes.Index(p.b[end:min(len(p.b), end+64)], []byte("EI")); i >= 0 {
+		p.pos = end + i + 2
+	}
+	r.image(dict, &Stream{Dict: dict, Raw: data}, nil, res)
+}
+
+func inlineKey(k Name) Name {
+	switch k {
+	case "BPC":
+		return "BitsPerComponent"
+	case "CS":
+		return "ColorSpace"
+	case "D":
+		return "Decode"
+	case "DP":
+		return "DecodeParms"
+	case "F":
+		return "Filter"
+	case "H":
+		return "Height"
+	case "IM":
+		return "ImageMask"
+	case "I":
+		return "Interpolate"
+	case "W":
+		return "Width"
+	}
+	return k
+}
+
+func inlineValue(v Object) Object {
+	switch n := v.(type) {
+	case Name:
+		switch n {
+		case "G":
+			return Name("DeviceGray")
+		case "RGB":
+			return Name("DeviceRGB")
+		case "CMYK":
+			return Name("DeviceCMYK")
+		case "I":
+			return Name("Indexed")
+		case "AHx":
+			return Name("ASCIIHexDecode")
+		case "A85":
+			return Name("ASCII85Decode")
+		case "LZW":
+			return Name("LZWDecode")
+		case "Fl":
+			return Name("FlateDecode")
+		case "RL":
+			return Name("RunLengthDecode")
+		case "DCT":
+			return Name("DCTDecode")
+		case "CCF":
+			return Name("CCITTFaxDecode")
+		}
+	case Array:
+		for i := range n {
+			n[i] = inlineValue(n[i])
+		}
+	}
+	return v
+}
+
+// image draws image s, of dictionary dict, in the unit square of user
+// space (§8.9).
+func (r *renderer) image(dict Dict, s *Stream, _ []byte, res Dict) {
+	pix, w, h, ok := r.decodeImage(dict, s, res, 0)
+	if !ok {
+		return
+	}
+	// Image space has its first row at the top of the unit square.
+	m := r.mat().Mul(canvas.Matrix{1, 0, 0, -1, 0, 1})
+	r.setMatrix(m)
+	r.c.SetOp(r.gs.op)
+	r.c.SetAlpha(r.gs.fillA)
+	r.c.SetSmoothing(true)
+	r.c.DrawImage(pix, w, h, 4*w, 0, 0, float64(w), float64(h), 0, 0, 1, 1)
+	r.c.SetAlpha(1)
+}
+
+// decodeImage decodes image s into premultiplied RGBA in the renderer's
+// scratch memory.
+func (r *renderer) decodeImage(dict Dict, s *Stream, res Dict, depth int) (pix []byte, w, h int, ok bool) {
+	d := r.d
+	wf, _ := num(d.resolve(dict["Width"]))
+	hf, _ := num(d.resolve(dict["Height"]))
+	w, h = int(wf), int(hf)
+	if w <= 0 || h <= 0 || w > imgdec.MaxSide || h > imgdec.MaxSide || w*h > maxImagePixels {
+		return nil, 0, 0, false
+	}
+	data, filter, _, err := d.decodeTo(s)
+	if err != nil {
+		return nil, 0, 0, false
+	}
+	a := r.scratch
+	alloc := func(n int) []byte {
+		ref := a.Alloc(uint32(n), 8)
+		return a.Memory().Slice(ref, uint32(n))
+	}
+	pix = alloc(4 * w * h)
+	stencil, _ := d.resolve(dict["ImageMask"]).(bool)
+	decode := d.nums(dict["Decode"])
+	switch filter {
+	case "DCTDecode", "DCT":
+		scratch := pagemem.NewArena(a.Memory())
+		img, err := imgdec.Decode(data, a, scratch, maxImagePixels*2)
+		scratch.Reset()
+		if err != nil || int(img.W) != w && int(img.H) != h {
+			if err != nil {
+				return nil, 0, 0, false
+			}
+		}
+		w, h = int(img.W), int(img.H)
+		src := a.Memory().Slice(img.Pix, uint32(img.Stride()*(h+1)))
+		pix = alloc(4 * w * h)
+		for y := range h {
+			copy(pix[4*w*y:4*w*(y+1)], src[img.Stride()*y:])
+		}
+		// A Decode of [1 0 ...] inverts, as Adobe's inverted CMYK JPEGs
+		// in PDFs ask.
+		if len(decode) >= 2 && decode[0] == 1 && decode[1] == 0 {
+			for i := 0; i+3 < len(pix); i += 4 {
+				pix[i], pix[i+1], pix[i+2] = 255-pix[i], 255-pix[i+1], 255-pix[i+2]
+			}
+		}
+	case "":
+		bpc := 1
+		var cs *colorSpace
+		if !stencil {
+			b, _ := num(d.resolve(dict["BitsPerComponent"]))
+			bpc = int(b)
+			cs = d.colorSpace(dict["ColorSpace"], res, 0)
+		}
+		switch bpc {
+		case 1, 2, 4, 8, 16:
+		default:
+			return nil, 0, 0, false
+		}
+		n := 1
+		if cs != nil {
+			n = cs.n
+		}
+		row := (w*n*bpc + 7) / 8
+		if len(data) < row*h {
+			// A short image is drawn as far as it goes, the rest blank.
+			data = append(data[:len(data):len(data)], make([]byte, row*h-len(data))...)
+		}
+		maxv := float64(int(1)<<bpc - 1)
+		dmin := func(i int) (float64, float64) {
+			if 2*i+1 < len(decode) {
+				return decode[2*i], decode[2*i+1]
+			}
+			if cs != nil && cs.kind == 'i' {
+				return 0, maxv
+			}
+			return 0, 1
+		}
+		comp := make([]float64, n)
+		var fillR, fillG, fillB float64
+		if stencil {
+			fillR, fillG, fillB = r.gs.fillCS.rgb(r.gs.fill)
+		}
+		// Gray and RGB 8-bit images without a Decode are copied as they
+		// are, the common case.
+		fast := !stencil && bpc == 8 && len(decode) == 0 && (cs.kind == 'g' || cs.kind == 'r')
+		for y := range h {
+			line := data[y*row:]
+			for x := range w {
+				o := 4 * (w*y + x)
+				if fast {
+					if cs.kind == 'g' {
+						v := line[x]
+						pix[o], pix[o+1], pix[o+2], pix[o+3] = v, v, v, 255
+					} else {
+						pix[o], pix[o+1], pix[o+2], pix[o+3] = line[3*x], line[3*x+1], line[3*x+2], 255
+					}
+					continue
+				}
+				for k := range n {
+					bit := (x*n + k) * bpc
+					var v int
+					switch bpc {
+					case 8:
+						v = int(line[bit/8])
+					case 16:
+						v = int(line[bit/8])<<8 | int(line[bit/8+1])
+					default:
+						v = int(line[bit/8]>>(8-bpc-bit%8)) & (1<<bpc - 1)
+					}
+					lo, hi := dmin(k)
+					comp[k] = lo + float64(v)*(hi-lo)/maxv
+				}
+				if stencil {
+					// Sample 0 paints, unless Decode is [1 0] (§8.9.6.2).
+					if comp[0] < 0.5 {
+						pix[o], pix[o+1], pix[o+2], pix[o+3] = byte(fillR*255+0.5), byte(fillG*255+0.5), byte(fillB*255+0.5), 255
+					} else {
+						pix[o], pix[o+1], pix[o+2], pix[o+3] = 0, 0, 0, 0
+					}
+					continue
+				}
+				rr, g, b := cs.rgb(comp)
+				pix[o], pix[o+1], pix[o+2], pix[o+3] = byte(rr*255+0.5), byte(g*255+0.5), byte(b*255+0.5), 255
+			}
+		}
+	default:
+		// JPX, CCITT and JBIG2 images are not decoded yet.
+		return nil, 0, 0, false
+	}
+	// A soft mask (§11.6.5.3) or a stencil mask gives the image alpha.
+	if sm, ok := d.resolve(dict["SMask"]).(*Stream); ok && depth == 0 {
+		if mp, mw, mh, ok := r.decodeImage(sm.Dict, sm, res, depth+1); ok {
+			applyMask(pix, w, h, mp, mw, mh, false)
+		}
+	} else if mk, ok := d.resolve(dict["Mask"]).(*Stream); ok && depth == 0 {
+		if mp, mw, mh, ok := r.decodeImage(mk.Dict, mk, res, depth+1); ok {
+			applyMask(pix, w, h, mp, mw, mh, true)
+		}
+	}
+	return pix, w, h, true
+}
+
+// applyMask multiplies pix by mask, sampled at its nearest pixel: by its
+// gray level, or by its alpha for a stencil.
+func applyMask(pix []byte, w, h int, mask []byte, mw, mh int, stencil bool) {
+	for y := range h {
+		my := y * mh / h
+		for x := range w {
+			mx := x * mw / w
+			mo := 4 * (my*mw + mx)
+			a := int(mask[mo])
+			if stencil {
+				// The stencil painted where the sample was 0: there the
+				// image does not show.
+				a = 255 - int(mask[mo+3])
+			}
+			o := 4 * (y*w + x)
+			for k := range 4 {
+				pix[o+k] = byte((int(pix[o+k])*a + 127) / 255)
+			}
+		}
+	}
+}
