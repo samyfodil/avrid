@@ -97,3 +97,55 @@ func TestCompositorPages(t *testing.T) {
 	}
 	t.Logf("%d layers laid over, %d with band versions", over, banded)
 }
+
+// TestCompositorGrownViewport composites the viewport of a page shorter
+// than it, then grows the viewport and the compositor, and requires the
+// pixels compose.Draw draws from the same layers, before the page renders
+// again and after: the canvas color down to the viewport's bottom.
+func TestCompositorGrownViewport(t *testing.T) {
+	const w, h0, h = 400, 260, 460
+	c, err := gpu.NewCompositor(w, h0)
+	if err != nil {
+		t.Skip("no WebGPU device:", err)
+	}
+	defer c.Close()
+	p, err := page.Open([]byte(`<!doctype html><body style="background: #ccc">hello`), page.Options{Width: w, Height: h0, MinHeight: h0, Scrolled: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	var layers []compose.Layer
+	for _, when := range []string{"opened", "grown", "rendered"} {
+		switch when {
+		case "grown":
+			p.SetViewport(w, h)
+			if err := c.Resize(w, h); err != nil {
+				t.Fatal(err)
+			}
+		default:
+			if err := p.Render(); err != nil {
+				t.Fatal(err)
+			}
+		}
+		vw, vh := p.Viewport()
+		want := image.NewRGBA(image.Rect(0, 0, vw, vh))
+		got := image.NewRGBA(want.Rect)
+		layers = p.ViewportLayers(image.Point{}, layers[:0])
+		compose.Draw(want, layers)
+		if err := c.Draw(layers); err != nil {
+			t.Fatal(err)
+		}
+		if err := c.Read(got); err != nil {
+			t.Fatal(err)
+		}
+		if px := want.RGBAAt(150, vh-5); px.R != 0xcc {
+			t.Errorf("%s: compose.Draw has %v at the bottom", when, px)
+		}
+		for i := 0; i < len(want.Pix); i += 4 {
+			if [4]byte(got.Pix[i:]) != [4]byte(want.Pix[i:]) {
+				t.Errorf("%s: pixel (%d, %d) %v, want %v", when, i/4%vw, i/4/vw, got.Pix[i:i+4], want.Pix[i:i+4])
+				break
+			}
+		}
+	}
+}

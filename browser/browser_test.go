@@ -3,6 +3,7 @@ package browser
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"image"
 	"image/color"
 	"image/png"
@@ -336,6 +337,55 @@ func TestResize(t *testing.T) {
 	}
 	if w, _ := chromeOf(b).p.Viewport(); w != 400 {
 		t.Errorf("chrome width %d", w)
+	}
+}
+
+// TestGrownWindowKeepsTheBackground grows the window of pages shorter
+// than it, shrinks it and grows it again: the canvas color fills the
+// viewport, in the frame shown before the page renders again as after,
+// and the viewport's height and 100vh follow, as Chrome 143 has them.
+func TestGrownWindowKeepsTheBackground(t *testing.T) {
+	for _, c := range []struct {
+		src  string
+		body int // body's height, px, 0 for the viewport's
+	}{
+		{`<!doctype html><body style="background: #ccc">hello`, 18},
+		{`<!doctype html><body style="background: #ccc; min-height: 100vh; margin: 0">hello`, 0},
+		{`<!doctype html><html style="background: #ccc">hello`, 18},
+	} {
+		b, win := newTest(t)
+		pages["http://test/grown"] = c.src
+		b.visit("http://test/grown")
+		step(b)
+		h := win.frame.Rect.Dy()
+		resize := func(height int) {
+			t.Helper()
+			step(b, window.Event{Kind: window.Resize, Width: 400, Height: height})
+			step(b)
+			for _, y := range []int{barHeight + 5, h - 5, h + 5, height - 5} {
+				if y >= height {
+					continue
+				}
+				if r, _, _, _ := win.frame.At(150, y).RGBA(); r>>8 != 0xcc {
+					t.Errorf("%s: at %d of %d: %#x, want 0xcc", c.src, y, win.frame.Rect.Dy(), r>>8)
+				}
+			}
+			if err := b.rt.Frame(); err != nil {
+				t.Fatal(err)
+			}
+			step(b)
+			vh, body := height-barHeight, c.body
+			if body == 0 {
+				body = vh
+			}
+			want := fmt.Sprintf("[%d,%d,%d]", vh, vh, body)
+			if v, err := b.rt.Run("t", "JSON.stringify([innerHeight, document.documentElement.scrollHeight, document.body.getBoundingClientRect().height])"); err != nil || v.String() != want {
+				t.Errorf("%s: window %d tall: %v %v, want %s", c.src, height, v, err, want)
+			}
+		}
+		resize(h + 200)
+		resize(h)
+		resize(h + 200)
 	}
 }
 

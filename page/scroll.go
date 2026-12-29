@@ -1368,7 +1368,7 @@ func (p *Page) ViewportLayers(at image.Point, into []compose.Layer) []compose.La
 	p.Image()
 	p.barArena.Reset()
 	part := image.Rect(p.scrollX, p.scroll, p.scrollX+w, p.scroll+h)
-	into = p.contentLayers(at, part, true, into)
+	into = p.contentLayers(at, part, true, p.gutter(), into)
 	into = p.planeLayers(at, part, -1, true, into)
 	if p.list != nil && p.failed == nil {
 		view := image.Rect(at.X, at.Y, at.X+w, at.Y+h)
@@ -1404,15 +1404,27 @@ func (p *Page) DrawDocument(dst *image.RGBA, at image.Point, r image.Rectangle) 
 			p.scratch.Reset()
 		}()
 	}
-	p.layers = p.contentLayers(at, r, false, p.layers[:0])
+	p.layers = p.contentLayers(at, r, false, 0xffffffff, p.layers[:0])
 	p.layers = p.planeLayers(at, r, -1, false, p.layers)
 	compose.Draw(dst, p.layers)
 }
 
+// gutter is the color the viewport shows past the canvas last painted, as
+// it does once it grows until the page renders again: the canvas color, as
+// Chrome fills the gutter around its last frame
+// (RenderWidgetHostViewAura::DelegatedFrameHostGetGutterColor), or white
+// while the page has no opaque one.
+func (p *Page) gutter() uint32 {
+	if p.list == nil || p.failed != nil || p.list.Background>>24 != 0xff {
+		return 0xffffffff
+	}
+	return p.list.Background
+}
+
 // contentLayers appends to into the layers of part part of the page's
-// canvas, its top left at at, and white where it has none, with the
+// canvas, its top left at at, and color fill where it has none, with the
 // versions of its bands if versions.
-func (p *Page) contentLayers(at image.Point, part image.Rectangle, versions bool, into []compose.Layer) []compose.Layer {
+func (p *Page) contentLayers(at image.Point, part image.Rectangle, versions bool, fill uint32, into []compose.Layer) []compose.Layer {
 	img := &p.img
 	view := part.Sub(part.Min).Add(at)
 	src := part.Intersect(img.Rect)
@@ -1426,7 +1438,7 @@ func (p *Page) contentLayers(at image.Point, part image.Rectangle, versions bool
 		}
 		into = append(into, c)
 	}
-	// White around it: above and below, then left and right.
+	// The fill around it: above and below, then left and right.
 	in := src.Sub(part.Min).Add(at)
 	if src.Empty() {
 		in = image.Rect(view.Min.X, view.Max.Y, view.Min.X, view.Max.Y)
@@ -1438,7 +1450,7 @@ func (p *Page) contentLayers(at image.Point, part image.Rectangle, versions bool
 		image.Rect(in.Max.X, in.Min.Y, view.Max.X, in.Max.Y),
 	} {
 		if !r.Empty() {
-			into = append(into, compose.Layer{Src: r, At: r.Min, Color: 0xffffffff})
+			into = append(into, compose.Layer{Src: r, At: r.Min, Color: fill})
 		}
 	}
 	return into

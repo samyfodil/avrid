@@ -100,7 +100,8 @@ func TestViewportShort(t *testing.T) {
 
 // TestViewportResizedShort grows and shrinks the viewport of a page
 // shorter than it: its canvas follows the viewport, painted with the
-// canvas color, and scrolls no further, as Chrome 143 has it.
+// canvas color, and scrolls no further, as Chrome 143 has it. Until it
+// renders again, the viewport shows the canvas color past the old canvas.
 func TestViewportResizedShort(t *testing.T) {
 	for _, open := range []int{260, 460} {
 		p := openScrolled(t, `<!doctype html><body style="background: #ccc">hello`, 400, open)
@@ -113,6 +114,8 @@ func TestViewportResizedShort(t *testing.T) {
 				}
 			}
 		}
+		p.SetViewport(400, 720-open)
+		at("resized, not rendered", 720-open)
 		for _, h := range []int{720 - open, open, 720 - open} {
 			p.SetViewport(400, h)
 			if err := p.Render(); err != nil {
