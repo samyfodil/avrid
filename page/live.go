@@ -77,9 +77,16 @@ func (p *Page) Dirty() bool {
 }
 
 // SetViewport sets the viewport's width and height, in px, for the next
-// render.
+// render. A canvas height floor that was the viewport's height becomes
+// the new one.
 func (p *Page) SetViewport(width, height int) {
 	if width > 0 && height > 0 && (width != p.opt.Width || height != p.opt.Height) {
+		if p.opt.MinHeight == p.opt.Height {
+			// The canvas stays at least as tall as the viewport, as
+			// Chrome's view paints its background over all of it
+			// (ViewPainter::PaintBoxDecorationBackground), grown or shrunk.
+			p.opt.MinHeight = height
+		}
 		p.opt.Width, p.opt.Height = width, height
 		p.dirty, p.touchedAll = true, true
 	}

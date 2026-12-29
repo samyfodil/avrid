@@ -339,6 +339,33 @@ func TestResize(t *testing.T) {
 	}
 }
 
+// TestGrownWindowPaintsTheCanvas grows the window of a page shorter than
+// it whose canvas is a pattern: once the page renders again, the pattern
+// covers the viewport, as Chrome 143 paints it.
+func TestGrownWindowPaintsTheCanvas(t *testing.T) {
+	b, win := newTest(t)
+	pages["http://test/grown"] = `<!doctype html><html style="background: repeating-linear-gradient(#ccc 0 10px, #888 10px 20px)">hello`
+	b.visit("http://test/grown")
+	step(b)
+	h := win.frame.Rect.Dy()
+	for _, height := range []int{h + 200, h, h + 200} {
+		step(b, window.Event{Kind: window.Resize, Width: 400, Height: height})
+		if err := b.rt.Frame(); err != nil {
+			t.Fatal(err)
+		}
+		step(b)
+		// The pattern repeats down tiles as tall as the root, 34 px.
+		for y, want := range map[int]uint32{5: 0xcc, 15: 0x88, 255: 0x88, 265: 0xcc, 285: 0x88, 455: 0x88} {
+			if y >= height-barHeight {
+				continue
+			}
+			if r, _, _, _ := win.frame.At(150, barHeight+y).RGBA(); r>>8 != want {
+				t.Errorf("window %d tall: at %d of the page: %#x, want %#x", height, y, r>>8, want)
+			}
+		}
+	}
+}
+
 func TestURL(t *testing.T) {
 	// A file's path keeps the drive Windows puts it on.
 	root, err := filepath.Abs("/")

@@ -98,6 +98,37 @@ func TestViewportShort(t *testing.T) {
 	}
 }
 
+// TestViewportResizedShort grows and shrinks the viewport of a page
+// shorter than it: its canvas follows the viewport, painted with the
+// canvas color, and scrolls no further, as Chrome 143 has it.
+func TestViewportResizedShort(t *testing.T) {
+	for _, open := range []int{260, 460} {
+		p := openScrolled(t, `<!doctype html><body style="background: #ccc">hello`, 400, open)
+		at := func(when string, h int) {
+			t.Helper()
+			img := viewport(p)
+			for _, y := range []int{5, h - 5} {
+				if c := img.RGBAAt(150, y); c != (color.RGBA{0xcc, 0xcc, 0xcc, 0xff}) {
+					t.Errorf("opened %d tall, %s: at %d of %d: %v", open, when, y, h, c)
+				}
+			}
+		}
+		for _, h := range []int{720 - open, open, 720 - open} {
+			p.SetViewport(400, h)
+			if err := p.Render(); err != nil {
+				t.Fatal(err)
+			}
+			if d := p.Image().Rect.Dy(); d != h {
+				t.Errorf("opened %d tall: canvas %d tall in a viewport %d tall", open, d, h)
+			}
+			if m, _ := p.UserScroll(); m != 0 {
+				t.Errorf("opened %d tall: viewport %d tall scrolls %d", open, h, m)
+			}
+			at("rendered", h)
+		}
+	}
+}
+
 // TestViewportHidden checks that the user cannot scroll a viewport whose
 // overflow is hidden, which has no bar, while scripts can.
 func TestViewportHidden(t *testing.T) {
