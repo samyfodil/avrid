@@ -449,7 +449,10 @@ func (e *engine) contentEnd(bs *boxState, s *style.Style, px, py, pw, ph float32
 		if k >= 0 {
 			sk = e.list.Scrollers.At(k)
 		}
+		g := e.group
+		e.group = e.barGroup(bs)
 		thumbs := e.scrollBars(s, px, py, pw, ph, bs.extent, sk, looks, false)
+		e.group = g
 		if sk != nil {
 			sk.thumbs = thumbs
 		}
@@ -461,6 +464,26 @@ func (e *engine) contentEnd(bs *boxState, s *style.Style, px, py, pw, ph float32
 		e.stickies.At(int(bs.sticky)).mark = e.mark(px-s.Border[style.Left], py-s.Border[style.Top])
 	}
 	e.list.clip = bs.clip
+}
+
+// barGroup is the paint group scroller bs draws its bars in: the one it
+// is in, or, if positioned boxes or stacking contexts in it paint after
+// that, one painted over them, as Blink paints its overflow controls after
+// them (PaintLayerStackingNode's reordered overlay overflow controls).
+func (e *engine) barGroup(bs *boxState) uint32 {
+	gs := e.groups.Slice()
+	i, _ := slices.BinarySearchFunc(gs, uint32(bs.c0), func(g group, c uint32) int { return cmp.Compare(g.seq, c) })
+	z, over := int32(0), false
+	for _, g := range gs[i:] {
+		in := g.parent == e.sc || gs[g.parent].wrap && gs[g.parent].parent == e.sc
+		if in && g.phase == phasePos && !g.wrap {
+			z, over = max(z, g.z), true
+		}
+	}
+	if !over {
+		return e.group
+	}
+	return e.newGroup(e.sc, phasePos, z, 255, false)
 }
 
 // enterFirstLine updates the ::first-line style pending for the next line
