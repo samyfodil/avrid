@@ -83,11 +83,14 @@ func (d *Document) Render(i int, s *canvas.Surface, fc *font.Cache, mem *pagemem
 
 // A View is how RenderView shows a page: at Scale device pixels a point,
 // turned Rotate more quarter turns clockwise, the device pixel X, Y of
-// the page so turned at the surface's top left.
+// the page so turned at the surface's top left. With W and H, the page so
+// turned is stretched to W×H device pixels instead, as PDFium's
+// FPDF_RenderPageBitmap fits it to the size it is given.
 type View struct {
 	Scale  float64
 	Rotate int
 	X, Y   float64
+	W, H   int
 }
 
 // RenderView is Render, the page shown as v has it: the part of it a
@@ -117,7 +120,16 @@ func (d *Document) render(i int, s *canvas.Surface, fc *font.Cache, mem *pagemem
 	c.SetFill(canvas.Paint{Color: 0xffffffff})
 	c.FillRect(0, 0, float64(s.W), float64(s.H))
 	b := d.box(i)
-	dev := d.pageMatrix(i, v.Scale, (v.Rotate%4+4)%4)
+	rot := (v.Rotate%4 + 4) % 4
+	sx, sy := v.Scale, v.Scale
+	if v.W > 0 && v.H > 0 {
+		w, h := b.x1-b.x0, b.y1-b.y0
+		if (d.rotation(i)+rot)%2 == 1 {
+			w, h = h, w
+		}
+		sx, sy = float64(v.W)/w, float64(v.H)/h
+	}
+	dev := d.pageMatrix(i, sx, sy, rot)
 	dev[4] -= v.X
 	dev[5] -= v.Y
 	r := &renderer{d: d, c: c, fc: fc, mem: mem, dev: dev, fonts: map[Ref]*pdfFont{}, text: text, textOnly: textOnly,
@@ -516,9 +528,22 @@ func (r *renderer) fillPath(rule scan.FillRule) {
 		r.fillPattern(&r.path, rule, r.mat())
 		return
 	}
-	r.setMatrix(r.mat())
+	m := r.mat()
 	r.c.SetOp(r.gs.op)
 	r.c.SetFill(canvas.Paint{Color: r.color(r.gs.fillCS, r.gs.fill, r.gs.fillA)})
+	// A rectangle upright on the device fills the whole pixels it touches,
+	// at least one each way, unantialiased, as PDFium's
+	// CFX_RenderDevice::DrawPathWithBlend fills its outer integer box.
+	if x0, y0, x1, y1, ok := uprightRect(&r.path, m); ok {
+		bx, by := math.Floor(x0), math.Floor(y0)
+		bw, bh := max(1, math.Ceil(x1)-bx), max(1, math.Ceil(y1)-by)
+		var q canvas.Path
+		q.Rect(bx, by, bw, bh)
+		r.c.SetTransform(1, 0, 0, 1, 0, 0)
+		r.c.FillPath(&q, scan.NonZero)
+		return
+	}
+	r.setMatrix(m)
 	r.c.FillPath(&r.path, rule)
 }
 

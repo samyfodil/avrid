@@ -530,7 +530,7 @@ func (v *PDFView) tile(i, pw, ph, x0, y0, x1, y1 int) *pdfTile {
 		t.s.Close()
 		return nil
 	}
-	view := pdf.View{Scale: v.zoom * 96 / 72, Rotate: v.rot, X: float64(t.x), Y: float64(t.y)}
+	view := pdf.View{Rotate: v.rot, X: float64(t.x), Y: float64(t.y), W: pw, H: ph}
 	if err := v.doc.RenderView(i, t.s, v.p.fc, v.p.mem, view); err != nil {
 		// What was drawn of a page that failed stays, as PDFium's does.
 		v.err = err

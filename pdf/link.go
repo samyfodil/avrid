@@ -33,7 +33,7 @@ func (d *Document) Links(i int) (out []Link) {
 			out = nil
 		}
 	}()
-	m := d.pageMatrix(i, 1, 0)
+	m := d.pageMatrix(i, 1, 1, 0)
 	annots, _ := d.resolve(d.pages[i]["Annots"]).(Array)
 	for k, o := range annots {
 		if k >= maxLinks {
@@ -134,7 +134,7 @@ func (d *Document) destination(o Object, depth int) (page int, x, y float64) {
 		case "FitR":
 			ux, uy = arg(2), arg(5)
 		}
-		m := d.pageMatrix(page, 1, 0)
+		m := d.pageMatrix(page, 1, 1, 0)
 		bx, by := ux, uy
 		b := d.box(page)
 		if math.IsNaN(bx) {
@@ -195,17 +195,18 @@ func (d *Document) named(name string) Object {
 }
 
 // pageMatrix is the transform from page i's user space (y up, from its
-// crop box's corner) to its device space at scale (y down), turned by
-// its rotation and rot more quarter turns clockwise.
-func (d *Document) pageMatrix(i int, scale float64, rot int) canvas.Matrix {
+// crop box's corner) to its device space (y down), sx and sy device
+// pixels a point across and down, turned by its rotation and rot more
+// quarter turns clockwise.
+func (d *Document) pageMatrix(i int, sx, sy float64, rot int) canvas.Matrix {
 	b := d.box(i)
 	switch (d.rotation(i) + rot) % 4 {
 	case 1:
-		return canvas.Matrix{0, scale, scale, 0, -b.y0 * scale, -b.x0 * scale}
+		return canvas.Matrix{0, sy, sx, 0, -b.y0 * sx, -b.x0 * sy}
 	case 2:
-		return canvas.Matrix{-scale, 0, 0, scale, b.x1 * scale, -b.y0 * scale}
+		return canvas.Matrix{-sx, 0, 0, sy, b.x1 * sx, -b.y0 * sy}
 	case 3:
-		return canvas.Matrix{0, -scale, -scale, 0, b.y1 * scale, b.x1 * scale}
+		return canvas.Matrix{0, -sy, -sx, 0, b.y1 * sx, b.x1 * sy}
 	}
-	return canvas.Matrix{scale, 0, 0, -scale, -b.x0 * scale, b.y1 * scale}
+	return canvas.Matrix{sx, 0, 0, -sy, -b.x0 * sx, b.y1 * sy}
 }
