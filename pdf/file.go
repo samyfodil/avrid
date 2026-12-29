@@ -32,8 +32,10 @@ type Document struct {
 	busy    map[int]bool
 	lim     Limits
 	used    int // bytes decoded so far, against lim.Decoded
-	crypt   *crypt
-	pages   []Dict
+	// overBudget counts the streams not decoded for want of room.
+	overBudget int
+	crypt      *crypt
+	pages      []Dict
 	// pageOf is the index of the page of each page object's number.
 	pageOf map[int]int
 	stms   map[int]*objStream

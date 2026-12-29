@@ -60,8 +60,13 @@ func (d *Document) decode(s *Stream) ([]byte, error) {
 }
 
 // decodeTo is decode, with the image filter left and its parameters.
-func (d *Document) decodeTo(s *Stream) ([]byte, Name, Dict, error) {
-	b := s.Raw
+func (d *Document) decodeTo(s *Stream) (b []byte, img Name, imgParms Dict, err error) {
+	defer func() {
+		if err == errBudget {
+			d.overBudget++
+		}
+	}()
+	b = s.Raw
 	if d.crypt != nil && s.ref.Num != 0 {
 		b = d.crypt.stream(s, b)
 	}
