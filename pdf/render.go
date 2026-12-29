@@ -34,6 +34,8 @@ type gstate struct {
 	size, charSp, wordSp, hScale, leading, rise float64
 	render                                      int
 	op                                          canvas.Op
+	// The patterns of a Pattern color space's fill and stroke colors.
+	fillPat, strokePat Object
 }
 
 // renderer draws one page.
@@ -60,6 +62,12 @@ type renderer struct {
 	// draws nothing else.
 	text     *PageText
 	textOnly bool
+	// base maps the default space of the content being run, the page's
+	// or a form's, which patterns are placed in, to user space.
+	base canvas.Matrix
+	// uncolored is the color an uncolored tiling pattern's cell is drawn
+	// in, whatever it sets.
+	uncolored *uint32
 }
 
 // Render draws page i of the document onto surface s at scale device
@@ -104,12 +112,12 @@ func (d *Document) render(i int, s *canvas.Surface, fc *font.Cache, mem *pagemem
 	case 3:
 		dev = canvas.Matrix{0, -scale, -scale, 0, b.y1 * scale, b.x1 * scale}
 	}
-	r := &renderer{d: d, c: c, fc: fc, mem: mem, dev: dev, fonts: map[Ref]*pdfFont{}, text: text, textOnly: textOnly}
+	r := &renderer{d: d, c: c, fc: fc, mem: mem, dev: dev, fonts: map[Ref]*pdfFont{}, text: text, textOnly: textOnly,
+		base: canvas.Identity}
 	r.scratch = pagemem.NewArena(mem)
 	defer r.scratch.Reset()
 	r.outliner = font.NewOutliner(r.scratch)
-	r.gs = gstate{ctm: canvas.Identity, fillCS: csGray, strokeCS: csGray, fill: []float64{0}, stroke: []float64{0},
-		fillA: 1, strokeA: 1, lineWidth: 1, miter: 10, hScale: 1}
+	r.gs = defaultGState()
 	// The page is clipped to its crop box.
 	c.Save()
 	var cp canvas.Path
@@ -148,6 +156,9 @@ func (r *renderer) mat() canvas.Matrix { return r.dev.Mul(r.gs.ctm) }
 func (r *renderer) setMatrix(m canvas.Matrix) { r.c.SetTransform(m[0], m[1], m[2], m[3], m[4], m[5]) }
 
 func (r *renderer) color(cs *colorSpace, v []float64, a float64) uint32 {
+	if r.uncolored != nil {
+		return *r.uncolored&0xffffff | uint32(clamp01(a)*255+0.5)<<24
+	}
 	if cs.kind == 'p' {
 		// Patterns are not drawn yet: a mid gray stands for them.
 		return rgba(0.5, 0.5, 0.5, a)
@@ -302,10 +313,16 @@ func (r *renderer) op(op string, a []Object, res Dict) {
 				v = append(v, y)
 			}
 		}
+		var pat Object
+		if n > 0 {
+			if name, ok := a[n-1].(Name); ok {
+				pat = r.d.resolveDict(res["Pattern"])[name]
+			}
+		}
 		if op[0] == 'S' {
-			gs.stroke = v
+			gs.stroke, gs.strokePat = v, pat
 		} else {
-			gs.fill = v
+			gs.fill, gs.fillPat = v, pat
 		}
 	case "G":
 		gs.strokeCS, gs.stroke = csGray, []float64{f(0)}
@@ -319,6 +336,11 @@ func (r *renderer) op(op string, a []Object, res Dict) {
 		gs.strokeCS, gs.stroke = csCMYK, []float64{f(0), f(1), f(2), f(3)}
 	case "k":
 		gs.fillCS, gs.fill = csCMYK, []float64{f(0), f(1), f(2), f(3)}
+	case "sh":
+		if n >= 1 {
+			name, _ := a[0].(Name)
+			r.shade(r.d.resolveDict(res["Shading"])[name])
+		}
 	case "Do":
 		if n >= 1 {
 			name, _ := a[0].(Name)
@@ -417,11 +439,54 @@ func (r *renderer) current() (float64, float64) {
 // endPath ends the path, making it the clip if W asked.
 func (r *renderer) endPath() {
 	if r.clip != 0 {
-		r.setMatrix(r.mat())
-		r.c.Clip(&r.path, scan.FillRule(r.clip-1))
+		r.clipPath(&r.path, scan.FillRule(r.clip-1), r.mat())
 		r.clip = 0
 	}
 	r.path.Reset()
+}
+
+// clipPath clips to path p through m. A rectangle upright on the device
+// clips to the whole pixels it touches, unantialiased, as PDFium's
+// CPDF_RenderStatus::ProcessClipPath clips to its outer integer box.
+func (r *renderer) clipPath(p *canvas.Path, rule scan.FillRule, m canvas.Matrix) {
+	if x0, y0, x1, y1, ok := deviceRect(p, m); ok {
+		var q canvas.Path
+		q.Rect(math.Floor(x0), math.Floor(y0), math.Ceil(x1)-math.Floor(x0), math.Ceil(y1)-math.Floor(y0))
+		r.c.SetTransform(1, 0, 0, 1, 0, 0)
+		r.c.Clip(&q, scan.NonZero)
+		return
+	}
+	r.setMatrix(m)
+	r.c.Clip(p, rule)
+}
+
+// deviceRect is the device box of p through m if p is one rectangle
+// that stays upright.
+func deviceRect(p *canvas.Path, m canvas.Matrix) (x0, y0, x1, y1 float64, ok bool) {
+	v, pts := p.P.Verbs, p.P.Points
+	if len(pts) < 4 || len(pts) > 5 || len(v) < 4 || v[0] != scan.Move {
+		return
+	}
+	for _, x := range v[1:] {
+		if x != scan.Line && x != scan.Close {
+			return
+		}
+	}
+	var q [4][2]float64
+	for i := range 4 {
+		q[i][0], q[i][1] = m.Apply(float64(pts[i].X), float64(pts[i].Y))
+	}
+	if len(pts) == 5 && (pts[4] != pts[0]) {
+		return
+	}
+	upright := q[0][0] == q[1][0] && q[1][1] == q[2][1] && q[2][0] == q[3][0] && q[3][1] == q[0][1] ||
+		q[0][1] == q[1][1] && q[1][0] == q[2][0] && q[2][1] == q[3][1] && q[3][0] == q[0][0]
+	if !upright {
+		return
+	}
+	x0, x1 = min(q[0][0], q[2][0]), max(q[0][0], q[2][0])
+	y0, y1 = min(q[0][1], q[2][1]), max(q[0][1], q[2][1])
+	return x0, y0, x1, y1, true
 }
 
 func (r *renderer) fillPath(rule scan.FillRule) {
@@ -429,6 +494,10 @@ func (r *renderer) fillPath(rule scan.FillRule) {
 		return
 	}
 	if r.path.Empty() {
+		return
+	}
+	if r.gs.fillCS.kind == 'p' && r.gs.fillPat != nil && r.uncolored == nil {
+		r.fillPattern(&r.path, rule, r.mat())
 		return
 	}
 	r.setMatrix(r.mat())
@@ -650,7 +719,9 @@ func (r *renderer) glyph(f *pdfFont, g uint16, trm canvas.Matrix) {
 	}
 	r.setMatrix(m)
 	r.c.SetOp(r.gs.op)
-	if mode == 0 || mode == 2 {
+	if (mode == 0 || mode == 2) && r.gs.fillCS.kind == 'p' && r.gs.fillPat != nil && r.uncolored == nil {
+		r.fillPattern(&p, scan.NonZero, m)
+	} else if mode == 0 || mode == 2 {
 		r.c.SetFill(canvas.Paint{Color: r.color(r.gs.fillCS, r.gs.fill, r.gs.fillA)})
 		r.c.FillPath(&p, scan.NonZero)
 	}

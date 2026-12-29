@@ -476,8 +476,10 @@ no `@media print` rules: a program prints by its own means, a screenshot for one
   files embed (Type 1, bare CFF and CID-keyed CFF, OpenType, TrueType with or without a `cmap`,
   glyphs picked by code, name or built-in encoding as PDFium picks them; composite fonts through
   Identity, embedded and Unicode-coded CMaps), Type 3 fonts, images
-  (raw, Flate, LZW, run-length, ASCII and JPEG), form XObjects and blend modes; not yet shadings,
-  patterns, soft masks of groups, JPEG 2000, CCITT or JBIG2 images. A page's text (`Text`) comes
+  (raw, Flate, LZW, run-length, ASCII and JPEG), form XObjects, blend modes, the seven shading
+  types and shading and tiling patterns (filling; a pattern stroke is drawn gray); not yet soft
+  masks of groups, JPEG 2000, CCITT or JBIG2 images. A tiling pattern's tiles may sit a pixel
+  from Chrome's. A page's text (`Text`) comes
   from ToUnicode CMaps, glyph names and Unicode-coded CMaps, with each character's box; the
   predefined CJK CMaps other than the Unicode ones are not read (PDFium has their tables), so
   their codes are read as two-byte CIDs, and a font's CIDs are not turned into text by its

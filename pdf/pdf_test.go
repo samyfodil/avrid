@@ -167,6 +167,26 @@ func TestEncrypted(t *testing.T) {
 	}
 }
 
+// TestShadings draws the sh operator with axial, radial, function-based,
+// free-form and lattice triangle mesh and Coons patch shadings, and
+// shading and tiling patterns (colored, and uncolored in an RGB color)
+// filling paths and text, against Chrome 143's viewer.
+func TestShadings(t *testing.T) {
+	b, err := os.ReadFile("testdata/shade.pdf")
+	if err != nil {
+		t.Fatal(err)
+	}
+	img := render(t, b, 0, 96.0/72)
+	if out := os.Getenv("ZZ_OUT"); out != "" {
+		writePNG(out+"shade.pdf.png", img)
+	}
+	near, far := chromeDiff(t, img, "chrome-shade.png")
+	t.Logf("%.1f%% within 8 levels of Chrome's, %.2f%% more than 64 off", 100*near, 100*far)
+	if near < 0.94 || far > 0.02 {
+		t.Errorf("%.1f%% within 8 levels of Chrome's, %.2f%% more than 64 off: want 94%% and at most 2%%", 100*near, 100*far)
+	}
+}
+
 // TestText reads pages' text: from glyph names (built-in, custom and
 // Differences encodings, Greek and the Symbol font's), from ToUnicode
 // CMaps (bfchar, bfrange with array, ligature and surrogate targets)
@@ -228,7 +248,7 @@ func TestText(t *testing.T) {
 // FuzzOpen opens and draws what it is given, which must not panic, hang
 // or use memory past its limits.
 func FuzzOpen(f *testing.F) {
-	for _, name := range []string{"hello.pdf", "objstm.pdf", "sample.pdf", "encrypted.pdf", "t1.pdf", "type1c.pdf", "cidcff.pdf", "cmap.pdf"} {
+	for _, name := range []string{"hello.pdf", "objstm.pdf", "sample.pdf", "encrypted.pdf", "t1.pdf", "type1c.pdf", "cidcff.pdf", "cmap.pdf", "shade.pdf"} {
 		b, err := os.ReadFile("testdata/" + name)
 		if err != nil {
 			f.Fatal(err)

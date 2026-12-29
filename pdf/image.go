@@ -38,11 +38,13 @@ func (r *renderer) form(s *Stream, res Dict) {
 	}
 	r.depth++
 	defer func() { r.depth-- }()
-	saved, savedStack := r.gs, len(r.stack)
+	saved, savedStack, savedBase := r.gs, len(r.stack), r.base
+	defer func() { r.base = savedBase }()
 	r.c.Save()
 	if m := r.d.nums(s.Dict["Matrix"]); len(m) == 6 {
 		r.gs.ctm = r.gs.ctm.Mul(canvas.Matrix{m[0], m[1], m[2], m[3], m[4], m[5]})
 	}
+	r.base = r.gs.ctm
 	if b, ok := r.d.rectOf(s.Dict["BBox"]); ok {
 		var p canvas.Path
 		p.Rect(b.x0, b.y0, b.x1-b.x0, b.y1-b.y0)
