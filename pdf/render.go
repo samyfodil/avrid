@@ -38,6 +38,8 @@ type gstate struct {
 	fillPat, strokePat Object
 	// clip bounds the clip in device pixels: x0, y0, x1, y1.
 	clip [4]int
+	// smask is the soft mask, if any.
+	smask *softMask
 }
 
 // renderer draws one page.
@@ -70,6 +72,9 @@ type renderer struct {
 	// uncolored is the color an uncolored tiling pattern's cell is drawn
 	// in, whatever it sets.
 	uncolored *uint32
+	// pageRes are the page's resources, a soft mask group's if it has none.
+	pageRes Dict
+	masks   maskCache
 }
 
 // Render draws page i of the document onto surface s at scale device
@@ -148,6 +153,7 @@ func (d *Document) render(i int, s *canvas.Surface, fc *font.Cache, mem *pagemem
 	c.SetTransform(dev[0], dev[1], dev[2], dev[3], dev[4], dev[5])
 	c.Clip(&cp, scan.NonZero)
 	res, _ := d.resolve(d.pages[i]["Resources"]).(Dict)
+	r.pageRes = res
 	r.run(d.contents(d.pages[i]["Contents"]), res)
 	for len(r.stack) > 0 {
 		r.stack = r.stack[:len(r.stack)-1]
@@ -290,36 +296,24 @@ func (r *renderer) op(op string, a []Object, res Dict) {
 		r.path.LineTo(x, y+h)
 		r.path.Close()
 	case "S":
-		r.strokePath()
-		r.endPath()
+		r.paintPath(false, 0, true)
 	case "s":
 		r.path.Close()
-		r.strokePath()
-		r.endPath()
+		r.paintPath(false, 0, true)
 	case "f", "F":
-		r.fillPath(scan.NonZero)
-		r.endPath()
+		r.paintPath(true, scan.NonZero, false)
 	case "f*":
-		r.fillPath(scan.EvenOdd)
-		r.endPath()
+		r.paintPath(true, scan.EvenOdd, false)
 	case "B":
-		r.fillPath(scan.NonZero)
-		r.strokePath()
-		r.endPath()
+		r.paintPath(true, scan.NonZero, true)
 	case "B*":
-		r.fillPath(scan.EvenOdd)
-		r.strokePath()
-		r.endPath()
+		r.paintPath(true, scan.EvenOdd, true)
 	case "b":
 		r.path.Close()
-		r.fillPath(scan.NonZero)
-		r.strokePath()
-		r.endPath()
+		r.paintPath(true, scan.NonZero, true)
 	case "b*":
 		r.path.Close()
-		r.fillPath(scan.EvenOdd)
-		r.strokePath()
-		r.endPath()
+		r.paintPath(true, scan.EvenOdd, true)
 	case "n":
 		r.endPath()
 	case "W":
@@ -369,7 +363,12 @@ func (r *renderer) op(op string, a []Object, res Dict) {
 	case "sh":
 		if n >= 1 {
 			name, _ := a[0].(Name)
-			r.shade(r.d.resolveDict(res["Shading"])[name])
+			o := r.d.resolveDict(res["Shading"])[name]
+			if gs.smask != nil && !r.textOnly {
+				r.layer(gs.clip, gs.smask, 1, gs.op, false, func() { r.shade(o) })
+			} else {
+				r.shade(o)
+			}
 		}
 	case "Do":
 		if n >= 1 {
@@ -420,6 +419,10 @@ func (r *renderer) op(op string, a []Object, res Dict) {
 	case "Tj":
 		if n >= 1 {
 			s, _ := a[0].(String)
+			if gs.smask != nil && !r.textOnly {
+				r.layer(r.textBox(a[:1]), gs.smask, 1, gs.op, false, func() { r.show(s, res) })
+				return
+			}
 			r.show(s, res)
 		}
 	case "'":
@@ -434,6 +437,10 @@ func (r *renderer) op(op string, a []Object, res Dict) {
 	case "TJ":
 		if n >= 1 {
 			arr, _ := a[0].(Array)
+			if gs.smask != nil && !r.textOnly {
+				r.layer(r.textBox(arr), gs.smask, 1, gs.op, false, func() { r.op("TJ", a, res) })
+				return
+			}
 			for _, x := range arr {
 				switch v := x.(type) {
 				case String:
@@ -518,6 +525,33 @@ func uprightRect(p *canvas.Path, m canvas.Matrix) (x0, y0, x1, y1 float64, ok bo
 	x0, x1 = min(q[0][0], q[2][0]), max(q[0][0], q[2][0])
 	y0, y1 = min(q[0][1], q[2][1]), max(q[0][1], q[2][1])
 	return x0, y0, x1, y1, true
+}
+
+// paintPath fills and strokes the path as asked and ends it, in a layer
+// if a soft mask is set: one path object.
+func (r *renderer) paintPath(fill bool, rule scan.FillRule, stroke bool) {
+	draw := func() {
+		if fill {
+			r.fillPath(rule)
+		}
+		if stroke {
+			r.strokePath()
+		}
+	}
+	if r.gs.smask != nil && !r.textOnly && !r.path.Empty() {
+		m := r.mat()
+		x0, y0, w, h := r.deviceRect(&r.path, m)
+		// A stroke reaches past the path by half its width, a miter further.
+		e := 1
+		if stroke {
+			sc := math.Sqrt(math.Abs(m[0]*m[3] - m[1]*m[2]))
+			e += int(math.Ceil(r.gs.lineWidth * sc * max(r.gs.miter, 1)))
+		}
+		r.layer([4]int{x0 - e, y0 - e, x0 + w + e, y0 + h + e}, r.gs.smask, 1, r.gs.op, false, draw)
+	} else {
+		draw()
+	}
+	r.endPath()
 }
 
 func (r *renderer) fillPath(rule scan.FillRule) {
@@ -606,6 +640,11 @@ func (r *renderer) extGState(eg Dict) {
 				gs.font = r.font(a[0])
 				gs.size, _ = num(r.d.resolve(a[1]))
 			}
+		case "SMask":
+			gs.smask = nil
+			if sm, ok := v.(Dict); ok {
+				gs.smask = &softMask{dict: sm, ctm: gs.ctm}
+			}
 		case "BM":
 			name, _ := v.(Name)
 			if arr, ok := v.(Array); ok && len(arr) > 0 {
@@ -668,6 +707,57 @@ func (r *renderer) font(o Object) *pdfFont {
 		r.fonts[ref] = f
 	}
 	return f
+}
+
+// textBox bounds in device pixels the glyphs the strings of a, a TJ
+// operand, draw from the current text position: the line they advance
+// along, a font size above and below it and before and after.
+func (r *renderer) textBox(a []Object) [4]int {
+	gs := &r.gs
+	f := gs.font
+	if f == nil {
+		return [4]int{}
+	}
+	x, lo, hi := 0.0, 0.0, 0.0
+	for _, o := range a {
+		s, ok := o.(String)
+		if !ok {
+			if adj, ok := num(o); ok {
+				x -= adj / 1000 * gs.size * gs.hScale
+				lo, hi = min(lo, x), max(hi, x)
+			}
+			continue
+		}
+		for i := 0; i < len(s); {
+			var w float64
+			code, step := uint32(s[i]), 1
+			if f.composite {
+				code, step = f.enc.next(s[i:])
+				_, w = f.codeGlyph(code, step)
+			} else {
+				w = f.width[code]
+			}
+			if f.type3 != nil {
+				w = 0
+				if p := f.type3.procs[byte(code)]; p != nil {
+					w = r.type3Width(p) * f.type3.matrix[0] * 1000
+				}
+			}
+			i += step
+			x += (w/1000*gs.size + gs.charSp) * gs.hScale
+			if step == 1 && code == ' ' {
+				x += gs.wordSp * gs.hScale
+			}
+			lo, hi = min(lo, x), max(hi, x)
+		}
+	}
+	sz := math.Abs(gs.size)
+	if f.type3 != nil {
+		// A Type 3 glyph may draw anywhere; its bounds are not read.
+		sz *= 4
+	}
+	b := rect{lo - sz, gs.rise - sz, hi + sz, gs.rise + 1.5*sz}
+	return deviceBox(b, r.mat().Mul(r.tm))
 }
 
 // advance moves the text matrix tx along the line.

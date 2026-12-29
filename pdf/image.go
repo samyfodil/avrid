@@ -2,6 +2,7 @@ package pdf
 
 import (
 	"bytes"
+	"math"
 
 	"github.com/samyfodil/avrid/canvas"
 	"github.com/samyfodil/avrid/imgdec"
@@ -28,11 +29,39 @@ func (r *renderer) xobject(o Object, res Dict) {
 	}
 }
 
-// form runs form XObject s (§8.10), its resources or else the page's.
+// form runs form XObject s (§8.10), its resources or else the page's. A
+// transparency group, or a form with a soft mask, is drawn in a layer as
+// PDFium's CPDF_RenderStatus::ProcessTransparency draws it: a group's
+// alpha and blend mode apply to it as a whole, and its content starts with
+// none (CPDF_ContentParser).
 func (r *renderer) form(s *Stream, res Dict) {
 	if r.depth >= maxFormDepth {
 		return
 	}
+	isGroup, isolated := r.d.group(s)
+	gs := &r.gs
+	if !r.textOnly && (gs.smask != nil || isGroup && (gs.fillA != 1 || gs.op != canvas.OpSourceOver || isolated)) {
+		fm := r.mat()
+		if m := r.d.nums(s.Dict["Matrix"]); len(m) == 6 {
+			fm = fm.Mul(canvas.Matrix{m[0], m[1], m[2], m[3], m[4], m[5]})
+		}
+		box := gs.clip
+		if b, ok := r.d.rectOf(s.Dict["BBox"]); ok {
+			box = deviceBox(b, fm)
+		}
+		alpha := 1.0
+		if isGroup {
+			alpha = gs.fillA
+		}
+		r.layer(box, gs.smask, alpha, gs.op, !isGroup, func() { r.formContent(s, res, isGroup) })
+		return
+	}
+	r.formContent(s, res, isGroup)
+}
+
+// formContent runs form s's content, from no transparency if it is a
+// group.
+func (r *renderer) formContent(s *Stream, res Dict, isGroup bool) {
 	data, err := r.d.decode(s)
 	if err != nil {
 		return
@@ -42,6 +71,9 @@ func (r *renderer) form(s *Stream, res Dict) {
 	saved, savedStack, savedBase := r.gs, len(r.stack), r.base
 	defer func() { r.base = savedBase }()
 	r.c.Save()
+	if isGroup {
+		r.gs.op, r.gs.fillA, r.gs.strokeA, r.gs.smask = canvas.OpSourceOver, 1, 1, nil
+	}
 	if m := r.d.nums(s.Dict["Matrix"]); len(m) == 6 {
 		r.gs.ctm = r.gs.ctm.Mul(canvas.Matrix{m[0], m[1], m[2], m[3], m[4], m[5]})
 	}
@@ -255,6 +287,11 @@ func inlineValue(v Object) Object {
 // image draws image s, of dictionary dict, in the unit square of user
 // space (§8.9).
 func (r *renderer) image(dict Dict, s *Stream, _ []byte, res Dict) {
+	// An image with a soft mask of its own ignores the graphics state's.
+	if r.gs.smask != nil && dict["SMask"] == nil {
+		r.layer(deviceBox(rect{0, 0, 1, 1}, r.mat()), r.gs.smask, 1, r.gs.op, false, func() { r.image(dict, s, nil, res) })
+		return
+	}
 	pix, w, h, ok := r.decodeImage(dict, s, res, 0)
 	if !ok {
 		return
@@ -264,9 +301,26 @@ func (r *renderer) image(dict Dict, s *Stream, _ []byte, res Dict) {
 	r.setMatrix(m)
 	r.c.SetOp(r.gs.op)
 	r.c.SetAlpha(r.gs.fillA)
-	r.c.SetSmoothing(true)
+	r.c.SetSmoothing(smoothImage(dict, r.d, m, w, h))
 	r.c.DrawImage(pix, w, h, 4*w, 0, 0, float64(w), float64(h), 0, 0, 1, 1)
 	r.c.SetAlpha(1)
+}
+
+// smoothImage reports whether an image of w×h pixels drawn through m is
+// sampled bilinearly, as PDFium's CFX_SkiaDeviceDriver::StartDIBitsSkia
+// samples it: if it asks to be interpolated, or is shrunk enough that its
+// destination height in eighths is less than its pixels per destination
+// column (CStretchEngine::UseInterpolateBilinear); else at the nearest
+// pixel.
+func smoothImage(dict Dict, d *Document, m canvas.Matrix, w, h int) bool {
+	if in, _ := d.resolve(dict["Interpolate"]).(bool); in {
+		return true
+	}
+	dw, dh := int(math.Ceil(math.Hypot(m[0], m[1]))), int(math.Ceil(math.Hypot(m[2], m[3])))
+	if dw <= 0 || dh <= 0 || dw > 1<<28 || dh > 1<<28 {
+		return false
+	}
+	return int64(dh/8) < int64(w)*int64(h)/int64(dw)
 }
 
 // decodeImage decodes image s into premultiplied RGBA in the renderer's

@@ -45,6 +45,9 @@ func TestCorpus(t *testing.T) {
 		zoom   float64
 		w, h   int
 		status string
+		// x, y place the page in Chrome's screenshot, if given.
+		x, y int
+		crop bool
 	}
 	byFile := map[string][]job{}
 	var files []string
@@ -63,6 +66,11 @@ func TestCorpus(t *testing.T) {
 			j.zoom, _ = strconv.ParseFloat(f[2], 64)
 			j.w, _ = strconv.Atoi(f[3])
 			j.h, _ = strconv.Atoi(f[4])
+			if len(f) >= 8 {
+				j.x, _ = strconv.Atoi(f[6])
+				j.y, _ = strconv.Atoi(f[7])
+				j.crop = true
+			}
 			if byFile[j.file] == nil {
 				files = append(files, j.file)
 			}
@@ -134,8 +142,12 @@ func TestCorpus(t *testing.T) {
 						}
 						if img != nil {
 							name := filepath.Join(dir, "png", regexp.MustCompile(`[^A-Za-z0-9._-]`).ReplaceAllString(f, "_")+fmt.Sprintf("-p%d", j.page))
-							r.nearC, r.farC = corpusDiff(img, name+".png")
-							r.nearP, r.farP = corpusDiff(img, name+".pop.png")
+							at := image.Point{}
+							if j.crop {
+								at = image.Pt(j.x, j.y)
+							}
+							r.nearC, r.farC = corpusDiff(img, name+".png", at)
+							r.nearP, r.farP = corpusDiff(img, name+".pop.png", image.Point{})
 							if os.Getenv("AVRID_PDF_SAVE") != "" {
 								corpusSave(name+".av.png", img)
 							}
@@ -299,11 +311,11 @@ func corpusRender(d *Document, fc *font.Cache, page int, zoom float64, w, h int)
 	}
 }
 
-// corpusDiff compares img with the PNG named: near is the share of pixels
+// corpusDiff compares img with the PNG named, its part at at: near is the share of pixels
 // within 8 levels in every channel, far the share more than 64 levels from
 // every pixel of the oracle's 3×3 neighbourhood, so that antialiasing and
 // one-pixel shifts do not count. Both are -1 without the oracle.
-func corpusDiff(img *image.RGBA, name string) (near, far float64) {
+func corpusDiff(img *image.RGBA, name string, at image.Point) (near, far float64) {
 	f, err := os.Open(name)
 	if err != nil {
 		return -1, -1
@@ -314,9 +326,19 @@ func corpusDiff(img *image.RGBA, name string) (near, far float64) {
 		return -1, -1
 	}
 	ob := o.Bounds()
+	ob.Min = ob.Min.Add(at)
 	w, h := min(img.Rect.Dx(), ob.Dx()), min(img.Rect.Dy(), ob.Dy())
-	if w == 0 || h == 0 {
+	if w <= 0 || h <= 0 {
 		return -1, -1
+	}
+	if os.Getenv("AVRID_PDF_SAVE") != "" && at != (image.Point{}) {
+		crop := image.NewRGBA(image.Rect(0, 0, w, h))
+		for y := range h {
+			for x := range w {
+				crop.Set(x, y, o.At(ob.Min.X+x, ob.Min.Y+y))
+			}
+		}
+		corpusSave(strings.TrimSuffix(name, ".png")+".chrome.png", crop)
 	}
 	or := image.NewRGBA(image.Rect(0, 0, w, h))
 	for y := range h {

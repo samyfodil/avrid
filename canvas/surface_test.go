@@ -39,3 +39,47 @@ func TestResizeSameSizeKeepsImage(t *testing.T) {
 		t.Fatalf("resized to %dx%d with %d bytes", s.W, s.H, len(s.Pix()))
 	}
 }
+
+// TestComposite puts a layer back as drawing its pixels with DrawImage
+// at the same place does: through a clip, at an alpha, and with a blend.
+func TestComposite(t *testing.T) {
+	m, err := pagemem.New(64 << 20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer m.Close()
+	const w, h = 7, 5
+	layer := make([]byte, 4*w*h)
+	for i := 0; i < len(layer); i += 4 {
+		a := byte(40 * (i / 4 % 7))
+		layer[i], layer[i+1], layer[i+2], layer[i+3] = a/2, a/3, a, a
+	}
+	for _, op := range []Op{OpSourceOver, OpMultiply, OpHue} {
+		var got, want []byte
+		for k := range 2 {
+			s := NewSurface(m, 16, 12)
+			c := NewContext(s, nil)
+			c.SetFill(Paint{Color: 0xff3366cc})
+			c.FillRect(0, 0, 16, 12)
+			var p Path
+			p.Rect(0, 0, 9, 12)
+			c.Clip(&p, 0)
+			c.SetOp(op)
+			c.SetAlpha(0.6)
+			if k == 0 {
+				c.Composite(layer, w, h, 4*w, 3, 4)
+				got = append([]byte(nil), s.Pix()...)
+			} else {
+				c.SetSmoothing(false)
+				c.DrawImage(layer, w, h, 4*w, 0, 0, w, h, 3, 4, w, h)
+				want = append([]byte(nil), s.Pix()...)
+			}
+			s.Close()
+		}
+		for i := range got {
+			if d := int(got[i]) - int(want[i]); d < -1 || d > 1 {
+				t.Fatalf("op %v: byte %d is %d, DrawImage gives %d", op, i, got[i], want[i])
+			}
+		}
+	}
+}

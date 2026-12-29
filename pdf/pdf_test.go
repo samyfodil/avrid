@@ -494,3 +494,24 @@ func BenchmarkPages(b *testing.B) {
 		})
 	}
 }
+
+// TestTransparency draws soft masks (luminosity over a shading, alpha,
+// over a backdrop color with a transfer function; masking a path, text
+// and an image) and transparency groups (a group's alpha applying to it
+// as a whole, a form that is not a group, Multiply, an isolated group),
+// against Chrome 143's viewer.
+func TestTransparency(t *testing.T) {
+	b, err := os.ReadFile("testdata/transp.pdf")
+	if err != nil {
+		t.Fatal(err)
+	}
+	img := render(t, b, 0, 96.0/72)
+	if out := os.Getenv("ZZ_OUT"); out != "" {
+		writePNG(out+"transp.pdf.png", img)
+	}
+	near, far := chromeDiff(t, img, "chrome-transp.png")
+	t.Logf("%.1f%% within 8 levels of Chrome's, %.2f%% more than 64 off", 100*near, 100*far)
+	if near < 0.98 || far > 0.01 {
+		t.Errorf("%.1f%% within 8 levels of Chrome's, %.2f%% more than 64 off: want 98%% and at most 1%%", 100*near, 100*far)
+	}
+}

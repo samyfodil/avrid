@@ -1010,3 +1010,72 @@ func (c *Context) DrawImage(pix []byte, w, h, stride int, sx, sy, sw, sh, dx, dy
 	c.FillPath(c.rectPath(dx, dy, dw, dh), scan.NonZero)
 	c.st.fill = saved
 }
+
+// Composite draws the w×h premultiplied pixels pix, rows stride apart,
+// untransformed with their top left at device pixel (dx, dy), through the
+// clip with the global alpha and composite operation: a layer put back.
+// Unbounded operations are not supported: pixels it does not cover are
+// left as they are.
+func (c *Context) Composite(pix []byte, w, h, stride, dx, dy int) {
+	if c.s.img == 0 || w <= 0 || h <= 0 {
+		return
+	}
+	box := irect{dx, dy, dx + w, dy + h}.and(c.canvasRect()).and(c.clipRect())
+	if box.empty() {
+		return
+	}
+	var clip []byte
+	if c.st.clipped && !c.st.clipRect {
+		clip = c.s.mask(c.st.clip)
+	}
+	a := uint32(c.st.alpha*255 + 0.5)
+	op := c.st.op
+	div := op.div8()
+	dst, ds, cw := c.s.Pix(), c.s.Stride(), c.s.W
+	for y := box.y0; y < box.y1; y++ {
+		srow := pix[(y-dy)*stride:]
+		drow := dst[y*ds:]
+		for x := box.x0; x < box.x1; x++ {
+			m := a
+			if clip != nil {
+				m = mulDiv255(m, uint32(clip[y*cw+x]))
+			}
+			si := 4 * (x - dx)
+			sp := srow[si : si+4 : si+4]
+			if m == 0 || sp[3] == 0 {
+				continue
+			}
+			s := [4]uint32{uint32(sp[0]), uint32(sp[1]), uint32(sp[2]), uint32(sp[3])}
+			if m < 255 {
+				for k := range s {
+					s[k] = mulDiv255(s[k], m)
+				}
+			}
+			d := drow[4*x : 4*x+4 : 4*x+4]
+			if op == OpSourceOver {
+				inv := 255 - s[3]
+				for k := range 4 {
+					d[k] = uint8(min(s[k]+mulDiv255(uint32(d[k]), inv), 255))
+				}
+				continue
+			}
+			if div != nil {
+				o := blend8(op, s, [4]uint32{uint32(d[0]), uint32(d[1]), uint32(d[2]), uint32(d[3])}, div)
+				for k := range 4 {
+					d[k] = uint8(min(o[k], 255))
+				}
+				continue
+			}
+			sf := [4]float32{float32(s[0]) / 255, float32(s[1]) / 255, float32(s[2]) / 255, float32(s[3]) / 255}
+			df := [4]float32{float32(d[0]) / 255, float32(d[1]) / 255, float32(d[2]) / 255, float32(d[3]) / 255}
+			o := blend(op, sf, df)
+			for k := range 4 {
+				d[k] = uint8(math.RoundToEven(float64(min(max(o[k], 0), 1) * 255)))
+			}
+			if d[3] < d[0] || d[3] < d[1] || d[3] < d[2] {
+				d[0], d[1], d[2] = min(d[0], d[3]), min(d[1], d[3]), min(d[2], d[3])
+			}
+		}
+	}
+	c.s.Drew()
+}
