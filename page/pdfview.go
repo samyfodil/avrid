@@ -383,25 +383,34 @@ func (v *PDFView) offset() (float64, float64) {
 	return 0, 0
 }
 
-// pageBox is page i's box in the view, in pixels: its page and its
-// shadow's. As in Chrome's plugin, the page's box is the whole pixels
-// its box at the zoom covers wholly, the shadow's those its box with the
-// insets touches.
-func (v *PDFView) pageBox(i int) (page, shadow pdfRect) {
+// pageBox is page i's boxes in the view, in pixels: the page's, which it
+// is drawn into, the shadow's, and the part of the page that shows. As
+// Chrome's plugin has them (PDFiumEngine::GetPDFiumRect, PaintPageShadow),
+// the page's and the shadow's are the whole pixels their boxes at the
+// zoom touch, and the shadow's taken in by its insets at the zoom,
+// rounded up, is where the page shows.
+func (v *PDFView) pageBox(i int) (page, shadow, show pdfRect) {
 	r := v.rect[i]
 	z := v.zoom
 	ox, _ := v.offset()
 	dx, dy := int(ox)-int(v.x), -int(v.y)
 	w, h := v.pageSize(i)
-	x0, y0 := float64(r.x+pdfInsetL)*z, float64(r.y+pdfInsetT)*z
-	page.x, page.y = int(math.Ceil(x0)), int(math.Ceil(y0))
-	page.w = int(math.Floor(x0+float64(w)*z)) - page.x
-	page.h = int(math.Floor(y0+float64(h)*z)) - page.y
-	shadow.x, shadow.y = int(math.Floor(float64(r.x)*z)), int(math.Floor(float64(r.y)*z))
-	shadow.w = int(math.Ceil(float64(r.x+r.w)*z)) - shadow.x
-	shadow.h = int(math.Ceil(float64(r.y+r.h)*z)) - shadow.y
-	page.x, page.y, shadow.x, shadow.y = page.x+dx, page.y+dy, shadow.x+dx, shadow.y+dy
-	return page, shadow
+	enclosing := func(x, y, w, h int) pdfRect {
+		x0, y0 := int(math.Floor(float64(x)*z)), int(math.Floor(float64(y)*z))
+		x1, y1 := int(math.Ceil(float64(x+w)*z)), int(math.Ceil(float64(y+h)*z))
+		return pdfRect{x0 + dx, y0 + dy, x1 - x0, y1 - y0}
+	}
+	page = enclosing(r.x+pdfInsetL, r.y+pdfInsetT, w, h)
+	shadow = enclosing(r.x, r.y, r.w, r.h)
+	in := func(n int) int { return int(math.Ceil(float64(n) * z)) }
+	show = shadow
+	show.x, show.y = show.x+in(pdfInsetL), show.y+in(pdfInsetT)
+	show.w -= in(pdfInsetL) + in(pdfInsetR)
+	show.h -= in(pdfInsetT) + in(pdfInsetB)
+	x0, y0 := max(show.x, page.x), max(show.y, page.y)
+	x1, y1 := min(show.x+show.w, page.x+page.w), min(show.y+show.h, page.y+page.h)
+	show = pdfRect{x0, y0, max(0, x1-x0), max(0, y1-y0)}
+	return page, shadow, show
 }
 
 // Paint draws the view onto s, sized to it: the background, then each
@@ -420,16 +429,16 @@ func (v *PDFView) Paint(s *canvas.Surface) {
 	}
 	v.clock++
 	for i := range v.rect {
-		page, shadow := v.pageBox(i)
+		page, shadow, show := v.pageBox(i)
 		if shadow.y >= s.H {
 			break
 		}
 		if shadow.y+shadow.h <= 0 || shadow.x >= s.W || shadow.x+shadow.w <= 0 {
 			continue
 		}
-		v.shadow(pix, stride, s.W, s.H, page, shadow)
-		v.drawPage(i, pix, stride, s.W, s.H, page)
-		v.highlight(i, pix, stride, s.W, s.H, page)
+		v.shadow(pix, stride, s.W, s.H, show, shadow)
+		v.drawPage(i, pix, stride, s.W, s.H, page, show)
+		v.highlight(i, pix, stride, s.W, s.H, show)
 	}
 	s.Drew()
 }
@@ -463,10 +472,10 @@ func (v *PDFView) shadow(pix []byte, stride, w, h int, pg, sh pdfRect) {
 
 // drawPage copies page i, drawn at the zoom, into its box pg in the
 // view, drawing what is not drawn yet.
-func (v *PDFView) drawPage(i int, pix []byte, stride, w, h int, pg pdfRect) {
-	// The part of the page in view, in the page's pixels.
-	x0, y0 := max(0, -pg.x), max(0, -pg.y)
-	x1, y1 := min(pg.w, w-pg.x), min(pg.h, h-pg.y)
+func (v *PDFView) drawPage(i int, pix []byte, stride, w, h int, pg, show pdfRect) {
+	// The part of the page that shows in view, in the page's pixels.
+	x0, y0 := max(0, -pg.x, show.x-pg.x), max(0, -pg.y, show.y-pg.y)
+	x1, y1 := min(pg.w, w-pg.x, show.x+show.w-pg.x), min(pg.h, h-pg.y, show.y+show.h-pg.y)
 	if x1 <= x0 || y1 <= y0 {
 		return
 	}
@@ -607,7 +616,7 @@ func (v *PDFView) text(i int) *pdf.PageText {
 // turned by its own rotation but not the view's), and toView the other
 // way.
 func (v *PDFView) toPage(i int, x, y float64) (float64, float64, bool) {
-	pg, _ := v.pageBox(i)
+	pg, _, _ := v.pageBox(i)
 	if pg.w == 0 || pg.h == 0 {
 		return 0, 0, false
 	}
@@ -624,7 +633,7 @@ func (v *PDFView) toPage(i int, x, y float64) (float64, float64, bool) {
 }
 
 func (v *PDFView) toView(i int, x, y float64) (float64, float64) {
-	pg, _ := v.pageBox(i)
+	pg, _, _ := v.pageBox(i)
 	u, w := x/v.pt[i][0], y/v.pt[i][1]
 	switch v.rot {
 	case 1:
@@ -643,7 +652,7 @@ func (v *PDFView) toView(i int, x, y float64) (float64, float64) {
 func (v *PDFView) pageAt(x, y float64) (int, bool) {
 	best, dist := -1, math.Inf(1)
 	for i := range v.rect {
-		pg, sh := v.pageBox(i)
+		_, sh, pg := v.pageBox(i)
 		if x >= float64(pg.x) && x < float64(pg.x+pg.w) && y >= float64(pg.y) && y < float64(pg.y+pg.h) {
 			return i, true
 		}
@@ -734,7 +743,7 @@ func (v *PDFView) Follow(l pdf.Link) {
 		save := v.zoom
 		v.zoom = 1
 		ox, oy := v.toView(l.Page, px, py)
-		pg, _ := v.pageBox(l.Page)
+		pg, _, _ := v.pageBox(l.Page)
 		v.zoom = save
 		ox, oy = ox-float64(pg.x), oy-float64(pg.y)
 		if math.IsNaN(x) {
@@ -885,8 +894,9 @@ func (v *PDFView) SelectedText() string {
 }
 
 // highlight darkens what is selected of page i, and the current match of
-// a find, in its box pg, multiplying it by Chrome's PDF selection color.
-func (v *PDFView) highlight(i int, pix []byte, stride, w, h int, pg pdfRect) {
+// a find, in the part show of it that shows, multiplying it by Chrome's
+// PDF selection color.
+func (v *PDFView) highlight(i int, pix []byte, stride, w, h int, show pdfRect) {
 	spans := [2][2]int{{-1, -1}, {-1, -1}}
 	if p0, i0, p1, i1, ok := v.span(); ok && i >= p0 && i <= p1 {
 		a, z := 0, math.MaxInt
@@ -910,8 +920,8 @@ func (v *PDFView) highlight(i int, pix []byte, stride, w, h int, pg pdfRect) {
 			continue
 		}
 		for _, r := range v.lineRects(i, t, s[0], min(s[1], len(t.Chars)-1)) {
-			x0, y0 := max(r.x, pg.x, 0), max(r.y, pg.y, 0)
-			x1, y1 := min(r.x+r.w, pg.x+pg.w, w), min(r.y+r.h, pg.y+pg.h, h)
+			x0, y0 := max(r.x, show.x, 0), max(r.y, show.y, 0)
+			x1, y1 := min(r.x+r.w, show.x+show.w, w), min(r.y+r.h, show.y+show.h, h)
 			for y := y0; y < y1; y++ {
 				row := pix[y*stride:]
 				for x := x0; x < x1; x++ {

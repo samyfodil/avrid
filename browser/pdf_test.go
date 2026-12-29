@@ -241,9 +241,10 @@ func TestPDFHook(t *testing.T) {
 
 // TestPDFViewerChrome shows multi.pdf in a tab at 800×600, scrolls it with
 // the wheel, selects and copies text by dragging over it, steps its zoom
-// and pages with keys, and shows it in a 500×250 iframe, comparing the
-// viewer with Chrome 143's (pdf-notes/tools/cdpv.mjs drove Chrome the
-// same way): its toolbar's fields, the text copied, and screenshots.
+// and pages with keys, and shows it in a 500×250 iframe and in tabs of
+// 600×500 and 380×400, comparing the viewer with Chrome 143's
+// (pdf-notes/tools/cdpv.mjs drove Chrome the same way): its toolbar's
+// fields, the text copied, and screenshots.
 func TestPDFViewerChrome(t *testing.T) {
 	srv := pdfServer(t)
 	defer srv.Close()
@@ -323,6 +324,34 @@ func TestPDFViewerChrome(t *testing.T) {
 		t.Fatal(err)
 	}
 	shot("chrome-viewer-frame.png")
+	// Narrower, the toolbar drops the title and zoom field, then the
+	// sidebar and fit button, then all but its end, as Chrome's does.
+	for _, c := range []struct {
+		w, h       int
+		want, file string
+	}{
+		{600, 500, `"1,5,28%,5,1,Fit to page"`, "chrome-viewer-600.png"},
+		{380, 400, `"1,5,36%,5,1,Fit to page"`, "chrome-viewer-380.png"},
+	} {
+		p := newAutomatedOn(t, ContextOptions{Width: c.w, Height: c.h}, srv)
+		if _, err := p.Goto(ctx, srv.URL+"/multi.pdf", GotoOptions{}); err != nil {
+			t.Fatal(err)
+		}
+		viewer := p.Locator("embed").ContentFrame()
+		v, err := viewer.Evaluate(ctx, `[pageSelector.value, pagelength.textContent, zoom.value, document.querySelectorAll('.thumb').length,
+			document.querySelector('.thumb.active .pn').textContent, fit.title].join()`, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if string(v) != c.want {
+			t.Errorf("%dx%d: fields %s, want %s", c.w, c.h, v, c.want)
+		}
+		b, err := p.Screenshot(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		pdfShotLike(t, b, "testdata/pdf/"+c.file)
+	}
 }
 
 // pdfShotLike compares screenshot b with Chrome's, file want, in
