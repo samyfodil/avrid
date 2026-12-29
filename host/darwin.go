@@ -86,8 +86,7 @@ func loadCocoa() error {
 		if err := loadRuntime(); err != nil {
 			return err
 		}
-		pool := send(class("NSAutoreleasePool"), "new")
-		defer send(pool, "drain")
+		defer newPool().drain()
 		cocoa.app = send(class("NSApplication"), "sharedApplication")
 		// A regular app, with a Dock icon, which gets the keyboard.
 		send(cocoa.app, "setActivationPolicy:", 0)
@@ -204,6 +203,31 @@ func sel(name string) uintptr {
 	return s
 }
 
+// An autoreleasePool is an NSAutoreleasePool, its goroutine kept on the
+// thread it was made on until it is drained: the runtime keeps a stack of
+// pools for each thread, and one drained on another thread, or out of
+// turn with one another goroutine made there, crashes the process.
+type autoreleasePool uintptr
+
+// newPool makes a pool for the calling goroutine, on any thread, for
+// defer newPool().drain().
+func newPool() autoreleasePool {
+	runtime.LockOSThread()
+	return autoreleasePool(send(class("NSAutoreleasePool"), "new"))
+}
+
+func (p autoreleasePool) drain() {
+	send(uintptr(p), "drain")
+	runtime.UnlockOSThread()
+}
+
+// onThread runs fn in a pool of its own, for the calls that come from any
+// goroutine.
+func onThread(fn func()) {
+	defer newPool().drain()
+	fn()
+}
+
 // send sends the message selector to obj with integer or pointer args.
 func send(obj uintptr, selector string, args ...uintptr) uintptr {
 	s := sel(selector)
@@ -308,8 +332,7 @@ func openCocoa(opt Options) (*cocoaWindow, error) {
 		return nil, err
 	}
 	title, width, height := opt.Title, opt.Width, opt.Height
-	pool := send(class("NSAutoreleasePool"), "new")
-	defer send(pool, "drain")
+	defer newPool().drain()
 	r := rect{Size: point{float64(width), float64(height)}}
 	// Titled, closable, miniaturizable and resizable, buffered; frameless,
 	// with the content view under the title bar too.
@@ -352,8 +375,7 @@ func openCocoa(opt Options) (*cocoaWindow, error) {
 }
 
 func (w *cocoaWindow) poll(timeout time.Duration, into []Event) []Event {
-	pool := send(class("NSAutoreleasePool"), "new")
-	defer send(pool, "drain")
+	defer newPool().drain()
 	runMainJobs()
 	into = append(into, w.pending...)
 	w.pending = w.pending[:0]
@@ -565,8 +587,7 @@ func (w *cocoaWindow) show(img *image.RGBA, at image.Point) error {
 	if ww <= 0 || wh <= 0 {
 		return nil
 	}
-	pool := send(class("NSAutoreleasePool"), "new")
-	defer send(pool, "drain")
+	defer newPool().drain()
 	// RGB with the fourth byte skipped.
 	const info = 5
 	ctx := cocoa.bitmapContext(nil, uint64(ww), uint64(wh), 8, uint64(4*ww), cocoa.colorSpace, info)
@@ -598,8 +619,7 @@ func (w *cocoaWindow) show(img *image.RGBA, at image.Point) error {
 }
 
 func (w *cocoaWindow) setTitle(title string) error {
-	pool := send(class("NSAutoreleasePool"), "new")
-	defer send(pool, "drain")
+	defer newPool().drain()
 	send(w.win, "setTitle:", nsString(title))
 	return nil
 }
@@ -609,8 +629,7 @@ func (w *cocoaWindow) setTitle(title string) error {
 // dockIcon px across, the size the Dock magnifies it to on a Retina
 // display, so a larger one is scaled down to that before it is encoded.
 func (w *cocoaWindow) setIcon(img *image.NRGBA) error {
-	pool := send(class("NSAutoreleasePool"), "new")
-	defer send(pool, "drain")
+	defer newPool().drain()
 	if img == nil {
 		send(cocoa.app, "setApplicationIconImage:", 0)
 		return nil
@@ -836,8 +855,7 @@ func (w *cocoaWindow) handle() (Handle, error) {
 		return Handle{}, errors.New("window: closed")
 	}
 	if w.metal == 0 {
-		pool := send(class("NSAutoreleasePool"), "new")
-		defer send(pool, "drain")
+		defer newPool().drain()
 		l := send(class("CAMetalLayer"), "layer")
 		if l == 0 {
 			return Handle{}, errors.New("window: no CAMetalLayer")

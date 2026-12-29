@@ -2,11 +2,16 @@
 
 package host
 
-// Dark reports whether macOS is set to its dark appearance.
+// Dark reports whether macOS is set to its dark appearance. It may be
+// called from any goroutine.
 func Dark() bool {
-	if loadCocoa() != nil {
+	if loadRuntime() != nil {
 		return false
 	}
-	d := send(class("NSUserDefaults"), "standardUserDefaults")
-	return goString(send(d, "stringForKey:", nsString("AppleInterfaceStyle"))) == "Dark"
+	dark := false
+	onThread(func() {
+		d := send(class("NSUserDefaults"), "standardUserDefaults")
+		dark = goString(send(d, "stringForKey:", nsString("AppleInterfaceStyle"))) == "Dark"
+	})
+	return dark
 }

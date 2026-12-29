@@ -2,7 +2,6 @@ package host
 
 import (
 	"errors"
-	"runtime"
 	"unsafe"
 )
 
@@ -13,16 +12,6 @@ const (
 	pbHTML = "public.html"
 	pbPNG  = "public.png"
 )
-
-// onThread runs fn on one thread, in an autorelease pool of its own, as
-// the clipboard's calls come from any goroutine.
-func onThread(fn func()) {
-	runtime.LockOSThread()
-	defer runtime.UnlockOSThread()
-	pool := send(class("NSAutoreleasePool"), "new")
-	defer send(pool, "drain")
-	fn()
-}
 
 func sysClipboard() (clipData, error) {
 	if err := loadRuntime(); err != nil {

@@ -22,8 +22,7 @@ func newTray(t *Tray, opt TrayOptions, icon *image.NRGBA) (trayBackend, error) {
 	if err := loadCocoa(); err != nil {
 		return nil, err
 	}
-	pool := send(class("NSAutoreleasePool"), "new")
-	defer send(pool, "drain")
+	defer newPool().drain()
 	menuTarget()
 	bar := send(class("NSStatusBar"), "systemStatusBar")
 	const variableLength = -1.0
@@ -46,8 +45,7 @@ func newTray(t *Tray, opt TrayOptions, icon *image.NRGBA) (trayBackend, error) {
 // setIcon gives the button img at the menu bar's 18-point size, which
 // its pixels show at two to a point on a Retina screen.
 func (b *cocoaTray) setIcon(icon *image.NRGBA) error {
-	pool := send(class("NSAutoreleasePool"), "new")
-	defer send(pool, "drain")
+	defer newPool().drain()
 	img, err := nsImage(scaleIcon(icon, 36, 36))
 	if err != nil {
 		return err
@@ -74,8 +72,7 @@ func nsImage(img *image.NRGBA) (uintptr, error) {
 }
 
 func (b *cocoaTray) setTooltip(text string) error {
-	pool := send(class("NSAutoreleasePool"), "new")
-	defer send(pool, "drain")
+	defer newPool().drain()
 	send(b.button, "setToolTip:", nsString(text))
 	return nil
 }
@@ -83,8 +80,7 @@ func (b *cocoaTray) setTooltip(text string) error {
 // setMenu gives the status item a menu, which a click shows, or none, a
 // click then calling OnClick.
 func (b *cocoaTray) setMenu(items []MenuItem) error {
-	pool := send(class("NSAutoreleasePool"), "new")
-	defer send(pool, "drain")
+	defer newPool().drain()
 	if b.menu != 0 {
 		forgetItems(b)
 		send(b.menu, "release")
@@ -108,8 +104,7 @@ func (b *cocoaTray) close() error {
 	if b.item == 0 {
 		return nil
 	}
-	pool := send(class("NSAutoreleasePool"), "new")
-	defer send(pool, "drain")
+	defer newPool().drain()
 	send(send(class("NSStatusBar"), "systemStatusBar"), "removeStatusItem:", b.item)
 	if b.menu != 0 {
 		forgetItems(b)

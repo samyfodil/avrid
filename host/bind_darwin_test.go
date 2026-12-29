@@ -14,8 +14,7 @@ func TestCocoaBindings(t *testing.T) {
 	if err := loadRuntime(); err != nil {
 		t.Fatal(err)
 	}
-	pool := send(class("NSAutoreleasePool"), "new")
-	defer send(pool, "drain")
+	defer newPool().drain()
 
 	if s := goString(nsString("avrid é")); s != "avrid é" {
 		t.Errorf("NSString round trip: %q", s)

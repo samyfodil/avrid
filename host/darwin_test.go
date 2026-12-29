@@ -62,8 +62,7 @@ func TestCocoaShared(t *testing.T) {
 		defer b.Close()
 		win := b.b.(*cocoaWindow).win
 		checkShared(t, a, b, MouseDown, func() {
-			pool := send(class("NSAutoreleasePool"), "new")
-			defer send(pool, "drain")
+			defer newPool().drain()
 			ev := cocoa.sendMouseEvent(class("NSEvent"), sel("mouseEventWithType:location:modifierFlags:timestamp:windowNumber:context:eventNumber:clickCount:pressure:"),
 				1, point{10, 30}, 0, 0, uint64(send(win, "windowNumber")), 0, 0, 1, 1)
 			send(cocoa.app, "postEvent:atStart:", ev, 0)
@@ -96,8 +95,7 @@ func TestCocoaMenu(t *testing.T) {
 			t.Error(err)
 			return
 		}
-		pool := send(class("NSAutoreleasePool"), "new")
-		defer send(pool, "drain")
+		defer newPool().drain()
 		if send(cocoa.app, "mainMenu") != b.menu {
 			t.Error("the window's menu bar is not AppKit's")
 		}
@@ -145,8 +143,7 @@ func TestCocoaTray(t *testing.T) {
 		}
 		defer tray.Close()
 		b := tray.b.(*cocoaTray)
-		pool := send(class("NSAutoreleasePool"), "new")
-		defer send(pool, "drain")
+		defer newPool().drain()
 		if send(b.button, "image") == 0 {
 			t.Error("no image")
 		}
@@ -329,8 +326,7 @@ func testCocoaDrop(t *testing.T) {
 		return
 	}
 	defer w.close()
-	pool := send(class("NSAutoreleasePool"), "new")
-	defer send(pool, "drain")
+	defer newPool().drain()
 	paths := []string{"/tmp/a b.png", "/usr/bin/true"}
 	urls := send(class("NSMutableArray"), "array")
 	for _, p := range paths {
@@ -627,8 +623,7 @@ func TestCocoaIcon(t *testing.T) {
 			t.Error(err)
 			return
 		}
-		pool := send(class("NSAutoreleasePool"), "new")
-		defer send(pool, "drain")
+		defer newPool().drain()
 		icon := send(cocoa.app, "applicationIconImage")
 		if size := sendSize(icon, "size"); size != (point{40, 40}) {
 			t.Errorf("the app's icon is %v", size)
@@ -679,8 +674,7 @@ func testCocoaDragOut(t *testing.T) {
 	}
 	defer w.close()
 	w.poll(50*time.Millisecond, nil)
-	pool := send(class("NSAutoreleasePool"), "new")
-	defer send(pool, "drain")
+	defer newPool().drain()
 	const leftMouseDown = 1
 	e := cocoa.sendMouseEvent(class("NSEvent"), sel("mouseEventWithType:location:modifierFlags:timestamp:windowNumber:context:eventNumber:clickCount:pressure:"),
 		leftMouseDown, point{10, 10}, 0, 0, uint64(send(w.win, "windowNumber")), 0, 0, 1, 1)

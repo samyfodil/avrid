@@ -37,8 +37,7 @@ func menuTarget() {
 // has the keyboard. Its items show their shortcuts; the keys themselves
 // never reach AppKit's menus, as poll takes them.
 func (w *cocoaWindow) setMenu(items []MenuItem) error {
-	pool := send(class("NSAutoreleasePool"), "new")
-	defer send(pool, "drain")
+	defer newPool().drain()
 	w.dropMenu()
 	if len(items) == 0 {
 		return nil

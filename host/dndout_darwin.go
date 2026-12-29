@@ -33,8 +33,7 @@ func (w *cocoaWindow) dragOut(o offer, ops int) error {
 // beginDrag begins the dragging session of dragOut from the press w.down
 // is, returning it, 0 if AppKit began none.
 func (w *cocoaWindow) beginDrag(o offer, ops int) uintptr {
-	pool := send(class("NSAutoreleasePool"), "new")
-	defer send(pool, "drain")
+	defer newPool().drain()
 	set := func(item uintptr, v, typ string) { send(item, "setString:forType:", nsString(v), nsString(typ)) }
 	var writers []uintptr
 	if o.hasText || o.url != "" || o.hasHTML {

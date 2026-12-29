@@ -135,10 +135,11 @@ func dragPerformed(self, _, sender uintptr) uintptr {
 }
 
 // wake posts an event for nextEvent to return with, so that a poll
-// waiting for one returns what the dragging callbacks queued.
+// waiting for one returns what the dragging callbacks queued. It is called
+// from any goroutine, as Window.Wake is: postEvent:atStart: may be sent
+// on any thread.
 func wake() {
-	pool := send(class("NSAutoreleasePool"), "new")
-	defer send(pool, "drain")
+	defer newPool().drain()
 	const applicationDefined = 15
 	e := cocoa.sendOtherEvent(class("NSEvent"), sel("otherEventWithType:location:modifierFlags:timestamp:windowNumber:context:subtype:data1:data2:"),
 		applicationDefined, point{}, 0, 0, 0, 0, 0, 0, 0)
