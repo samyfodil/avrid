@@ -12,6 +12,7 @@ import (
 	"github.com/samyfodil/avrid/dom"
 	"github.com/samyfodil/avrid/font"
 	"github.com/samyfodil/avrid/layout"
+	"github.com/samyfodil/avrid/style"
 )
 
 // fieldSel is the selection of a text field, which it keeps while it is
@@ -399,6 +400,19 @@ func lineStop(stops []layout.Stop, off int, dir int, x float64, end bool) (int, 
 	return int(stops[best].Off), true
 }
 
+// selectionRTL reports whether selection [a, b) of text field t runs
+// right to left: its text does if at both ends it does, or else the
+// field does (rtl).
+func (p *Page) selectionRTL(t Node, a, b int, rtl bool) bool {
+	stops := p.stops(t)
+	sa, ok := stopOf(stops, a)
+	sb, okb := stopOf(stops, b)
+	if ok && okb && sa.RTL == sb.RTL {
+		return sa.RTL
+	}
+	return rtl
+}
+
 // moveCaret moves the caret of text field t for key, a key that moves
 // it, as Chrome does: with Shift it extends the selection, without it a
 // selection collapses; with Ctrl it moves by words.
@@ -416,23 +430,31 @@ func (p *Page) moveCaret(t Node, key string, m Mods) {
 	}
 	area := p.doc.IsHTML(t.ref(), dom.TagTextarea)
 	switch key {
-	case "ArrowLeft":
+	case "ArrowLeft", "ArrowRight":
+		// Blink's SelectionModifier moves the caret a character or word
+		// on in the field's direction, ArrowLeft forward right to left;
+		// a selection collapses to the end that is on the key's side in
+		// the direction of its text (DirectionOfSelection).
+		left := key == "ArrowLeft"
+		rtl := false
+		if st := p.styleOf(t.ref()); st != 0 {
+			rtl = style.Get(p.mem, st).RTL()
+		}
+		forward := left == rtl
 		switch {
 		case a != b && !m.Shift:
 			caret = a
+			if left == p.selectionRTL(t, a, b, rtl) {
+				caret = b
+			}
+		case m.Ctrl && forward:
+			caret = wordAfter(v, caret)
 		case m.Ctrl:
 			caret = wordBefore(v, caret)
+		case forward:
+			caret = font.GraphemeAfter(v, caret)
 		default:
 			caret = font.GraphemeBefore(v, caret)
-		}
-	case "ArrowRight":
-		switch {
-		case a != b && !m.Shift:
-			caret = b
-		case m.Ctrl:
-			caret = wordAfter(v, caret)
-		default:
-			caret = font.GraphemeAfter(v, caret)
 		}
 	case "Home", "End":
 		end := key == "End"

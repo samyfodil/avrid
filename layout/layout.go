@@ -33,10 +33,11 @@ type engine struct {
 	docTop    float32             // the line box's top
 	docH      float32             // and height
 	selPens   pagemem.Vec[selPen]
-	selRuns   pagemem.Vec[selRun] // the text nodes of the focused text area
-	selOrigin [2]float32          // the focused field's border box corner, which stops are from
-	selBottom float32             // the bottom of the focused text area's last line
-	selBase   float32             // and its baseline below its top
+	selRuns   pagemem.Vec[selRun]   // the text nodes of the focused text area
+	selClips  pagemem.Vec[[4]int32] // the highlight clipping each selected fragment of its line being placed
+	selOrigin [2]float32            // the focused field's border box corner, which stops are from
+	selBottom float32               // the bottom of the focused text area's last line
+	selBase   float32               // and its baseline below its top
 	stickies  pagemem.Vec[sticky]
 	// imageMasks are the coverage masks the SVG images drawn draw, each
 	// with its image's number from 1, which an opacity blends as Chrome
@@ -251,6 +252,8 @@ type engine struct {
 	bunits                         pagemem.Vec[bidiUnit]
 	funits                         pagemem.Vec[bidiUnit] // a text field's value's units
 	fspans                         pagemem.Vec[fieldSpan]
+	fboxes                         pagemem.Vec[fieldBox] // where its runs are, laid out with a caret
+	fpens                          pagemem.Vec[selPen]   // and their caret pens
 	bseq                           pagemem.Vec[bidiUnit] // an isolating run sequence's units
 	bidx                           pagemem.Vec[int32]    // their indices in bunits
 	bopen                          pagemem.Vec[int32]    // the inline boxes open around a paragraph's units

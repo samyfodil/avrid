@@ -35,10 +35,12 @@ type Selection struct {
 
 // Stop is where the caret is drawn before byte Off of the focused text
 // field's value: its left edge X and top Y from the corner of the
-// field's border box, H high.
+// field's border box, H high. RTL is set where the text it is in runs
+// right to left.
 type Stop struct {
 	Off     int32
 	X, Y, H float32
+	RTL     bool
 }
 
 // selPen is the caret's x before byte off of a run of text.
@@ -218,6 +220,14 @@ func (e *engine) stop(off int32, x, y, h float32, brk bool) {
 	}
 }
 
+// stopDir marks the stop recorded last as in text that runs right to
+// left if rtl.
+func (e *engine) stopDir(rtl bool) {
+	if !e.dry {
+		e.list.Stops.At(e.list.Stops.Len() - 1).RTL = rtl
+	}
+}
+
 // caretStop is the stop the caret is drawn at before byte off: the last
 // one recorded there, as the caret at a line's wrap is at the start of
 // the next line, or the last before it.
@@ -259,37 +269,22 @@ func (e *engine) inputSel(n dom.Ref, t, value []byte, ts *style.Style, cx, cw, b
 		}
 		fromValue = func(o int32) int32 { return 3 * int32(utf8.RuneCount(value[:min(int(o), len(value))])) }
 	}
-	cls := t
-	if value != nil {
-		cls = value
+	// The line is laid out in the runs the bidi algorithm makes of it, a
+	// password's of its bullets, in the field's direction.
+	rtl := ts.RTL()
+	sp := e.fieldSpans(t, rtl)
+	one := [1]fieldSpan{{0, uint32(len(t)), 0}}
+	if sp == nil {
+		sp = one[:]
 	}
-	rtlRun, ends, _ := fieldRun(cls, ts.RTL())
-	pens := e.pensOf(t, ts, 0, rtlRun, 0)
-	var w float32
-	for _, p := range pens {
-		w = max(w, p.x)
-	}
-	w = ceil64(w)
+	w := ceil64(e.fieldLine(t, sp, ts))
 	o := fieldAlign(ts, cw, w)
-	// at is the caret's x before byte off of t, from the line's start;
-	// Blink puts it at the line's start and end at the ends of a left to
-	// right run in a right-to-left field.
-	at := func(off int32) float32 {
-		switch {
-		case !ends:
-		case off == 0:
-			return w
-		case off == int32(len(t)):
-			return 0
-		}
-		return penAt(pens, off)
-	}
-	cl := caretLeft(ts, cw, o, w, o+at(fromValue(sel.Caret)))
+	cl := caretLeft(ts, cw, o, w, o+e.fieldCaretX(sp, fromValue(sel.Caret), rtl))
 	// The line scrolls as far as it overflows the box, an overflowing
 	// right-to-left one from its end, to bring the caret into view if the
 	// selection says to reveal it.
 	lo, hi := float32(0), max(float32(math.Round(float64(o+w-cw))), 0)
-	if ts.RTL() {
+	if rtl {
 		lo, hi = min(-float32(math.Round(float64(-o))), 0), 0
 	}
 	scroll := min(max(sel.Scroll, lo), hi)
@@ -306,16 +301,27 @@ func (e *engine) inputSel(n dom.Ref, t, value []byte, ts *style.Style, cx, cw, b
 		e.list.Scroll = scroll
 	}
 	x := cx + o - scroll
-	for _, p := range pens {
-		e.stop(toValue(p.off), x+at(p.off), caret[0], caret[1], false)
+	for _, p := range e.fpens.Slice() {
+		k, o := fieldCaret(sp, uint32(p.off), rtl)
+		e.stop(toValue(p.off), x+penAt(e.runPens(k), int32(o)), caret[0], caret[1], false)
+		e.stopDir(sp[k].level&1 != 0)
 	}
+	// Each run paints its part of the selection, as Blink paints a text
+	// fragment's.
 	a, z := fromValue(sel.Start), fromValue(sel.End)
-	if a < z {
-		pa, pz := penAt(pens, a), penAt(pens, z)
-		r := e.highlight(x+min(pa, pz), x+max(pa, pz), lineTop, lh)
-		e.selGlyphs(t, ts, x, b, rtlRun, 0, a, z, r)
-	} else {
-		e.textDir(t, ts, x, b, rtlRun, 0)
+	for k, r := range sp {
+		seg, bx, odd := t[r.lo:r.hi], x+e.fboxes.At(k).x, r.level&1 != 0
+		if lo, hi := max(a, int32(r.lo)), min(z, int32(r.hi)); lo < hi {
+			// Blink's FragmentItem::LocalRect widens it to LayoutUnits
+			// in the fragment.
+			pens, rx := e.runPens(k), e.fboxes.At(k).x
+			pa, pz := penAt(pens, lo)-rx, penAt(pens, hi)-rx
+			rx += x
+			rect := e.highlight(rx+floor64(min(pa, pz)), rx+ceil64(max(pa, pz)), lineTop, lh)
+			e.selGlyphs(seg, ts, bx, b, odd, 0, lo-int32(r.lo), hi-int32(r.lo), rect)
+		} else {
+			e.textDir(seg, ts, bx, b, odd, 0)
+		}
 	}
 	if sel.Start == sel.End && e.editing(n) {
 		e.caret(ts, cx+cl-scroll, caret[0], caret[1])
@@ -372,20 +378,29 @@ func (e *engine) fragSel(f *frag, in bool) (a, b int32, ok bool) {
 }
 
 // lineSel records the caret stops of line l of the focused text area,
-// its fragments placed from dx on baseline exact, its box from top, h
-// high, and fills its part of the selection's highlight, which a
-// selected forced break at its end widens by a space. It returns the
-// highlight's rectangle, less the break's, which the text's selected
-// glyphs are clipped to.
-func (e *engine) lineSel(l *liner, frags []frag, dx, exact, top, h float32) [4]int32 {
+// its fragments placed from dx on baseline exact in a paragraph of
+// direction rtl, its box from top, h high, and fills its part of the
+// selection's highlight, which a selected forced break at its end widens
+// by a space. Each fragment's highlight rectangle, less the break's,
+// which its selected glyphs are clipped to, is in the engine's selClips.
+func (e *engine) lineSel(l *liner, frags []frag, dx, exact, top, h float32, rtl bool) {
 	sel := &e.sel
-	x0, x1 := float32(negInf), float32(negInf)
-	grow := func(a, b float32) {
-		if x0 == negInf {
-			x0, x1 = a, b
-			return
-		}
-		x0, x1 = min(x0, a), max(x1, b)
+	if e.fboxes.Cap() == 0 {
+		e.fboxes = pagemem.NewVec[fieldBox](e.scratch, 8)
+		e.fpens = pagemem.NewVec[selPen](e.scratch, 64)
+	}
+	if e.fspans.Cap() == 0 {
+		e.fspans = pagemem.NewVec[fieldSpan](e.scratch, 8)
+	}
+	if e.selClips.Cap() == 0 {
+		e.selClips = pagemem.NewVec[[4]int32](e.scratch, 64)
+	}
+	e.fboxes.Truncate(0)
+	e.fpens.Truncate(0)
+	e.fspans.Truncate(0)
+	e.selClips.Truncate(0)
+	for range frags {
+		e.selClips.Push([4]int32{})
 	}
 	end := dx
 	for i := range frags {
@@ -396,23 +411,71 @@ func (e *engine) lineSel(l *liner, frags []frag, dx, exact, top, h float32) [4]i
 		}
 		fx := dx + f.x
 		end = max(end, fx+f.w)
-		var pens []selPen
+		p0 := int32(e.fpens.Len())
 		if f.kind == itemWord {
-			pens = e.pensOf(e.bytes(f.text, f.n), e.style(f.style), fx, f.level&1 != 0, f.ctx)
-		} else {
-			e.resetPens()
-			for k := int32(0); k <= hi-lo; k++ {
-				e.selPens.Push(selPen{k, fx + f.w*float32(k)/float32(hi-lo)})
+			for _, p := range e.pensOf(e.bytes(f.text, f.n), e.style(f.style), fx, f.level&1 != 0, f.ctx) {
+				e.fpens.Push(selPen{lo + p.off, p.x})
 			}
-			pens = e.selPens.Slice()
+		} else {
+			for k := int32(0); k <= hi-lo; k++ {
+				dx := f.w * float32(k) / float32(hi-lo)
+				if f.level&1 != 0 {
+					dx = f.w - dx
+				}
+				e.fpens.Push(selPen{lo + k, fx + dx})
+			}
 		}
-		ct, ch := e.caretBox(e.style(f.style), exact)
-		for _, p := range pens {
-			e.stop(lo+p.off, p.x, ct, ch, false)
+		e.fspans.Push(fieldSpan{uint32(lo), uint32(hi), f.level})
+		e.fboxes.Push(fieldBox{fx, p0, int32(e.fpens.Len()), int32(i)})
+	}
+	// The caret at each offset is where it is in a text field's line of
+	// the same runs, its fragments
+	// in visual order.
+	sp, bs := e.fspans.Slice(), e.fboxes.Slice()
+	for i := 1; i < len(bs); i++ {
+		for j := i; j > 0 && bs[j].x < bs[j-1].x; j-- {
+			bs[j], bs[j-1] = bs[j-1], bs[j]
+			sp[j], sp[j-1] = sp[j-1], sp[j]
 		}
-		if a, b, ok := e.selSpan(lo, hi); ok {
-			pa, pb := penAt(pens, a), penAt(pens, b)
-			grow(min(pa, pb), max(pa, pb))
+	}
+	for _, p := range e.fpens.Slice() {
+		k, o := fieldCaret(sp, uint32(p.off), rtl)
+		ct, ch := e.caretBox(e.style(frags[e.fboxes.At(k).i].style), exact)
+		e.stop(p.off, penAt(e.runPens(k), int32(o)), ct, ch, false)
+		e.stopDir(sp[k].level&1 != 0)
+	}
+	// Each fragment paints its part of the selection, in LayoutUnits
+	// from the left of the run of its level it is in, as Blink's
+	// FragmentItem::LocalRect gives it for the run's item; parts that
+	// meet paint as one.
+	x0, x1, from := float32(negInf), float32(negInf), 0
+	flush := func(to int) {
+		if x0 == negInf || x0 >= x1 {
+			return
+		}
+		r := e.highlight(x0, x1, top, h)
+		for k := from; k < min(to, len(bs)); k++ {
+			*e.selClips.At(int(bs[k].i)) = r
+		}
+	}
+	grow := func(k int, a, b float32) {
+		if x0 != negInf && a <= x1 && b >= x0 {
+			x0, x1 = min(x0, a), max(x1, b)
+			return
+		}
+		flush(k)
+		x0, x1, from = a, b, k
+	}
+	for k, r := range sp {
+		if a, b, ok := e.selSpan(int32(r.lo), int32(r.hi)); ok {
+			left := k
+			for left > 0 && sp[left-1].level == r.level {
+				left--
+			}
+			rx := bs[left].x
+			pens := e.runPens(k)
+			pa, pb := penAt(pens, int32(r.lo)+a)-rx, penAt(pens, int32(r.lo)+b)-rx
+			grow(k, rx+floor64(min(pa, pb)), rx+ceil64(max(pa, pb)))
 		}
 	}
 	spaced := false
@@ -434,12 +497,12 @@ func (e *engine) lineSel(l *liner, frags []frag, dx, exact, top, h float32) [4]i
 			}
 			if a, b, ok := e.selSpan(lo, hi); ok {
 				pa, pb := penAt(pens, a), penAt(pens, b)
-				grow(min(pa, pb), max(pa, pb))
+				grow(len(bs), min(pa, pb), max(pa, pb))
 			}
 			end, spaced = pens[len(pens)-1].x, true
 		}
 	}
-	text := [2]float32{x0, x1}
+	flush(len(bs))
 	if l.brk != 0 {
 		it := e.items.At(int(l.brk - 1))
 		if o := e.selOffset(it.text); it.text != 0 && o >= 0 {
@@ -448,21 +511,12 @@ func (e *engine) lineSel(l *liner, frags []frag, dx, exact, top, h float32) [4]i
 				e.stop(o, end, ct, ch, true)
 			}
 			if sel.Start <= o && o < sel.End {
-				grow(end, end+e.spaceWidth(e.style(it.style)))
+				e.highlight(end, end+e.spaceWidth(e.style(it.style)), top, h)
 			}
 		}
 	}
 	e.selBottom = top + h
 	e.selBase = exact - top
-	if x0 == negInf || x0 >= x1 {
-		return [4]int32{}
-	}
-	r := e.highlight(x0, x1, top, h)
-	if text[0] == negInf {
-		return [4]int32{}
-	}
-	r[0], r[2] = snap(text[0]), snap(text[1])
-	return r
 }
 
 // areaSel starts laying out focused text area n, its border box's corner

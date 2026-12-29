@@ -765,20 +765,14 @@ func (e *engine) replacedBox(n dom.Ref, s *style.Style, avail float32) (w, h, as
 			ct = b - a
 		}
 		// Its line, or the placeholder's, is aligned in the box Blink's
-		// way, right to left if the bidi algorithm makes it one such run.
-		cls := text
-		if typ == "password" && e.hasValue(n) {
-			cls = d.Value(n)
-		}
-		rtlRun, _, one := fieldRun(cls, ts.RTL())
+		// way, in the runs the bidi algorithm makes of it in the field's
+		// direction.
 		line := func() {
-			if typ != "password" && (!one || ts.RTL()) {
-				if sp := e.fieldSpans(text, ts.RTL()); len(sp) > 1 {
-					e.fieldRuns(text, sp, &ts, ex, ew, b)
-					return
-				}
+			if sp := e.fieldSpans(text, ts.RTL()); len(sp) > 0 {
+				e.fieldRuns(text, sp, &ts, ex, ew, b)
+				return
 			}
-			e.textDir(text, &ts, ex+fieldAlign(&ts, ew, ceil64(e.measure(text, &ts))), b, rtlRun, 0)
+			e.text(text, &ts, ex+fieldAlign(&ts, ew, ceil64(e.measure(text, &ts))), b)
 		}
 		switch {
 		case !e.selField(n):

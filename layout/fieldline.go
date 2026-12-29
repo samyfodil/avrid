@@ -9,45 +9,122 @@ import (
 	"github.com/samyfodil/avrid/style"
 )
 
-// fieldRun is how the bidi algorithm lays out a text field's value t in a
-// field of direction rtl when it makes it a single run: right to left
-// (rtlRun), or left to right in a right-to-left field, where the caret at
-// its offsets 0 and len(t) is at the line's start and end (ends). ok is
-// false for text it splits into runs, which is drawn left to right.
-func fieldRun(t []byte, rtl bool) (rtlRun, ends, ok bool) {
-	var hasL, hasR, hasEN, hasAN bool
-	first, last := bON, bON
-	for i := 0; i < len(t); {
-		r, n := utf8.DecodeRune(t[i:])
-		if r >= 0x202a && r <= 0x202e || r >= 0x2066 && r <= 0x2069 {
-			return false, false, false
+// fieldCaret is the run of runs sp, as fieldSpans gives them in a field
+// of direction rtl, and the byte offset at one of its edges or in it, that
+// the caret before byte off of the value is drawn at, -1 if there are no
+// runs. The caret is in the run of the character after it, or at the end
+// in the last; at a run's edge it moves as Blink's
+// AdjustInlineCaretPositionForBidiText moves it: past a run of a higher
+// level beside it to that run's far edge, so that at the line's ends and
+// between runs it is where text of the lower level continues.
+func fieldCaret(sp []fieldSpan, off uint32, rtl bool) (int, uint32) {
+	i := -1
+	for k, s := range sp {
+		if s.lo <= off && off < s.hi {
+			i = k
+			break
 		}
-		c := bidiClass(r)
-		switch c {
-		case bL:
-			hasL = true
-		case bR, bAL:
-			hasR = true
-		case bEN:
-			hasEN = true
-		case bAN:
-			hasAN = true
-		}
-		if i == 0 {
-			first = c
-		}
-		last = c
-		i += n
 	}
-	switch {
-	case !rtl:
-		return false, false, !hasR && !hasAN
-	case !hasL && !hasEN && !hasAN:
-		return true, false, true
-	case !hasR && !hasAN && (first == bL || first == bEN) && (last == bL || last == bEN):
-		return false, true, true
+	if i < 0 {
+		for k, s := range sp {
+			if s.hi == off {
+				i = k
+			}
+		}
 	}
-	return false, false, false
+	if i < 0 {
+		return -1, off
+	}
+	odd := func(k int) bool { return sp[k].level&1 != 0 }
+	left := func(k int) uint32 {
+		if odd(k) {
+			return sp[k].hi
+		}
+		return sp[k].lo
+	}
+	right := func(k int) uint32 {
+		if odd(k) {
+			return sp[k].lo
+		}
+		return sp[k].hi
+	}
+	// lv is run k's level, -1 past the line's ends.
+	lv := func(k int) int {
+		if k < 0 || k >= len(sp) {
+			return -1
+		}
+		return int(sp[k].level)
+	}
+	level := lv(i)
+	if odd(i) == rtl {
+		// A run of the field's direction: the caret at its edge beside
+		// a run of a lower level moves past runs of that level's
+		// higher ones that do not lead back to it.
+		switch off {
+		case right(i):
+			next := lv(i + 1)
+			if next < 0 || next >= level {
+				return i, off
+			}
+			p := i - 1
+			for p >= 0 && lv(p) > next {
+				p--
+			}
+			if p >= 0 && lv(p) == next {
+				return i, off
+			}
+			for lv(i+1) >= next {
+				i++
+			}
+			return i, right(i)
+		case left(i):
+			prev := lv(i - 1)
+			if prev < 0 || prev >= level {
+				return i, off
+			}
+			n := i + 1
+			for n < len(sp) && lv(n) > prev {
+				n++
+			}
+			if n < len(sp) && lv(n) == prev {
+				return i, off
+			}
+			for lv(i-1) >= prev {
+				i--
+			}
+			return i, left(i)
+		}
+		return i, off
+	}
+	switch off {
+	case left(i):
+		switch prev := lv(i - 1); {
+		case prev < level:
+			for lv(i+1) >= level {
+				i++
+			}
+			return i, right(i)
+		case prev > level:
+			for lv(i-1) > level {
+				i--
+			}
+			return i, left(i)
+		}
+	case right(i):
+		switch next := lv(i + 1); {
+		case next < level:
+			for lv(i-1) >= level {
+				i--
+			}
+			return i, left(i)
+		case next > level:
+			for lv(i+1) > level {
+				i++
+			}
+			return i, right(i)
+		}
+	}
+	return i, off
 }
 
 // fieldSpan is a run of a text field's value the bidi algorithm makes:
@@ -141,6 +218,55 @@ func (e *engine) fieldRuns(t []byte, sp []fieldSpan, s *style.Style, x, cw, b fl
 		e.textDir(t[r.lo:r.hi], s, x, b, rtl, 0)
 		x += ceil64(e.measureDir(t[r.lo:r.hi], s, 0, rtl))
 	}
+}
+
+// fieldBox is where a run of a text field's line is: its left edge from
+// the line's start, and its caret pens, [p0, p1) of the engine's fpens,
+// at offsets of the value; in a text area's line, the fragment i it is.
+type fieldBox struct {
+	x      float32
+	p0, p1 int32
+	i      int32
+}
+
+// fieldLine lays out text field value t in runs sp, as fieldSpans gives
+// them, into the engine's fboxes and fpens, each run as wide as its text
+// in LayoutUnits rounded up, as fieldRuns draws them, and returns the
+// line's width.
+func (e *engine) fieldLine(t []byte, sp []fieldSpan, s *style.Style) float32 {
+	if e.fboxes.Cap() == 0 {
+		e.fboxes = pagemem.NewVec[fieldBox](e.scratch, 8)
+		e.fpens = pagemem.NewVec[selPen](e.scratch, 64)
+	}
+	e.fboxes.Truncate(0)
+	e.fpens.Truncate(0)
+	var x float32
+	for _, r := range sp {
+		rtl := r.level&1 != 0
+		p0 := int32(e.fpens.Len())
+		for _, p := range e.pensOf(t[r.lo:r.hi], s, x, rtl, 0) {
+			e.fpens.Push(selPen{int32(r.lo) + p.off, p.x})
+		}
+		e.fboxes.Push(fieldBox{x, p0, int32(e.fpens.Len()), 0})
+		x += ceil64(e.measureDir(t[r.lo:r.hi], s, 0, rtl))
+	}
+	return x
+}
+
+// runPens are the caret pens of run k of the line fieldLine laid out.
+func (e *engine) runPens(k int) []selPen {
+	b := e.fboxes.At(k)
+	return e.fpens.Slice()[b.p0:b.p1]
+}
+
+// fieldCaretX is the caret's x before byte off of the line fieldLine
+// laid out in runs sp, in a field of direction rtl, from its start.
+func (e *engine) fieldCaretX(sp []fieldSpan, off int32, rtl bool) float32 {
+	k, o := fieldCaret(sp, uint32(off), rtl)
+	if k < 0 {
+		return 0
+	}
+	return penAt(e.runPens(k), int32(o))
 }
 
 // fieldAlign is where a text field's line of text w wide, in

@@ -487,6 +487,10 @@ no `@media print` rules: a program prints by its own means, a screenshot for one
   image at 16px).
 - An unhinted web font's glyphs at fractional positions are drawn at whole pixels, where Chrome
   draws them at subpixel steps.
+- Arabic in Noto Sans Arabic, the font Chrome on Linux falls back to, advances as Chrome's
+  does, but some tens of pixels of a word at 28px, along its letters' joins, are up to a third
+  of their range off Chrome's. Arabic letters split between inline elements are shaped apart,
+  in the forms they take alone, where Chrome shapes them across the boundary and joins them.
 - Emoji in text presentation, lone regional indicators and lone skin tones, which Chrome draws
   in FreeSerif or Noto Sans Symbols 2 when DejaVu Sans lacks them, are drawn in color from the
   emoji font; marks after an emoji in its cluster are drawn in the first font only after a
@@ -560,7 +564,8 @@ no `@media print` rules: a program prints by its own means, a screenshot for one
   pseudo-classes after `::part()` and the newer pseudo-elements (`::checkmark`, `::picker-icon`,
   `::scroll-marker-group`, `::column`, `::view-transition-*`) take no author rules. Highlight
   inheritance carries only color, background color, text shadow and decoration lines.
-- A search field's cancel button keeps Chrome's size and image whatever the author's style for
+- A search field is sized as a content box, where Chrome's style sheet makes it a border box. A
+  search field's cancel button keeps Chrome's size and image whatever the author's style for
   it says, but for `display: none` and `appearance: none`. A list box's options take their own
   color and background but not their font or padding, and its `<hr>`s take no author style; it
   does not scroll as the mouse drags past its edge; its type-ahead, which ignores case and accents,
@@ -568,12 +573,9 @@ no `@media print` rules: a program prints by its own means, a screenshot for one
   Latin ones, ligatures, full-width forms and Roman numerals.
   A 1px border with 2px rounded corners, as a list box has, draws its corner pixels a level off,
   and a form control at a fractional x can end a pixel short of where Chrome ends it.
-- A text field's value that the bidi algorithm splits into runs of both directions is drawn in
-  its runs only while the field has no caret or selection; one that has is drawn left to right,
-  its caret placed as in left-to-right text. avrid marks no misspelled words, which
-  Chrome underlines in a field the user edits. The focus ring of a textarea or editable whose
-  line ends in preserved spaces past its edge stays at the edge, where Chrome's widens to take
-  in the spaces.
+- avrid marks no misspelled words, which Chrome underlines in a field the user edits. The focus
+  ring of a textarea or editable whose line ends in preserved spaces past its edge stays at the
+  edge, where Chrome's widens to take in the spaces.
 - Canvas text and the width of a drop-down select are shaped word by word, as Blink's
   PlainTextNode shapes them when the font sets no kerning or ligatures of its own; with
   `text-rendering: optimizeLegibility` or `font-kerning: normal` Chrome shapes them whole when

@@ -519,3 +519,6 @@ func (e *engine) nowrapBefore(i, from int) (rune, bool) {
 
 // ceil64 is w rounded up to a 64th of a pixel, Chrome's layout unit.
 func ceil64(w float32) float32 { return float32(math.Ceil(float64(w)*64) / 64) }
+
+// floor64 is w rounded down to a 64th of a pixel.
+func floor64(w float32) float32 { return float32(math.Floor(float64(w)*64) / 64) }

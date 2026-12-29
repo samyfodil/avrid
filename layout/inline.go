@@ -2654,7 +2654,6 @@ func (e *engine) placeLineAt(l *liner, from, to int, empty pagemem.Ref) float32 
 			nbox++
 		}
 	}
-	var selClip [4]int32
 	var links []fragLink
 	decorated := false
 	for i := range frags {
@@ -2664,7 +2663,7 @@ func (e *engine) placeLineAt(l *liner, from, to int, empty pagemem.Ref) float32 
 	var run shadowRun
 	docIn := e.docSel != nil && !e.dry && !e.doc.IsHTML(l.container, dom.TagTextarea) && !e.doc.IsHTML(l.container, dom.TagInput)
 	if inSel {
-		selClip = e.lineSel(l, frags, dx, exact, top, above+below)
+		e.lineSel(l, frags, dx, exact, top, above+below, l.bidi && para == 1 || !l.bidi && cs.RTL())
 	} else if docIn {
 		e.docLineSel(l, frags, dx, exact, top, above+below)
 	}
@@ -2840,7 +2839,7 @@ func (e *engine) placeLineAt(l *liner, from, to int, empty pagemem.Ref) float32 
 				e.noShadow = run.has(e, frags, i)
 				var end float32
 				if a, b, ok := e.fragSel(f, inSel); ok {
-					end = e.selGlyphs(t, s, fx, exact+shift(f.style, s), f.level&1 != 0, f.ctx, a, b, selClip)
+					end = e.selGlyphs(t, s, fx, exact+shift(f.style, s), f.level&1 != 0, f.ctx, a, b, *e.selClips.At(i))
 				} else if a, b, whole, clip, ok := e.fragDocSel(f, docIn); whole {
 					end = e.selOnly(t, s, fx, exact+shift(f.style, s), f.level&1 != 0, f.ctx)
 				} else if ok {
