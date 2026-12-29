@@ -45,7 +45,9 @@ type Font struct {
 	face                    int    // its index in data, a collection's
 	size                    int    // the bytes it keeps, data's
 	cmapFormat              uint16
-	ascii                   [128]uint16 // Index of the ASCII runes
+	cmapTable               []byte          // the whole cmap table (see CmapGlyph)
+	names                   *glyphNameTable // of a PDF's font program, else nil
+	ascii                   [128]uint16     // Index of the ASCII runes
 	kern                    map[uint32]int16
 	pairs                   []pairSub // GPOS kern subtables
 	gposKern                bool      // GPOS has a kern feature, used in place of kern
@@ -86,10 +88,12 @@ func Parse(b []byte) (*Font, error) { return ParseFace(b, 0) }
 
 // ParseFace is Parse for face i of a TrueType or OpenType collection; a
 // single font has only face 0.
-func ParseFace(b []byte, i int) (*Font, error) { return parseFace(b, i, maxFile) }
+func ParseFace(b []byte, i int) (*Font, error) { return parseFace(b, i, maxFile, false) }
 
-// parseFace is ParseFace for a file of up to limit bytes.
-func parseFace(b []byte, i, limit int) (*Font, error) {
+// parseFace is ParseFace for a file of up to limit bytes. A lenient parse
+// takes a font without the cmap, hhea, hmtx or maxp tables, as fonts
+// embedded in PDF files may be (see ParseProgram).
+func parseFace(b []byte, i, limit int, lenient bool) (*Font, error) {
 	if unpack := webFont(b); unpack != nil {
 		var err error
 		if b, err = unpack(b); err != nil {
@@ -129,7 +133,11 @@ func parseFace(b []byte, i, limit int) (*Font, error) {
 		}
 		tables[tag] = b[off : off+ln]
 	}
-	for _, t := range []string{"head", "hhea", "hmtx", "maxp", "cmap"} {
+	required := []string{"head", "hhea", "hmtx", "maxp", "cmap"}
+	if lenient {
+		required = required[:1]
+	}
+	for _, t := range required {
 		if tables[t] == nil {
 			return nil, fmt.Errorf("font: missing %q table", t)
 		}
@@ -155,6 +163,19 @@ func parseFace(b []byte, i, limit int) (*Font, error) {
 		f.colr, f.cpal = c, tables["CPAL"]
 	}
 	head, hhea, maxp := tables["head"], tables["hhea"], tables["maxp"]
+	if lenient {
+		if len(hhea) < 36 {
+			hhea = make([]byte, 36)
+		}
+		if len(maxp) < 6 {
+			maxp = make([]byte, 6)
+			n := len(f.loca) / 2
+			if len(head) >= 54 && be.Uint16(head[50:]) != 0 {
+				n = len(f.loca) / 4
+			}
+			be.PutUint16(maxp[4:], uint16(min(max(n-1, 0), 0xffff)))
+		}
+	}
 	if len(head) < 54 || len(hhea) < 36 || len(maxp) < 6 {
 		return nil, errors.New("font: truncated head, hhea or maxp table")
 	}
@@ -184,7 +205,10 @@ func parseFace(b []byte, i, limit int) (*Font, error) {
 		f.AvgWidth = float32(int16(be.Uint16(os2[2:])))
 	}
 	f.numHMetrics = int(be.Uint16(hhea[34:]))
-	if f.numHMetrics == 0 || 4*f.numHMetrics > len(f.hmtx) {
+	if lenient && 4*f.numHMetrics > len(f.hmtx) {
+		f.numHMetrics = len(f.hmtx) / 4
+	}
+	if !lenient && f.numHMetrics == 0 || 4*f.numHMetrics > len(f.hmtx) {
 		return nil, errors.New("font: hmtx shorter than numberOfHMetrics")
 	}
 	f.numGlyphs = int(be.Uint16(maxp[4:]))
@@ -209,7 +233,8 @@ func parseFace(b []byte, i, limit int) (*Font, error) {
 			return nil, err
 		}
 	}
-	if err := f.parseCmap(tables["cmap"]); err != nil {
+	f.cmapTable = tables["cmap"]
+	if err := f.parseCmap(tables["cmap"]); err != nil && !lenient {
 		return nil, err
 	}
 	for r := range f.ascii {
@@ -230,7 +255,7 @@ func parseFace(b []byte, i, limit int) (*Font, error) {
 	}
 	f.parseKern(tables["kern"])
 	f.parseGPOS(tables["GPOS"])
-	if f.cff == nil {
+	if f.cff == nil && !lenient {
 		f.autohint = newAutohintFace(tables)
 		f.tt = newTTFace(tables)
 		f.vary = parseVar(tables)
@@ -396,6 +421,9 @@ func (f *Font) Index(r rune) uint16 {
 
 func (f *Font) lookup(r rune) uint16 {
 	c := f.cmap
+	if c == nil {
+		return 0
+	}
 	if f.cmapFormat == 12 {
 		n := int(be.Uint32(c[12:]))
 		lo, hi := 0, n
@@ -490,6 +518,9 @@ func (f *Font) Kern(a, b uint16) float32 {
 // Advance is the glyph's advance width in font units.
 func (f *Font) Advance(g uint16) float32 {
 	i := int(g)
+	if f.numHMetrics == 0 {
+		return 0
+	}
 	if i >= f.numHMetrics {
 		i = f.numHMetrics - 1
 	}

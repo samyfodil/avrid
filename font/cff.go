@@ -1,6 +1,9 @@
 package font
 
-import "errors"
+import (
+	"errors"
+	"sync"
+)
 
 // CFF outlines are read as Skrifa 0.44 and read-fonts 0.41 read them, so
 // that glyphs come out exactly as Chrome draws them: see cff_cs.go for the
@@ -383,6 +386,17 @@ type cffFont struct {
 	// no hinting instance and Chrome draws the outlines unhinted.
 	hintable bool
 	charset  cffCharset
+	// The top dict and String INDEX of a CFF table, for the names and
+	// encodings a PDF's fonts select glyphs by (see program.go).
+	top     []byte
+	strings cffIndex
+	isCID   bool
+	sidOnce sync.Once
+	sids    []uint16 // glyph to string id, nil for the ISOAdobe charset
+	cidOnce sync.Once
+	cids    []uint16 // CID to glyph, of a CID-keyed font
+	encOnce sync.Once
+	enc     [256]uint16 // the built-in encoding's glyphs
 }
 
 type cffCharset struct {
@@ -415,7 +429,7 @@ func parseCFF(t []byte, upem int32) (*cffFont, error) {
 			d = d[n:]
 		}
 	}
-	c.gsubrs = ix[3]
+	c.gsubrs, c.strings = ix[3], ix[2]
 	top, ok := ix[1].get(0)
 	if !ok {
 		return nil, errCFF
@@ -423,6 +437,8 @@ func parseCFF(t []byte, upem int32) (*cffFont, error) {
 	if err := c.parseTop(top); err != nil {
 		return nil, err
 	}
+	c.top = top
+	c.isCID = c.hasROS()
 	c.charset = c.parseCharset(top)
 	return c, c.finish()
 }

@@ -260,7 +260,7 @@ func TestAppleColorEmoji(t *testing.T) {
 	if err != nil {
 		t.Skip("no Apple Color Emoji:", err)
 	}
-	f, err := parseFace(b, 0, maxMapped)
+	f, err := parseFace(b, 0, maxMapped, false)
 	if err != nil {
 		t.Fatal(err)
 	}

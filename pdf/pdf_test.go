@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"image"
 	"image/png"
-	"math"
 	"os"
 	"testing"
 
@@ -34,7 +33,8 @@ func render(t testing.TB, file []byte, i int, scale float64) *image.RGBA {
 		t.Fatal(err)
 	}
 	pw, ph := d.PageSize(i)
-	w, h := int(math.Ceil(pw*scale)), int(math.Ceil(ph*scale))
+	// Chrome's viewer sizes a page in whole pixels, rounded down.
+	w, h := int(pw*scale), int(ph*scale)
 	mem, err := pagemem.New(256 << 20)
 	if err != nil {
 		t.Fatal(err)
@@ -141,7 +141,7 @@ func TestStructure(t *testing.T) {
 // TestEncrypted draws hello.pdf's page from a file Ghostscript encrypted
 // with RC4 and an owner password, its user password empty, whose font
 // program and content stream are encrypted: the word is drawn, in the
-// standard face until the CFF subset Ghostscript embeds is read.
+// CFF subset Ghostscript embeds.
 func TestEncrypted(t *testing.T) {
 	b, err := os.ReadFile("testdata/encrypted.pdf")
 	if err != nil {
@@ -169,7 +169,7 @@ func TestEncrypted(t *testing.T) {
 // FuzzOpen opens and draws what it is given, which must not panic, hang
 // or use memory past its limits.
 func FuzzOpen(f *testing.F) {
-	for _, name := range []string{"hello.pdf", "objstm.pdf", "sample.pdf", "encrypted.pdf"} {
+	for _, name := range []string{"hello.pdf", "objstm.pdf", "sample.pdf", "encrypted.pdf", "t1.pdf", "type1c.pdf", "cidcff.pdf"} {
 		b, err := os.ReadFile("testdata/" + name)
 		if err != nil {
 			f.Fatal(err)
@@ -194,6 +194,46 @@ func FuzzOpen(f *testing.F) {
 	})
 }
 
+// FuzzType1 reads Type 1 font programs and draws all their glyphs, which
+// must not panic or hang.
+func FuzzType1(f *testing.F) {
+	b, err := os.ReadFile("testdata/t1.pdf")
+	if err != nil {
+		f.Fatal(err)
+	}
+	d, err := Open(b, Limits{})
+	if err != nil {
+		f.Fatal(err)
+	}
+	for n := range d.xref {
+		if s, ok := d.resolve(Ref{Num: n}).(*Stream); ok && s.Dict["Length1"] != nil {
+			p, err := d.decode(s)
+			if err != nil {
+				f.Fatal(err)
+			}
+			f.Add(p, 0)
+		}
+	}
+	mem, err := pagemem.New(16 << 20)
+	if err != nil {
+		f.Fatal(err)
+	}
+	a := pagemem.NewArena(mem)
+	f.Fuzz(func(t *testing.T, b []byte, n1 int) {
+		p, err := parseType1(b, n1)
+		if err != nil {
+			return
+		}
+		o := font.NewOutliner(a)
+		for g := range min(len(p.strings), 512) {
+			o.Segs.Truncate(0)
+			p.outline(uint16(g), &o)
+			p.advance(uint16(g))
+		}
+		a.Reset()
+	})
+}
+
 // BenchmarkSample opens sample.pdf and draws its page at Chrome's 100%
 // zoom, 96 pixels an inch.
 func BenchmarkSample(b *testing.B) {
@@ -215,6 +255,95 @@ func BenchmarkSample(b *testing.B) {
 		}
 		if err := d.Render(0, s, fc, mem, 96.0/72); err != nil {
 			b.Fatal(err)
+		}
+	}
+}
+
+// chromeDiff compares img with Chrome 143's rendering of the same page
+// at 100% zoom (testdata/chrome-*.png, cropped from its viewer by
+// pdf-notes/tools/chromepage.sh), in luminance, where the color fringes
+// of Chrome's LCD text mostly cancel: the share of pixels within 8
+// levels, and of those more than 64 levels off, which antialiasing alone
+// does not make.
+func chromeDiff(t *testing.T, img *image.RGBA, name string) (near, far float64) {
+	t.Helper()
+	f, err := os.Open("testdata/" + name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	want, err := png.Decode(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := want.Bounds()
+	if b.Dx() != img.Rect.Dx() || b.Dy() != img.Rect.Dy() {
+		t.Fatalf("%s is %dx%d, the page %dx%d", name, b.Dx(), b.Dy(), img.Rect.Dx(), img.Rect.Dy())
+	}
+	n, nNear, nFar := 0, 0, 0
+	for y := range b.Dy() {
+		for x := range b.Dx() {
+			r, g, bl, _ := want.At(b.Min.X+x, b.Min.Y+y).RGBA()
+			p := img.Pix[y*img.Stride+4*x:]
+			d := absDiff(luma(int(r>>8), int(g>>8), int(bl>>8)), luma(int(p[0]), int(p[1]), int(p[2])))
+			n++
+			if d <= 8 {
+				nNear++
+			}
+			if d > 64 {
+				nFar++
+			}
+		}
+	}
+	return float64(nNear) / float64(n), float64(nFar) / float64(n)
+}
+
+func luma(r, g, b int) int { return (299*r + 587*g + 114*b) / 1000 }
+
+func absDiff(a, b int) int {
+	if a < b {
+		return b - a
+	}
+	return a - b
+}
+
+// TestFontPrograms draws pages whose fonts are embedded programs avrid
+// reads itself, against Chrome 143's renderings of them: Type 1 (built-in
+// and custom encodings, hexadecimal eexec, flex and hint replacement, a
+// seac accent, widths from the program).
+func TestFontPrograms(t *testing.T) {
+	for _, c := range []struct {
+		file, chrome string
+	}{
+		{"t1.pdf", "chrome-t1.png"},
+		{"type1c.pdf", "chrome-type1c.png"},
+		{"lo.pdf", "chrome-lo.png"},
+		{"skia.pdf", "chrome-skia.png"},
+		{"cidcff.pdf", "chrome-cidcff.png"},
+	} {
+		b, err := os.ReadFile("testdata/" + c.file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		img := render(t, b, 0, 96.0/72)
+		if out := os.Getenv("ZZ_OUT"); out != "" {
+			writePNG(out+c.file+".png", img)
+		}
+		near, far := chromeDiff(t, img, c.chrome)
+		t.Logf("%s: %.1f%% within 8 levels of Chrome's, %.2f%% more than 64 off", c.file, 100*near, 100*far)
+		if near < 0.92 || far > 0.02 {
+			t.Errorf("%s: %.1f%% within 8 levels of Chrome's, %.2f%% more than 64 off: want 92%% and at most 2%%", c.file, 100*near, 100*far)
+		}
+		d, err := Open(b, Limits{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		res, _ := d.resolve(d.pages[0]["Resources"]).(Dict)
+		fd, _ := d.resolve(res["Font"]).(Dict)
+		for name, o := range fd {
+			if f := d.loadFont(d.resolveDict(o), fonts(t)); !f.embedded && f.type3 == nil {
+				t.Errorf("%s: font %s is not drawn in its own program", c.file, name)
+			}
 		}
 	}
 }

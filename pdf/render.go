@@ -589,12 +589,16 @@ func (r *renderer) show(s String, res Dict) {
 // glyph draws glyph g of f, its outline scaled from font units through
 // text rendering matrix trm.
 func (r *renderer) glyph(f *pdfFont, g uint16, trm canvas.Matrix) {
-	if f.face == nil || f.upem <= 0 {
+	if f.face == nil && f.t1 == nil || f.upem <= 0 {
 		return
 	}
 	o := &r.outliner
 	o.Segs.Truncate(0)
-	f.face.Outline(g, o)
+	if f.t1 != nil {
+		f.t1.outline(g, o)
+	} else {
+		f.face.Outline(g, o)
+	}
 	if o.Segs.Len() == 0 {
 		return
 	}

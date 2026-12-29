@@ -262,7 +262,7 @@ func (c *Cache) AddFace(b []byte, i int) (uint8, error) {
 // for the life of the process: the cache neither copies it into its
 // memory nor counts it in MaxAdded.
 func (c *Cache) addMapped(b []byte, i int) (uint8, error) {
-	f, err := parseFace(b, i, maxMapped)
+	f, err := parseFace(b, i, maxMapped, false)
 	if err != nil {
 		return 0, err
 	}

@@ -472,11 +472,12 @@ no `@media print` rules: a program prints by its own means, a screenshot for one
   embedder can take PDFs instead (`browser.Options.PDF`, `desktop.Options.OnPDF`). Package `pdf`
   reads PDF files (cross references and their streams, object streams, incremental updates, files
   whose cross references are broken, the standard security handler with an empty user password)
-  and draws their pages: paths, clipping, text in the standard fonts and in embedded TrueType
-  fonts that have a Unicode `cmap`, Type 3 fonts, images (raw, Flate, LZW, run-length, ASCII and
-  JPEG), form XObjects and blend modes; not yet shadings, patterns, soft masks of groups, JPEG
-  2000, CCITT or JBIG2 images, nor embedded Type 1 and CFF fonts or TrueType fonts without such a
-  `cmap`, which it draws in a standard font. It draws text with grayscale antialiasing, where
+  and draws their pages: paths, clipping, text in the standard fonts and in the font programs
+  files embed (Type 1, bare CFF and CID-keyed CFF, OpenType, TrueType with or without a `cmap`,
+  glyphs picked by code, name or built-in encoding as PDFium picks them), Type 3 fonts, images
+  (raw, Flate, LZW, run-length, ASCII and JPEG), form XObjects and blend modes; not yet shadings,
+  patterns, soft masks of groups, JPEG 2000, CCITT or JBIG2 images. It draws text with grayscale
+  antialiasing and unhinted, where
   Chrome's viewer draws it with subpixel antialiasing, the standard fonts in Liberation, where
   PDFium has Foxit's, and converts CMYK with the naive formula, not with Adobe's tables as PDFium
   does.
