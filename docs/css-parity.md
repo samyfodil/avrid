@@ -447,8 +447,10 @@ Each test:
   the size of the viewport. Pages render at scroll position 0, where a
   `position: sticky` block keeps its insets from its scrollport (the viewport,
   or its nearest `overflow` ancestor's padding box) as far as its parent's
-  content box lets it; sticky inline boxes, replaced elements and flex items
-  stay put. `overflow: scroll` takes 15px gutters from
+  content box lets it, and a sticky row group, row or cell as far as its
+  table's content box does, moved too by the sticky row or group it is in;
+  sticky inline boxes, replaced elements and flex items stay put.
+  `overflow: scroll` takes 15px gutters from
   the content box and draws classic scroll bars (a horizontal bar's thumb fills
   its track), as `overflow: auto` does where the content overflows; a page
   rendered whole shows none for the viewport.

@@ -30,6 +30,10 @@ type cell struct {
 	groupBg int32 // its row group's background color under that, or -1
 	x, w    float32
 	own     uint32 // the paint key its background and borders go in
+	// mark is a mark at its border box's top left if it is sticky, else
+	// noMark, and sk its index in stickies once placed.
+	mark uint32
+	sk   int32
 }
 
 type column struct {
@@ -55,6 +59,21 @@ type row struct {
 	// on a group's last row the group, if positioned.
 	p0, p1, gp0, gp1 int32
 	gstart, gend     bool // first and last row of its group
+	// stick is the row if sticky, gstick on its group's first row the
+	// group; gsk is the group's index in stickies once placed. [cd0,
+	// cd1) are the commands placeCells draws its cells' backgrounds with.
+	stick, gstick stickyPart
+	gsk           int32
+	cd0, cd1      uint32
+}
+
+// stickyPart is a sticky row or row group: its index in stickies once
+// placed or -1, a mark at its top left, the commands laid out in it and
+// the paint key of its background.
+type stickyPart struct {
+	sk          int32
+	mark        uint32
+	c0, c1, own uint32
 }
 
 // grid is one table's slice of the scratch Vecs.
@@ -762,12 +781,18 @@ func (e *engine) tablePlace(g *grid, x, y float32) (h, base float32) {
 	// Rows and row groups that are positioned paint in groups of their
 	// own and contain the absolute boxes in them.
 	var gs, rs boxState
-	gOpen, i := false, 0
+	gOpen, i, g0 := false, 0, 0
 	for ri := range g.nrs {
 		r := *g.row(e, ri)
+		pr := g.row(e, ri)
+		pr.stick, pr.gstick, pr.gsk, pr.cd0, pr.cd1 = stickyPart{sk: -1, mark: noMark}, stickyPart{sk: -1, mark: noMark}, -1, 0, 0
 		if r.gstart {
+			g0 = ri
 			if gst := e.styleOf(r.group); gst.Position != style.PosStatic {
 				gs, gOpen = e.enter(r.group, gst, kindFlow, g.w), true
+				if gst.Position == style.PosSticky {
+					pr.gstick = e.openSticky(&gs)
+				}
 			}
 			if g.cellBg(e, e.styleOf(r.group)) {
 				g.row(e, ri).gbg = int32(e.boxOnly(r.group, e.styleOf(r.group)))
@@ -780,6 +805,9 @@ func (e *engine) tablePlace(g *grid, x, y float32) (h, base float32) {
 		rOpen := rst.Position != style.PosStatic
 		if rOpen {
 			rs = e.enter(r.node, rst, kindFlow, g.w)
+			if rst.Position == style.PosSticky {
+				g.row(e, ri).stick = e.openSticky(&rs)
+			}
 		}
 		if g.cellBg(e, rst) {
 			g.row(e, ri).bg, g.row(e, ri).cellBg = int32(e.boxOnly(r.node, rst)), true
@@ -792,9 +820,11 @@ func (e *engine) tablePlace(g *grid, x, y float32) (h, base float32) {
 		if rOpen {
 			e.closePart(&rs)
 			g.row(e, ri).p0, g.row(e, ri).p1 = rs.pend, int32(e.pend.Len())
+			g.row(e, ri).stick.c1 = uint32(e.list.Cmds.Len())
 		}
 		if gOpen && r.gend {
 			e.closePart(&gs)
+			g.row(e, g0).gstick.c1 = uint32(e.list.Cmds.Len())
 			g.row(e, ri).gp0, g.row(e, ri).gp1 = gs.pend, int32(e.pend.Len())
 			gOpen = false
 		}
@@ -900,10 +930,24 @@ func (e *engine) tablePlace(g *grid, x, y float32) (h, base float32) {
 	}
 	var groupTop float32
 	gbg := int32(-1)
+	gst := stickyPart{sk: -1, mark: noMark}
+	var gd0, gcd0, gcd1 uint32
+	own := e.own
 	for ri := range g.nrs {
 		r := *g.row(e, ri)
 		if r.gstart {
-			groupTop, gbg = r.y, r.gbg
+			groupTop, gbg, gst, g0 = r.y, r.gbg, r.gstick, ri
+			gd0, gcd0, gcd1 = uint32(e.list.Cmds.Len()), 0, 0
+		}
+		if r.cd1 > r.cd0 {
+			if gcd1 == 0 {
+				gcd0 = r.cd0
+			}
+			gcd1 = r.cd1
+		}
+		rd0 := uint32(e.list.Cmds.Len())
+		if r.stick.mark != noMark {
+			e.own = r.stick.own
 		}
 		if r.bg != -1 {
 			e.decorate(part(r.node), int(r.bg), cx+r.dx, r.y+r.dy, right-cx, r.h)
@@ -913,8 +957,16 @@ func (e *engine) tablePlace(g *grid, x, y float32) (h, base float32) {
 		if r.p1 > r.p0 {
 			e.placeRange(int(r.p0), int(r.p1), cx+r.dx, r.y+r.dy, right-cx, r.h)
 		}
+		e.own = own
+		if k := r.stick; k.mark != noMark {
+			g.row(e, ri).stick.sk = e.placedSticky(r.node, k, r.bg, cx+r.dx, r.y+r.dy, right-cx, r.h,
+				[2][2]uint32{{r.cd0, r.cd1}, {rd0, uint32(e.list.Cmds.Len())}})
+		}
 		if r.gend && r.group != 0 {
 			gx, gy := e.partOffset(r.group, g.w, fixedHeight(s))
+			if gst.mark != noMark {
+				e.own = gst.own
+			}
 			if gbg != -1 {
 				e.decorate(part(r.group), int(gbg), cx+gx, groupTop+gy, right-cx, r.y+r.h-groupTop)
 			} else if gbg < -1 {
@@ -923,6 +975,29 @@ func (e *engine) tablePlace(g *grid, x, y float32) (h, base float32) {
 			if r.gp1 > r.gp0 {
 				e.placeRange(int(r.gp0), int(r.gp1), cx+gx, groupTop+gy, right-cx, r.y+r.h-groupTop)
 			}
+			e.own = own
+			if gst.mark != noMark {
+				sk := e.placedSticky(r.group, gst, gbg, cx+gx, groupTop+gy, right-cx, r.y+r.h-groupTop,
+					[2][2]uint32{{gcd0, gcd1}, {gd0, uint32(e.list.Cmds.Len())}})
+				for k := g0; k <= ri; k++ {
+					g.row(e, k).gsk = sk
+				}
+			}
+		}
+	}
+	// What moves a sticky cell or row in its table, which it sticks in.
+	for i := range g.ncells {
+		if c := g.cell(e, i); c.sk >= 0 {
+			r := g.row(e, int(c.row))
+			e.stickies.At(int(c.sk)).shift = r.stick.sk
+			if r.stick.sk < 0 {
+				e.stickies.At(int(c.sk)).shift = r.gsk
+			}
+		}
+	}
+	for ri := range g.nrs {
+		if r := g.row(e, ri); r.stick.sk >= 0 {
+			e.stickies.At(int(r.stick.sk)).shift = r.gsk
 		}
 	}
 	bh := rowsH + vExtra(s)
@@ -1005,6 +1080,10 @@ func (e *engine) layoutCell(g *grid, i int, cx float32) {
 	cbh := e.cbh
 	e.cbh = e.partHeight(g.row(e, int(c.row)).node) // for the cell's relative offset
 	bs := e.enter(c.node, cs, kindFlow, c.w)
+	c.mark, c.sk = noMark, -1
+	if cs.Position == style.PosSticky && !e.dry {
+		c.mark = e.mark(0, 0)
+	}
 	c.bg = int32(e.background(c.node, cs))
 	c.own = e.own
 	e.clipStart(&bs, c.node, cs)
@@ -1087,14 +1166,54 @@ func (e *engine) placeCells(g *grid) {
 		}
 		own := e.own
 		e.own = c.own
+		d0 := uint32(e.list.Cmds.Len())
 		e.decorate(cs, int(c.bg), c.x+r.dx+dx, y+r.dy+dy, c.w, h)
 		e.own = own
+		if g.collapse && cs.Position != style.PosStatic && c.bg >= 0 {
+			// A positioned cell paints over the collapsed borders the
+			// table paints, its background within its share of them, as
+			// Chrome 143 leaves them showing.
+			bw := borderWidths(cs)
+			k := e.list.Cmds.At(int(c.bg))
+			k.X, k.Y, k.W, k.H = k.X+bw[3], k.Y+bw[0], max(k.W-bw[1]-bw[3], 0), max(k.H-bw[0]-bw[2], 0)
+		}
 		if c.p0 >= 0 && c.p1 > c.p0 {
 			bl, bt := cs.Border[style.Left], cs.Border[style.Top]
 			e.placeRange(int(c.p0), int(c.p1), c.x+r.dx+dx+bl, y+r.dy+dy+bt,
 				max(c.w-bl-cs.Border[style.Right], 0), max(h-bt-cs.Border[style.Bottom], 0))
 		}
+		d1 := uint32(e.list.Cmds.Len())
+		if r.cd1 == 0 {
+			r.cd0 = d0
+		}
+		r.cd1 = d1
+		if c.mark != noMark {
+			g.cell(e, i).sk = e.placedSticky(c.node, stickyPart{mark: c.mark, c0: c.c0, c1: c.c1}, c.bg, c.x+r.dx, y+r.dy, c.w, h,
+				[2][2]uint32{{d0, d1}})
+		}
 	}
+}
+
+// openSticky starts sticky row or row group bs, reserving the mark of
+// its top left.
+func (e *engine) openSticky(bs *boxState) stickyPart {
+	if e.dry {
+		return stickyPart{sk: -1, mark: noMark}
+	}
+	return stickyPart{sk: -1, mark: e.mark(0, 0), c0: uint32(bs.c0), own: e.own}
+}
+
+// placedSticky lists in stickies table part n, sticky, with background bg,
+// its border box at (x, y), w×h, and more the commands drawn for it after
+// its rows, to stick in its table once that ends; it returns its index
+// there.
+func (e *engine) placedSticky(n dom.Ref, k stickyPart, bg int32, x, y, w, h float32, more [2][2]uint32) int32 {
+	m := e.list.Cmds.At(int(k.mark))
+	m.X, m.Y, m.Color, m.Mask = 0, 0, math.Float32bits(x), pagemem.Ref(math.Float32bits(y))
+	e.stickies.Push(sticky{n: n, c0: k.c0, c1: k.c1, mark: k.mark, w: w, h: h, port: e.port, more: more, shift: -1, box: int32(e.reservedBox(int(bg)))})
+	i := int32(e.stickies.Len() - 1)
+	e.unplaced.Push(i)
+	return i
 }
 
 // colorUnder reserves the background color of a row or group styled s

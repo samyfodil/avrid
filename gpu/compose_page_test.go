@@ -31,6 +31,12 @@ func TestCompositorPages(t *testing.T) {
 #f{position:fixed;right:10px;bottom:10px;width:90px;height:50px;background:linear-gradient(#f80c,#08f6);border-radius:9px}</style>
 <div style="height:13px"></div><div id=s>stuck</div><div id=f>fixed</div><div style="height:3000px;background:repeating-linear-gradient(#fff,#cde 40px)">body</div>`)
 	srcs := map[string][]byte{"sticky": sticky}
+	// A table whose header, footer and first column stick.
+	table, err := os.ReadFile("../page/testdata/sticky-table/pageborder.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	srcs["sticky-table"] = table
 	for _, path := range pages {
 		src, err := os.ReadFile(path)
 		if err != nil {

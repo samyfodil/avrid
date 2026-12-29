@@ -537,10 +537,10 @@ no `@media print` rules: a program prints by its own means, a screenshot for one
   painted with the page rather than composited. In a box fixed in the viewport, a rounded opaque
   border draws a few corner pixels a level or two off, and a translucent one of several colors
   a few up to 7 levels off.
-- Text in a box sticky in a scroller is LCD antialiased, where Chrome composites the box and
-  draws it grayscale. A box fixed in the viewport of a frame shown live is drawn apart, its text
-  grayscale, where Chrome paints it with the frame, LCD antialiased, while the frame's document
-  fits the frame.
+- Text in a box or table part sticky in a scroller, where its background leaves gaps, is LCD
+  antialiased, where Chrome composites it and draws it grayscale. A box fixed in the viewport of
+  a frame shown live is drawn apart, its text grayscale, where Chrome paints it with the frame,
+  LCD antialiased, while the frame's document fits the frame.
 - Where draws overlap at the antialiased edge of a rounded overflow clip, what the clip holds is
   clipped once, as a whole, where Chrome clips each draw on its own and blends what is under them
   in again: those pixels are up to 64 levels off.

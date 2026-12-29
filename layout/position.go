@@ -1166,8 +1166,21 @@ type sticky struct {
 	resolved bool
 	// layer is set when it is drawn apart, in List.Stickies.
 	layer bool
-	// moved is how far it was moved from its place in the flow.
-	moved [2]int32
+	// moved is how far its commands were moved from their place in the
+	// flow, frac how far its box was moved past that, and tot how far it
+	// was moved with how far the sticky box in shift moved it.
+	moved     [2]int32
+	frac, tot [2]float32
+	// more are the commands of a table part drawn apart from [c0, c1)
+	// once its table's rows are placed: its cells' and its own
+	// backgrounds and borders.
+	more [2][2]uint32
+	// shift is the sticky box between it and its containing block that
+	// moves it, a table cell's row or row group, or -1.
+	shift int32
+	// box is its CmdBox record, which keeps the fraction of a pixel its
+	// mark loses as layout moves it, or -1.
+	box int32
 }
 
 // scrollPort is a scroll container's padding box: a mark at its top left
@@ -1208,7 +1221,7 @@ func (e *engine) stickyEnd(bs *boxState, s *style.Style, px, py, pw, ph float32)
 		left := wait[:0]
 		for _, i := range wait {
 			k := e.stickies.At(int(i))
-			if e.doc.Parent(k.n) != bs.node {
+			if e.stickyContainer(k.n) != bs.node {
 				left = append(left, i)
 				continue
 			}
@@ -1221,12 +1234,30 @@ func (e *engine) stickyEnd(bs *boxState, s *style.Style, px, py, pw, ph float32)
 		}
 		e.unplaced.Truncate(len(left))
 	}
-	if s.Position == style.PosSticky {
+	// A table's parts stick as their table places them (placedSticky).
+	if s.Position == style.PosSticky && (s.Display < style.DisplayRowGroup || s.Display > style.DisplayCell) {
 		bs.sticky = int32(e.stickies.Len())
 		e.stickies.Push(sticky{n: bs.node, c0: uint32(bs.c0), c1: uint32(e.list.Cmds.Len()),
-			mark: e.mark(px-s.Border[style.Left], py-s.Border[style.Top]), w: bs.bw, h: bs.bh, port: bs.port})
+			mark: e.mark(px-s.Border[style.Left], py-s.Border[style.Top]), w: bs.bw, h: bs.bh, port: bs.port, shift: -1, box: -1})
 		e.unplaced.Push(int32(e.stickies.Len() - 1))
 	}
+}
+
+// stickyContainer is the box sticky box n moves within: its parent, but
+// for a table's row group, row or cell, the table, as
+// LayoutTableRow::StickyContainer and LayoutTableCell::StickyContainer
+// have it.
+func (e *engine) stickyContainer(n dom.Ref) dom.Ref {
+	p := e.doc.Parent(n)
+	if d := e.styleOf(n).Display; d < style.DisplayRowGroup || d > style.DisplayCell {
+		return p
+	}
+	for ; p != 0; p = e.doc.Parent(p) {
+		if d := e.styleOf(p).Display; d == style.DisplayTable || d == style.DisplayInlineTable {
+			return p
+		}
+	}
+	return e.doc.Parent(n)
 }
 
 // placeSticky moves each sticky box as Chrome shows it scrolled to the top
@@ -1244,7 +1275,7 @@ func (e *engine) placeSticky(vw, vh, sx, sy float32) {
 		}
 		s := e.styleOf(k.n)
 		px, py, pw, ph := sx, sy, vw, vh
-		apart := layer && k.port < 0 && !e.res.Flat[k.n] && !e.clipped(k.c0, k.c1)
+		apart := layer && k.port < 0 && k.more == [2][2]uint32{} && !e.res.Flat[k.n] && !e.clipped(k.c0, k.c1)
 		if k.port < 0 {
 			if !apart {
 				e.list.Pinned = true
@@ -1274,6 +1305,19 @@ func (e *engine) placeSticky(vw, vh, sx, sy float32) {
 		// Its mark moved with it.
 		x, y := e.markPos(k.mark)
 		x, y = x-float32(k.moved[0]), y-float32(k.moved[1])
+		if k.box >= 0 {
+			c := e.list.Cmds.At(int(k.box))
+			g := e.list.Boxes.At(int(c.Color >> 2))
+			x, y = float32(c.X-k.moved[0])+g[0]-k.frac[0], float32(c.Y-k.moved[1])+g[1]-k.frac[1]
+		}
+		if k.shift >= 0 {
+			// The box between it and its containing block moved it
+			// within that block, as ComputeStickyOffset has it.
+			d := e.stickies.At(int(k.shift)).tot
+			fx, fy := d[0], d[1]
+			k.room = [4]float32{max(k.room[style.Top]+fy, 0), max(k.room[style.Right]-fx, 0),
+				max(k.room[style.Bottom]-fy, 0), max(k.room[style.Left]+fx, 0)}
+		}
 		var dx float32
 		if r, ok := inset(style.Right, pw); ok {
 			if over := x + k.w - (px + pw - r); over > 0 {
@@ -1297,9 +1341,20 @@ func (e *engine) placeSticky(vw, vh, sx, sy float32) {
 			continue
 		}
 		dy := stickDY(y, k.h, py, ph, ins, room)
-		to := [2]int32{int32(math.Round(float64(dx))), int32(math.Round(float64(dy)))}
-		e.list.translate(int(k.c0), int(k.c1), to[0]-k.moved[0], to[1]-k.moved[1])
-		e.stickies.At(i).moved = to
+		// Blink moves it by a fraction of a pixel, which its box and its
+		// glyphs keep, and paints it snapped where it is moved to.
+		to := [2]int32{snap(x+dx) - snap(x), snap(y+dy) - snap(y)}
+		fr := [2]float32{dx - float32(to[0]), dy - float32(to[1])}
+		for _, r := range [3][2]uint32{{k.c0, k.c1}, k.more[0], k.more[1]} {
+			e.list.translate(int(r[0]), int(r[1]), to[0]-k.moved[0], to[1]-k.moved[1])
+			e.repenFrom(int(r[0]), int(r[1]), fr[0]-k.frac[0], fr[1]-k.frac[1], int(r[0]), true)
+		}
+		tot := [2]float32{dx, dy}
+		if k.shift >= 0 {
+			d := e.stickies.At(int(k.shift)).tot
+			tot = [2]float32{dx + d[0], dy + d[1]}
+		}
+		e.stickies.At(i).moved, e.stickies.At(i).frac, e.stickies.At(i).tot = to, fr, tot
 	}
 	slices.SortFunc(e.list.Stickies.Slice(), func(a, b Sticky) int { return cmp.Compare(a.Lo, b.Lo) })
 	// A sticky box moved the masks in it of the rounded clips around it,
