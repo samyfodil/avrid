@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"image"
 	"image/png"
+	"math"
 	"os"
 	"testing"
 
@@ -166,10 +167,68 @@ func TestEncrypted(t *testing.T) {
 	}
 }
 
+// TestText reads pages' text: from glyph names (built-in, custom and
+// Differences encodings, Greek and the Symbol font's), from ToUnicode
+// CMaps (bfchar, bfrange with array, ligature and surrogate targets)
+// over an embedded encoding CMap of one- and two-byte codes, and none
+// for an Identity font that names none; with each character's box.
+func TestText(t *testing.T) {
+	mem, err := pagemem.New(64 << 20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer mem.Close()
+	for _, c := range []struct {
+		file, text string
+		chars      int
+	}{
+		{"hello.pdf", "Hello", 5},
+		{"t1.pdf", "Hamburgefonstiv \ufb01ÁHamburgefonstiv \ufb01Áαβγδ ∑", 42},
+		{"type1c.pdf", "Hamburgefonstiv filŁve Quick 123αβγδπ∞√", 40},
+		{"cmap.pdf", "HamXfi\U0001d400burgαβγδ ∑", 16},
+		{"cidcff.pdf", "", 15},
+		{"lo.pdf", "日本語のテキスト 漢字Nimbus Sans OTF text∑√\ue000DejaVu TrueType", 49},
+	} {
+		b, err := os.ReadFile("testdata/" + c.file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		d, err := Open(b, Limits{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		txt, err := d.Text(0, fonts(t), mem)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := txt.String(); got != c.text || len(txt.Chars) != c.chars {
+			t.Errorf("%s: %q in %d characters, want %q in %d", c.file, got, len(txt.Chars), c.text, c.chars)
+		}
+	}
+	// hello.pdf's H: Helvetica 24 at (20, 40) on a page 100 high, its
+	// box from the descriptor-less face's descent to its ascent.
+	b, err := os.ReadFile("testdata/hello.pdf")
+	if err != nil {
+		t.Fatal(err)
+	}
+	d, err := Open(b, Limits{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	txt, err := d.Text(0, fonts(t), mem)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := txt.Chars[0]
+	if h.X0 != 20 || math.Abs(float64(h.X1)-(20+0.722*24)) > 0.2 || h.Y1 < 60 || h.Y1 > 66 || h.Y0 < 36 || h.Y0 > 42 {
+		t.Errorf("H's box is %+v", h)
+	}
+}
+
 // FuzzOpen opens and draws what it is given, which must not panic, hang
 // or use memory past its limits.
 func FuzzOpen(f *testing.F) {
-	for _, name := range []string{"hello.pdf", "objstm.pdf", "sample.pdf", "encrypted.pdf", "t1.pdf", "type1c.pdf", "cidcff.pdf"} {
+	for _, name := range []string{"hello.pdf", "objstm.pdf", "sample.pdf", "encrypted.pdf", "t1.pdf", "type1c.pdf", "cidcff.pdf", "cmap.pdf"} {
 		b, err := os.ReadFile("testdata/" + name)
 		if err != nil {
 			f.Fatal(err)
@@ -314,12 +373,18 @@ func absDiff(a, b int) int {
 func TestFontPrograms(t *testing.T) {
 	for _, c := range []struct {
 		file, chrome string
+		// substitute is the font the file does not embed, drawn in a
+		// built-in face where Chrome has Foxit's, and far the share of
+		// pixels allowed more than 64 levels off.
+		substitute Name
+		far        float64
 	}{
-		{"t1.pdf", "chrome-t1.png"},
-		{"type1c.pdf", "chrome-type1c.png"},
-		{"lo.pdf", "chrome-lo.png"},
-		{"skia.pdf", "chrome-skia.png"},
-		{"cidcff.pdf", "chrome-cidcff.png"},
+		{file: "t1.pdf", chrome: "chrome-t1.png"},
+		{file: "type1c.pdf", chrome: "chrome-type1c.png"},
+		{file: "lo.pdf", chrome: "chrome-lo.png"},
+		{file: "skia.pdf", chrome: "chrome-skia.png"},
+		{file: "cidcff.pdf", chrome: "chrome-cidcff.png"},
+		{file: "cmap.pdf", chrome: "chrome-cmap.png", substitute: "F2", far: 0.045},
 	} {
 		b, err := os.ReadFile("testdata/" + c.file)
 		if err != nil {
@@ -331,8 +396,12 @@ func TestFontPrograms(t *testing.T) {
 		}
 		near, far := chromeDiff(t, img, c.chrome)
 		t.Logf("%s: %.1f%% within 8 levels of Chrome's, %.2f%% more than 64 off", c.file, 100*near, 100*far)
-		if near < 0.92 || far > 0.02 {
-			t.Errorf("%s: %.1f%% within 8 levels of Chrome's, %.2f%% more than 64 off: want 92%% and at most 2%%", c.file, 100*near, 100*far)
+		if c.far == 0 {
+			c.far = 0.02
+		}
+		if near < 0.92 || far > c.far {
+			t.Errorf("%s: %.1f%% within 8 levels of Chrome's, %.2f%% more than 64 off: want 92%% and at most %.1f%%",
+				c.file, 100*near, 100*far, 100*c.far)
 		}
 		d, err := Open(b, Limits{})
 		if err != nil {
@@ -341,7 +410,7 @@ func TestFontPrograms(t *testing.T) {
 		res, _ := d.resolve(d.pages[0]["Resources"]).(Dict)
 		fd, _ := d.resolve(res["Font"]).(Dict)
 		for name, o := range fd {
-			if f := d.loadFont(d.resolveDict(o), fonts(t)); !f.embedded && f.type3 == nil {
+			if f := d.loadFont(d.resolveDict(o), fonts(t)); !f.embedded && f.type3 == nil && name != c.substitute {
 				t.Errorf("%s: font %s is not drawn in its own program", c.file, name)
 			}
 		}

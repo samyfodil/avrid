@@ -19,7 +19,9 @@ func (r *renderer) xobject(o Object, res Dict) {
 	}
 	switch sub, _ := r.d.resolve(s.Dict["Subtype"]).(Name); sub {
 	case "Image":
-		r.image(s.Dict, s, nil, res)
+		if !r.textOnly {
+			r.image(s.Dict, s, nil, res)
+		}
 	case "Form":
 		r.form(s, res)
 	}
@@ -184,7 +186,9 @@ func (r *renderer) inlineImage(p *parser, res Dict) {
 	if i := bytes.Index(p.b[end:min(len(p.b), end+64)], []byte("EI")); i >= 0 {
 		p.pos = end + i + 2
 	}
-	r.image(dict, &Stream{Dict: dict, Raw: data}, nil, res)
+	if !r.textOnly {
+		r.image(dict, &Stream{Dict: dict, Raw: data}, nil, res)
+	}
 }
 
 func inlineKey(k Name) Name {

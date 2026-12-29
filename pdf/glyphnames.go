@@ -1,8 +1,8 @@
 package pdf
 
-// glyphUnicode maps the Adobe Glyph List's names of Latin and common
-// punctuation glyphs to their characters; other names are read as
-// uniXXXX, uXXXX[XX] or a single character, as PDFium's
+// glyphUnicode maps the Adobe Glyph List's names of Latin, Greek, common
+// punctuation and the Symbol font's glyphs to their characters; other
+// names are read as uniXXXX, uXXXX[XX] or a single character, as PDFium's
 // PDF_UnicodeFromAdobeName does.
 var glyphUnicode = map[string]rune{
 	"A": 0x41, "AE": 0xc6, "Aacute": 0xc1, "Abreve": 0x102, "Acircumflex": 0xc2, "Adieresis": 0xc4,
@@ -76,4 +76,33 @@ var glyphUnicode = map[string]rune{
 	"wcircumflex": 0x175, "x": 0x78, "y": 0x79, "yacute": 0xfd, "ycircumflex": 0x177,
 	"ydieresis": 0xff, "yen": 0xa5, "z": 0x7a, "zacute": 0x17a, "zcaron": 0x17e, "zdotaccent": 0x17c,
 	"zero": 0x30,
+	// Greek and the Symbol font's names.
+	"universal": 0x2200, "existential": 0x2203, "suchthat": 0x220b, "asteriskmath": 0x2217,
+	"congruent": 0x2245, "Alpha": 0x391, "Beta": 0x392, "Chi": 0x3a7, "Epsilon": 0x395, "Phi": 0x3a6,
+	"Gamma": 0x393, "Eta": 0x397, "Iota": 0x399, "theta1": 0x3d1, "Kappa": 0x39a, "Lambda": 0x39b,
+	"Mu": 0x39c, "Nu": 0x39d, "Omicron": 0x39f, "Pi": 0x3a0, "Theta": 0x398, "Rho": 0x3a1,
+	"Sigma": 0x3a3, "Tau": 0x3a4, "Upsilon": 0x3a5, "sigma1": 0x3c2, "Xi": 0x39e, "Psi": 0x3a8,
+	"Zeta": 0x396, "therefore": 0x2234, "perpendicular": 0x22a5, "radicalex": 0xf8e5, "alpha": 0x3b1,
+	"beta": 0x3b2, "chi": 0x3c7, "delta": 0x3b4, "epsilon": 0x3b5, "phi": 0x3c6, "gamma": 0x3b3,
+	"eta": 0x3b7, "iota": 0x3b9, "phi1": 0x3d5, "kappa": 0x3ba, "lambda": 0x3bb, "nu": 0x3bd,
+	"omicron": 0x3bf, "theta": 0x3b8, "rho": 0x3c1, "sigma": 0x3c3, "tau": 0x3c4, "upsilon": 0x3c5,
+	"omega1": 0x3d6, "omega": 0x3c9, "xi": 0x3be, "psi": 0x3c8, "zeta": 0x3b6, "similar": 0x223c,
+	"Upsilon1": 0x3d2, "minute": 0x2032, "club": 0x2663, "diamond": 0x2666, "heart": 0x2665,
+	"spade": 0x2660, "arrowboth": 0x2194, "second": 0x2033, "proportional": 0x221d,
+	"equivalence": 0x2261, "arrowvertex": 0xf8e6, "arrowhorizex": 0xf8e7, "carriagereturn": 0x21b5,
+	"aleph": 0x2135, "Ifraktur": 0x2111, "Rfraktur": 0x211c, "weierstrass": 0x2118,
+	"circlemultiply": 0x2297, "circleplus": 0x2295, "emptyset": 0x2205, "intersection": 0x2229,
+	"union": 0x222a, "propersuperset": 0x2283, "reflexsuperset": 0x2287, "notsubset": 0x2284,
+	"propersubset": 0x2282, "reflexsubset": 0x2286, "element": 0x2208, "notelement": 0x2209,
+	"angle": 0x2220, "gradient": 0x2207, "registerserif": 0xf6da, "copyrightserif": 0xf6d9,
+	"trademarkserif": 0xf6db, "dotmath": 0x22c5, "logicaland": 0x2227, "logicalor": 0x2228,
+	"arrowdblboth": 0x21d4, "arrowdblleft": 0x21d0, "arrowdblup": 0x21d1, "arrowdblright": 0x21d2,
+	"arrowdbldown": 0x21d3, "angleleft": 0x2329, "registersans": 0xf8e8, "copyrightsans": 0xf8e9,
+	"trademarksans": 0xf8ea, "parenlefttp": 0xf8eb, "parenleftex": 0xf8ec, "parenleftbt": 0xf8ed,
+	"bracketlefttp": 0xf8ee, "bracketleftex": 0xf8ef, "bracketleftbt": 0xf8f0, "bracelefttp": 0xf8f1,
+	"braceleftmid": 0xf8f2, "braceleftbt": 0xf8f3, "braceex": 0xf8f4, "angleright": 0x232a,
+	"integraltp": 0x2320, "integralex": 0xf8f5, "integralbt": 0x2321, "parenrighttp": 0xf8f6,
+	"parenrightex": 0xf8f7, "parenrightbt": 0xf8f8, "bracketrighttp": 0xf8f9,
+	"bracketrightex": 0xf8fa, "bracketrightbt": 0xf8fb, "bracerighttp": 0xf8fc,
+	"bracerightmid": 0xf8fd, "bracerightbt": 0xf8fe,
 }

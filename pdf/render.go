@@ -56,6 +56,10 @@ type renderer struct {
 	inText   bool
 	outliner font.Outliner
 	scratch  *pagemem.Arena
+	// text collects the characters shown, when asked for; textOnly
+	// draws nothing else.
+	text     *PageText
+	textOnly bool
 }
 
 // Render draws page i of the document onto surface s at scale device
@@ -64,6 +68,17 @@ type renderer struct {
 // Fonts the file does not embed are drawn in fc's built-in faces, and
 // images are decoded in mem.
 func (d *Document) Render(i int, s *canvas.Surface, fc *font.Cache, mem *pagemem.Memory, scale float64) (err error) {
+	return d.render(i, s, fc, mem, scale, nil)
+}
+
+// render is Render, collecting the page's text into text if it is not
+// nil, and drawing nothing else if s is nil.
+func (d *Document) render(i int, s *canvas.Surface, fc *font.Cache, mem *pagemem.Memory, scale float64, text *PageText) (err error) {
+	textOnly := s == nil
+	if textOnly {
+		s = canvas.NewSurface(mem, 1, 1)
+		defer s.Close()
+	}
 	if i < 0 || i >= len(d.pages) {
 		return fmt.Errorf("pdf: no page %d", i)
 	}
@@ -89,7 +104,7 @@ func (d *Document) Render(i int, s *canvas.Surface, fc *font.Cache, mem *pagemem
 	case 3:
 		dev = canvas.Matrix{0, -scale, -scale, 0, b.y1 * scale, b.x1 * scale}
 	}
-	r := &renderer{d: d, c: c, fc: fc, mem: mem, dev: dev, fonts: map[Ref]*pdfFont{}}
+	r := &renderer{d: d, c: c, fc: fc, mem: mem, dev: dev, fonts: map[Ref]*pdfFont{}, text: text, textOnly: textOnly}
 	r.scratch = pagemem.NewArena(mem)
 	defer r.scratch.Reset()
 	r.outliner = font.NewOutliner(r.scratch)
@@ -410,6 +425,9 @@ func (r *renderer) endPath() {
 }
 
 func (r *renderer) fillPath(rule scan.FillRule) {
+	if r.textOnly {
+		return
+	}
 	if r.path.Empty() {
 		return
 	}
@@ -420,6 +438,9 @@ func (r *renderer) fillPath(rule scan.FillRule) {
 }
 
 func (r *renderer) strokePath() {
+	if r.textOnly {
+		return
+	}
 	if r.path.Empty() {
 		return
 	}
@@ -548,38 +569,36 @@ func (r *renderer) show(s String, res Dict) {
 	if f == nil {
 		return
 	}
-	step := 1
-	if f.composite {
-		step = 2
-	}
-	for i := 0; i+step <= len(s); i += step {
+	for i := 0; i < len(s); {
 		var g uint16
 		var w float64
-		code := int(s[i])
+		code, step := uint32(s[i]), 1
 		if f.composite {
-			code = int(s[i])<<8 | int(s[i+1])
-			g = f.cidGlyph(code)
-			w = f.dw
-			if v, ok := f.cidWidth[code]; ok {
-				w = v
-			}
+			code, step = f.enc.next(s[i:])
+			g, w = f.codeGlyph(code, step)
 		} else {
 			g, w = f.glyph[code], f.width[code]
 		}
+		i += step
 		// Glyph space to user space: the text rendering matrix (§9.4.4).
 		trm := r.tm.Mul(canvas.Matrix{gs.size * gs.hScale, 0, 0, gs.size, 0, gs.rise})
 		if f.type3 != nil {
-			r.type3Glyph(f, byte(code), trm, res)
+			if !r.textOnly {
+				r.type3Glyph(f, byte(code), trm, res)
+			}
 			m := f.type3.matrix
 			w = 0
 			if p := f.type3.procs[byte(code)]; p != nil {
 				w = r.type3Width(p) * m[0] * 1000
 			}
-		} else if gs.render != 3 && gs.render != 7 {
+		} else if gs.render != 3 && gs.render != 7 && !r.textOnly {
 			r.glyph(f, g, trm)
 		}
+		if r.text != nil {
+			r.addText(f, code, w, trm)
+		}
 		tx := (w/1000*gs.size + gs.charSp) * gs.hScale
-		if !f.composite && code == ' ' || f.composite && step == 1 && code == ' ' {
+		if step == 1 && code == ' ' {
 			tx += gs.wordSp * gs.hScale
 		}
 		r.advance(tx)

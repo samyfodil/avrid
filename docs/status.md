@@ -474,9 +474,15 @@ no `@media print` rules: a program prints by its own means, a screenshot for one
   whose cross references are broken, the standard security handler with an empty user password)
   and draws their pages: paths, clipping, text in the standard fonts and in the font programs
   files embed (Type 1, bare CFF and CID-keyed CFF, OpenType, TrueType with or without a `cmap`,
-  glyphs picked by code, name or built-in encoding as PDFium picks them), Type 3 fonts, images
+  glyphs picked by code, name or built-in encoding as PDFium picks them; composite fonts through
+  Identity, embedded and Unicode-coded CMaps), Type 3 fonts, images
   (raw, Flate, LZW, run-length, ASCII and JPEG), form XObjects and blend modes; not yet shadings,
-  patterns, soft masks of groups, JPEG 2000, CCITT or JBIG2 images. It draws text with grayscale
+  patterns, soft masks of groups, JPEG 2000, CCITT or JBIG2 images. A page's text (`Text`) comes
+  from ToUnicode CMaps, glyph names and Unicode-coded CMaps, with each character's box; the
+  predefined CJK CMaps other than the Unicode ones are not read (PDFium has their tables), so
+  their codes are read as two-byte CIDs, and a font's CIDs are not turned into text by its
+  character collection. The Symbol font, when not embedded, is drawn in Liberation Serif's
+  Greek, and ZapfDingbats in no face that has its glyphs. It draws text with grayscale
   antialiasing and unhinted, where
   Chrome's viewer draws it with subpixel antialiasing, the standard fonts in Liberation, where
   PDFium has Foxit's, and converts CMYK with the naive formula, not with Adobe's tables as PDFium

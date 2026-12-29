@@ -15,7 +15,7 @@ type pdfFont struct {
 	face      *font.Font
 	t1        *type1Font // an embedded Type 1 program, in place of face
 	upem      float64
-	composite bool // a Type0 font, two-byte codes (Identity-H/V)
+	composite bool // a Type0 font
 	vertical  bool
 	type3     *type3
 	// Simple fonts: each code's glyph and width, in thousandths of the
@@ -28,6 +28,14 @@ type pdfFont struct {
 	dw       float64
 	// embedded is set when the face is the file's own program.
 	embedded bool
+	// enc is a composite font's encoding CMap, toUnicode the font's
+	// ToUnicode CMap or nil, and uni a simple font's codes' characters
+	// by their glyph names.
+	enc       *cmap
+	toUnicode *cmap
+	uni       [256]rune
+	// ascent and descent bound its glyphs' boxes, in thousandths.
+	ascent, descent float64
 }
 
 type type3 struct {
@@ -49,7 +57,7 @@ func standardFace(fc *font.Cache, base string, flags int) *font.Font {
 	switch {
 	case strings.Contains(b, "courier"), strings.Contains(b, "mono"), flags&1 != 0:
 		fam = font.FamilyMono
-	case strings.Contains(b, "times"), strings.Contains(b, "serif") && !strings.Contains(b, "sans"), strings.Contains(b, "georgia"),
+	case strings.Contains(b, "times"), strings.Contains(b, "serif") && !strings.Contains(b, "sans"), strings.Contains(b, "georgia"), strings.HasPrefix(b, "symbol"),
 		strings.Contains(b, "garamond"), strings.Contains(b, "roman"), strings.Contains(b, "cambria"), strings.Contains(b, "book"),
 		flags&2 != 0 && !strings.Contains(b, "arial") && !strings.Contains(b, "helvetica"):
 		fam = font.FamilySerif
@@ -121,6 +129,17 @@ func (d *Document) loadFont(fd Dict, fc *font.Cache) *pdfFont {
 	}
 	trueType := sub == "TrueType" && f.t1 == nil && (f.face == nil || !f.face.CFF())
 	names, baseEnc := d.encoding(fd, f.embedded, trueType)
+	d.fontText(f, fd, desc)
+	for c := range 256 {
+		n := names[c]
+		if n == "" && f.t1 != nil {
+			n = f.t1.enc[c]
+		}
+		if n == "" && f.embedded && f.face != nil && f.face.CFF() && !f.face.CIDKeyed() {
+			_, n = f.face.BuiltinGlyph(byte(c))
+		}
+		f.uni[c] = glyphRune(n)
+	}
 	switch {
 	case f.type3 != nil:
 		if procs, ok := d.resolve(fd["CharProcs"]).(Dict); ok {
@@ -190,14 +209,21 @@ func (d *Document) encoding(fd Dict, embedded, trueType bool) ([256]string, *[25
 			baseEnc = &standardEncoding
 		}
 	}
+	// PDFium's CPDF_Type1Font keeps the Symbol font's own encoding,
+	// whatever the file names.
+	base, _ := d.resolve(fd["BaseFont"]).(Name)
+	symbolFont := !embedded && strings.HasPrefix(string(base), "Symbol")
+	if symbolFont {
+		baseEnc = &symbolEncoding
+	}
 	enc := d.resolve(fd["Encoding"])
-	if n, ok := enc.(Name); ok {
+	if n, ok := enc.(Name); ok && !symbolFont {
 		pick(n)
 	}
 	var names [256]string
 	encDict, isDict := enc.(Dict)
 	if isDict {
-		if n, ok := d.resolve(encDict["BaseEncoding"]).(Name); ok {
+		if n, ok := d.resolve(encDict["BaseEncoding"]).(Name); ok && !symbolFont {
 			pick(n)
 		}
 		if baseEnc == nil && trueType {
@@ -467,19 +493,42 @@ func (d *Document) embeddedFace(desc Dict, f *pdfFont) {
 	}
 }
 
-// loadComposite reads a Type0 font (§9.7) whose encoding is Identity-H
-// or Identity-V: two-byte codes that are CIDs.
+// fontText reads what f's text is found by: its ToUnicode CMap, and the
+// ascent and descent of its glyphs' boxes, the descriptor's, else the
+// face's, as PDFium's CPDF_Font::GetTypeAscent gives them.
+func (d *Document) fontText(f *pdfFont, fd, desc Dict) {
+	f.toUnicode = d.loadCMap(fd["ToUnicode"], 0)
+	if f.toUnicode != nil && len(f.toUnicode.uni) == 0 && !f.toUnicode.utf16 {
+		f.toUnicode = nil
+	}
+	f.ascent, f.descent = 800, -200
+	if f.face != nil && f.face.Ascent != 0 {
+		f.ascent, f.descent = float64(f.face.Ascent)*1000/f.upem, float64(f.face.Descent)*1000/f.upem
+	}
+	if a, ok := num(d.resolve(desc["Ascent"])); ok && a != 0 {
+		f.ascent = a
+	}
+	if v, ok := num(d.resolve(desc["Descent"])); ok && v != 0 {
+		f.descent = v
+	}
+}
+
+// loadComposite reads a Type0 font (§9.7): its encoding CMap, predefined
+// or embedded, and its CIDFont.
 func (d *Document) loadComposite(fd Dict, f *pdfFont, fc *font.Cache, base string) *pdfFont {
 	f.composite = true
-	if e, _ := d.resolve(fd["Encoding"]).(Name); e == "Identity-V" {
-		f.vertical = true
+	f.enc = d.loadCMap(fd["Encoding"], 0)
+	if f.enc == nil {
+		f.enc = predefinedCMap("Identity-H")
 	}
+	f.vertical = f.enc.vertical
 	descs, _ := d.resolve(fd["DescendantFonts"]).(Array)
 	var cid Dict
 	if len(descs) > 0 {
 		cid, _ = d.resolve(descs[0]).(Dict)
 	}
 	desc, _ := d.resolve(cid["FontDescriptor"]).(Dict)
+	defer d.fontText(f, fd, desc)
 	flags, _ := num(d.resolve(desc["Flags"]))
 	d.embeddedFace(desc, f)
 	if f.t1 != nil {
@@ -523,6 +572,30 @@ func (d *Document) loadComposite(fd Dict, f *pdfFont, fc *font.Cache, base strin
 		i += 3
 	}
 	return f
+}
+
+// codeGlyph is the glyph and width of a composite font's code of n
+// bytes: through its CID, or, for a Unicode-coded CMap, the font's
+// Unicode cmap, as PDFium's CPDF_CIDFont::GlyphFromCharCode finds it;
+// for a font the file does not embed, the character its ToUnicode
+// gives.
+func (f *pdfFont) codeGlyph(code uint32, n int) (uint16, float64) {
+	cid := int(f.enc.cid(code, n))
+	w := f.dw
+	if v, ok := f.cidWidth[cid]; ok {
+		w = v
+	}
+	if f.enc.utf16 && f.face != nil && f.cidToGID == nil {
+		if g := f.face.Index(rune(code)); g != 0 {
+			return g, w
+		}
+	}
+	if !f.embedded && f.toUnicode != nil {
+		if t, ok := f.toUnicode.unicode(nil, code); ok && len(t) > 0 {
+			return f.face.Index(t[0]), w
+		}
+	}
+	return f.cidGlyph(cid), w
 }
 
 // cidGlyph is the glyph of CID c.
