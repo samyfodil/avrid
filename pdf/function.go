@@ -68,16 +68,29 @@ func (d *Document) function(o Object, depth int) *function {
 		return f
 	}
 	var dict Dict
-	var data []byte
 	switch v := o.(type) {
 	case Dict:
 		dict = v
 	case *Stream:
-		dict = v.Dict
-		data, _ = d.decode(v)
+		if f, ok := d.fns[v]; ok {
+			return f
+		}
+		if d.fns == nil {
+			d.fns = map[*Stream]*function{}
+		}
+		data, _ := d.decode(v)
+		f := d.loadFunction(v.Dict, data, depth)
+		d.fns[v] = f
+		return f
 	default:
 		return nil
 	}
+	return d.loadFunction(dict, nil, depth)
+}
+
+// loadFunction is the function of dictionary dict, with the data of its
+// stream if it has one.
+func (d *Document) loadFunction(dict Dict, data []byte, depth int) *function {
 	t, _ := num(d.resolve(dict["FunctionType"]))
 	f := &function{domain: d.nums(dict["Domain"]), rng: d.nums(dict["Range"])}
 	if len(f.domain) < 2 {

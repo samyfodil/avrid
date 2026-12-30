@@ -51,6 +51,9 @@ type Document struct {
 	// their bytes.
 	genAP   map[int]*pageAP
 	genSize int
+	// fns is the functions loaded from streams, which shadings and
+	// color spaces load again each time they are used.
+	fns map[*Stream]*function
 }
 
 // xrefEntry is where object n is: at offset off in the file, or the
