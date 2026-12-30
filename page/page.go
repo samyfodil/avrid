@@ -189,6 +189,9 @@ type Page struct {
 	mem   *pagemem.Memory
 	// pdfView is the state of the viewer the page is, of Options.PDFView.
 	pdfView *PDFView
+	// objPDFs are what the page's objects and embeds loaded, by element,
+	// as ProbeObject found it.
+	objPDFs map[dom.Ref]objectPDF
 	img     image.RGBA
 	// closed is whether Close has given mem back, which it does once.
 	closed bool

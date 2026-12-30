@@ -1671,6 +1671,18 @@ const loadPoll = 10 * time.Millisecond
 
 // loadDelayed reports whether something delays the document's load event.
 func (r *Runtime) loadDelayed() bool {
+	if r.opt.Fetch != nil {
+		// The PDFs of objects and embeds laid out start loading first, in
+		// a task: this may run as a frame's load is handled.
+		due := r.framesDue
+		if r.probeObjects() {
+			return true
+		}
+		if r.framesDue && !due {
+			r.queueTask(r.syncFrames)
+			return true
+		}
+	}
 	if len(r.fetching) > 0 || r.loadingFrames() || r.page.FontsPending() {
 		return true
 	}

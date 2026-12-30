@@ -5732,7 +5732,8 @@ if (scope === null) {
 		});
 	}
 
-	defineAll(g.HTMLIFrameElement.prototype, {
+	// An object's are those of the frame it shows a PDF in.
+	for (const c of [g.HTMLIFrameElement, g.HTMLObjectElement]) defineAll(c.prototype, {
 		get contentWindow() { return windowOf(h.frameWindow(api.ref(this))); },
 		get contentDocument() {
 			const d = h.frameDocument(api.ref(this));

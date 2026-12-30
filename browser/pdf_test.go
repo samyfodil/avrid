@@ -37,6 +37,10 @@ func pdfServer(t *testing.T) *httptest.Server {
 			w.Write(multi)
 		case "/frame-multi.html":
 			w.Write([]byte(`<!doctype html><body><iframe id=f src="multi.pdf" width="500" height="250"></iframe>`))
+		case "/objects.html":
+			w.Write([]byte(`<!doctype html><body style="margin:0"><object id=o data="multi.pdf" width="600" height="400"></object>` +
+				`<embed id=e src="multi.pdf" width="400" height="300"><iframe id=f src="multi.pdf" width="300" height="200"></iframe>` + "\n" +
+				`<object id=o2 data="multi.pdf" type="application/pdf"></object><embed id=e2 src="multi.pdf" type="application/pdf"></body>`))
 		case "/hello.pdf":
 			w.Header().Set("Content-Type", "application/pdf")
 			w.Write(pdf)
@@ -352,6 +356,44 @@ func TestPDFViewerChrome(t *testing.T) {
 		}
 		pdfShotLike(t, b, "testdata/pdf/"+c.file)
 	}
+}
+
+// TestPDFObjectChrome shows a PDF in objects and embeds of several
+// sizes, and an iframe, and compares what scripts see of them and how they
+// look with Chrome 143 (pdf-notes/v2/oe.js, cdp.mjs): each shows the
+// viewer, with the toolbar its size gives it; an object's document is the
+// PDF document, an embed has none, and both have the plugin's postMessage.
+func TestPDFObjectChrome(t *testing.T) {
+	srv := pdfServer(t)
+	defer srv.Close()
+	p := newAutomatedOn(t, ContextOptions{Width: 1100, Height: 900}, srv)
+	ctx := context.Background()
+	if _, err := p.Goto(ctx, srv.URL+"/objects.html", GotoOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	v, err := p.Evaluate(ctx, `[...document.querySelectorAll('object,embed,iframe')].map(e => {
+		let cd;
+		try { cd = e.contentDocument; cd = cd === null ? 'null' : cd.contentType + ' ' + cd.body.firstChild.localName + ' ' + cd.body.firstChild.getAttribute('type'); } catch (x) { cd = 'ERR ' + x.message; }
+		const r = e.getBoundingClientRect();
+		return e.id + ' ' + [r.x, r.y, r.width, r.height].join() + ' cd=' + cd + ' cw=' + (e.contentWindow === null ? 'null' : typeof e.contentWindow) +
+			' sv=' + e.getSVGDocument() + ' pm=' + typeof e.postMessage;
+	}).join('\n') + '\n' + window.length`, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const want = `"o 0,0,600,400 cd=application/pdf embed application/pdf cw=object sv=null pm=function\n` +
+		`e 600,100,400,300 cd=ERR Cannot read properties of undefined (reading 'contentType') cw=undefined sv=null pm=function\n` +
+		`f 0,404,304,204 cd=application/pdf embed application/pdf cw=object sv=null pm=undefined\n` +
+		`o2 308,458,300,150 cd=application/pdf embed application/pdf cw=object sv=null pm=function\n` +
+		`e2 608,458,300,150 cd=ERR Cannot read properties of undefined (reading 'contentType') cw=undefined sv=null pm=function\n5"`
+	if string(v) != want {
+		t.Errorf("got %s\nwant %s", v, want)
+	}
+	b, err := p.Screenshot(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pdfShotLike(t, b, "testdata/pdf/chrome-objects.png")
 }
 
 // pdfShotLike compares screenshot b with Chrome's, file want, in

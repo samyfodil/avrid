@@ -441,16 +441,21 @@ func (r *Runtime) framesOf(id int) []page.Node {
 }
 
 // frameElements are the elements of document d that show documents in
-// windows of their own, as r.frames has them: its iframes and, in a PDF
-// document, its embed.
+// windows of their own, as r.frames has them: its iframes, its objects
+// and embeds that show PDFs and, in a PDF document, its embed.
 func frameElements(d page.Node) []page.Node {
 	p := d.Page()
-	if p == nil || p.PDF() == nil {
-		els, _ := d.QuerySelectorAll("iframe")
-		return els
+	if p == nil {
+		return nil
 	}
-	els, _ := d.QuerySelectorAll("iframe, embed")
-	return slices.DeleteFunc(els, func(n page.Node) bool { return n.LocalName() == "embed" && !p.PDFEmbed(n) })
+	els, _ := d.QuerySelectorAll("iframe, object, embed")
+	return slices.DeleteFunc(els, func(n page.Node) bool {
+		if n.LocalName() == "iframe" || p.PDFEmbed(n) {
+			return false
+		}
+		_, _, ok := p.ObjectPDF(n)
+		return !ok
+	})
 }
 
 // frameWindowOf is the id of the window of iframe el, 0 if it has none

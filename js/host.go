@@ -164,7 +164,13 @@ func (r *Runtime) host() wjs.Value {
 	})
 	set("quirks", func(wjs.FunctionCall) (wjs.Value, error) { return val(p.Quirks()), nil })
 	set("pdf", func(wjs.FunctionCall) (wjs.Value, error) { return val(p.PDF() != nil), nil })
-	set("pdfEmbed", func(c wjs.FunctionCall) (wjs.Value, error) { return val(p.PDFEmbed(node(c, 0))), nil })
+	// pdfEmbed reports whether an element is a PDF's plugin: a PDF
+	// document's embed, or an object or embed that shows a PDF.
+	set("pdfEmbed", func(c wjs.FunctionCall) (wjs.Value, error) {
+		n := node(c, 0)
+		_, _, ok := p.ObjectPDF(n)
+		return val(ok || p.PDFEmbed(n)), nil
+	})
 	set("referrer", func(wjs.FunctionCall) (wjs.Value, error) { return val(r.opt.Referrer), nil })
 	set("open", func(wjs.FunctionCall) (wjs.Value, error) {
 		if len(r.writes) == 0 && (r.loaded || r.opened != nil) {

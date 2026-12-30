@@ -500,9 +500,12 @@ no `@media print` rules: a program prints by its own means, a screenshot for one
   does.
   `navigator.pdfViewerEnabled`, `navigator.plugins` and `navigator.mimeTypes` are Chrome's, its
   five PDF viewer plugins and their two types. The embed's `postMessage` does nothing and is
-  listed among its own properties, which Chrome's plugin's is not. An object or embed in a
-  document shows its PDF as a frame without scripts, with no `contentDocument` or window of its
-  own, and so a placeholder that offers to download it rather than the viewer.
+  listed among its own properties, which Chrome's plugin's is not. An object or embed whose
+  resource is a PDF shows it as Chrome does, live in a frame of its own with the viewer, the
+  object's `contentDocument` the PDF document, both with the plugin's `postMessage`, and the
+  page's load event waits for it; it is loaded once laid out, and one not rendered loads
+  nothing. Objects and embeds of other documents are still drawn without scripts, with no
+  `contentDocument` or window of their own.
 - The resources a page asks for once it is shown are fetched each on a goroutine of its own, so
   the resource timing entries of those that end together come in no set order, where Chrome's
   follow the order the document asked for them in. Their `request` events follow that order,

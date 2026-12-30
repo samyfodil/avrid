@@ -304,9 +304,9 @@ function wrapAs(r, proto) {
 		proto === selectProto ? h.selectObject(r, proto, setOptionAt) : Object.create(proto);
 	if (proto === HTMLDocument.prototype || proto === XMLDocument.prototype || proto === Document.prototype)
 		Object.defineProperty(o, 'location', docLocation(proto));
-	// The embed showing a PDF has the plugin's postMessage, as Chrome's
-	// PdfViewWebPlugin's scriptable object gives it.
-	else if (proto === g.HTMLEmbedElement?.prototype && h.pdfEmbed(r))
+	// An embed or object showing a PDF has the plugin's postMessage, as
+	// Chrome's PdfViewWebPlugin's scriptable object gives it.
+	else if ((proto === g.HTMLEmbedElement?.prototype || proto === g.HTMLObjectElement?.prototype) && h.pdfEmbed(r))
 		Object.defineProperty(o, 'postMessage', { value: function () {}, writable: true, configurable: true });
 	h.hold(o, r);
 	refs.set(o, r);

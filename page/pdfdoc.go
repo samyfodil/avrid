@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/samyfodil/avrid/dom"
+	"github.com/samyfodil/avrid/layout"
 )
 
 // A PDF a page goes to, or a frame, object or embed loads, is shown as
@@ -122,4 +123,58 @@ body { background: rgb(40, 40, 40); color: rgb(227, 227, 227); font: 13px Roboto
 		`<path d="M6 2a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8l-6-6H6zm7 1.5L18.5 9H13V3.5z"/></svg>` +
 		`<div id="name">` + name + `</div><div id="message">This PDF can't be shown here.</div>` +
 		`<a id="download" href="` + html.EscapeString(save) + `" download="` + name + `">Download</a></body></html>`)
+}
+
+// objectPDF is what an object or embed element loaded from the URL its
+// attribute attr gave: a PDF, body, or something else, nil.
+type objectPDF struct {
+	attr, url string
+	body      []byte
+}
+
+// ProbeObject loads what object or embed element n names, if it loads a
+// document, and keeps it if it is a PDF, for ObjectPDF to give the
+// page's runtime to show live in a frame of its own, as Chrome shows it.
+// It loads it once for each URL the element names, and reports whether
+// it found a PDF now.
+func (p *Page) ProbeObject(n Node) bool {
+	d, r := p.doc, n.ref()
+	if n.p != p || r == 0 || d.Tag(r) != dom.TagObject && d.Tag(r) != dom.TagEmbed || p.opt.Resources == nil || pdfEmbed(d, r) ||
+		layout.ObjectContent(d, r) != layout.ObjectFrame {
+		return false
+	}
+	attr := string(layout.ObjectURL(d, r))
+	if o, ok := p.objPDFs[r]; ok && o.attr == attr || attr == "" {
+		return false
+	}
+	if p.objPDFs == nil {
+		p.objPDFs = map[dom.Ref]objectPDF{}
+	}
+	fp := framePainter{doc: d, mem: p.mem, opt: &p.opt}
+	fp.tmp.Init(p.mem)
+	defer fp.tmp.Reset()
+	u := string(resolve(&fp.tmp, fp.baseURL(), []byte(attr)))
+	o := objectPDF{attr: attr, url: u}
+	if b, err := load(&p.opt, &fp.tmp, u, KindDocument, byElement(d, r, false)); err == nil && IsPDF("", b) {
+		o.body = append([]byte(nil), b...)
+	}
+	p.objPDFs[r] = o
+	return o.body != nil
+}
+
+// ObjectPDF is the URL and the file of the PDF object or embed element n
+// loaded, while it still names it.
+func (p *Page) ObjectPDF(n Node) (url string, body []byte, ok bool) {
+	if n.p != p {
+		return "", nil, false
+	}
+	o, ok := p.objPDFs[n.ref()]
+	if !ok || o.body == nil {
+		return "", nil, false
+	}
+	if string(layout.ObjectURL(p.doc, n.ref())) != o.attr || !n.IsConnected() {
+		delete(p.objPDFs, n.ref())
+		return "", nil, false
+	}
+	return o.url, o.body, true
 }

@@ -178,7 +178,12 @@ func (r *Runtime) frameURL(n page.Node) string {
 		return page.PDFViewerURL
 	}
 	if n.LocalName() != "iframe" {
-		return ""
+		// An object's or embed's PDF, once it is laid out as a frame.
+		if _, _, ok := r.page.FrameSize(n); !ok {
+			return ""
+		}
+		u, _, _ := r.page.ObjectPDF(n)
+		return u
 	}
 	if n.HasAttr("srcdoc") {
 		return srcdocURL
@@ -216,6 +221,7 @@ func (r *Runtime) syncFrames() {
 		r.renameFrames()
 		return
 	}
+	r.probeObjects()
 	// A frame whose element left the document closes, and loads again if
 	// the element was only moved, as Chrome loads a moved iframe again.
 	kept := r.frames[:0]
@@ -235,6 +241,9 @@ func (r *Runtime) syncFrames() {
 		case u == "" && fd == nil:
 		case fd == nil:
 			r.openFrame(n, u)
+		case u == "" && fd.src != "" && n.LocalName() != "iframe":
+			// An object or embed that no longer names its PDF closes.
+			fd.src, fd.navigated = "", false
 		case u == "" && fd.src != "":
 			// An iframe whose src or srcdoc went navigates to about:blank,
 			// a window of the page's, whose load event follows in a task,
@@ -369,7 +378,7 @@ type Window struct {
 // shows about:blank and no script has reached it yet; false while its
 // document is on its way.
 func (r *Runtime) FrameWindow(el page.Node, make bool) (Window, bool) {
-	if el.LocalName() != "iframe" && !r.page.PDFEmbed(el) || !el.IsConnected() {
+	if !r.isFrame(el) || !el.IsConnected() {
 		return Window{}, false
 	}
 	if fd := r.frameOf(el); fd != nil {
@@ -382,6 +391,52 @@ func (r *Runtime) FrameWindow(el page.Node, make bool) (Window, bool) {
 		return Window{Document: b.doc, Runtime: r, URL: b.docURL()}, true
 	}
 	return Window{}, false
+}
+
+// probeObjects has the page load what the rendered objects and embeds
+// name, to show those that are PDFs live once laid out as frames, at the
+// size they are laid out at, as Chrome loads a plugin once its element
+// is laid out. It reports whether one waits for the page's first layout
+// or a PDF for its frame's, which the load event then waits for, as
+// Chrome's waits for an object's.
+func (r *Runtime) probeObjects() (waiting bool) {
+	objs, _ := r.page.Document().QuerySelectorAll("object, embed")
+	for _, n := range objs {
+		if r.page.PDFEmbed(n) {
+			continue
+		}
+		if r.page.Stats.Laid == 0 {
+			waiting = true
+			continue
+		}
+		// One not rendered loads nothing, as a plugin's element without a
+		// layout object loads none in Chrome.
+		if len(n.Rects()) == 0 {
+			continue
+		}
+		if r.page.ProbeObject(n) {
+			r.framesDue = true
+		}
+		if _, _, ok := r.page.ObjectPDF(n); ok {
+			if _, _, laid := r.page.FrameSize(n); !laid {
+				waiting = true
+			} else if r.frameOf(n) == nil {
+				r.framesDue = true
+			}
+		}
+	}
+	return waiting
+}
+
+// isFrame reports whether el shows a document in a window of its own: an
+// iframe, the embed of a PDF document, or an object or embed showing a
+// PDF.
+func (r *Runtime) isFrame(el page.Node) bool {
+	if el.LocalName() == "iframe" || r.page.PDFEmbed(el) {
+		return true
+	}
+	_, _, ok := r.page.ObjectPDF(el)
+	return ok
 }
 
 // Scripts is the runtime, r or that of one of its frames at any depth,
@@ -475,6 +530,12 @@ func (r *Runtime) loadFrameFor(fd *frameDoc, u string, post *posted, nav *FrameN
 	if u == srcdocURL {
 		fd.srcdoc = srcdocOf(fd.el)
 		ch <- frameLoad{src: []byte(fd.srcdoc), url: u, srcdoc: true, travel: travel, policy: policy}
+		return
+	}
+	if _, b, ok := r.page.ObjectPDF(fd.el); ok && fd.el.LocalName() != "iframe" {
+		// The PDF of an object or embed, which the page loaded as it
+		// painted it, in Chrome's document for a plugin's.
+		ch <- frameLoad{src: page.PDFDocument(true), url: u, asked: u, at: u, status: 200, policy: policy, pdf: b}
 		return
 	}
 	if u == page.PDFViewerURL {
