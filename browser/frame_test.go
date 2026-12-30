@@ -1381,3 +1381,44 @@ func TestBlankFrameCrossingChrome(t *testing.T) {
 	}
 	compareSteps(t, strings.Split(strings.TrimRight(string(want), "\n"), "\n"), strings.Split(strings.Join(got, "\n"), "\n"))
 }
+
+// TestFrameFixedBox screenshots a frame whose page has a box fixed in its
+// viewport, which the page draws apart from the rest: it shows over the
+// frame's content, as Chrome shows it, scrolled or not.
+func TestFrameFixedBox(t *testing.T) {
+	p, srv := newAutomated(t, ContextOptions{Width: 500, Height: 400}, map[string]string{
+		"/": `<!doctype html><body style="margin:0"><iframe id=f style="border:0;width:400px;height:300px" srcdoc="<body style='margin:0;height:900px'>` +
+			`<div style='position:fixed;left:50px;top:50px;width:100px;height:100px;background:red'></div>` +
+			`<div style='position:absolute;left:200px;top:50px;width:100px;height:100px;background:blue'></div>"></iframe>`,
+	})
+	defer srv.Close()
+	ctx := context.Background()
+	if _, err := p.Goto(ctx, srv.URL+"/", GotoOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	at := func(x, y int) [3]uint8 {
+		t.Helper()
+		b, err := p.Screenshot(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		img, err := png.Decode(bytes.NewReader(b))
+		if err != nil {
+			t.Fatal(err)
+		}
+		r, g, bl, _ := img.At(x, y).RGBA()
+		return [3]uint8{uint8(r >> 8), uint8(g >> 8), uint8(bl >> 8)}
+	}
+	if got := at(100, 100); got != [3]uint8{255, 0, 0} {
+		t.Errorf("fixed box at %v, want red", got)
+	}
+	if _, err := p.FrameLocator("#f").Evaluate(ctx, `scrollTo(0, 40)`, nil); err != nil {
+		t.Fatal(err)
+	}
+	if got := at(100, 60); got != [3]uint8{255, 0, 0} {
+		t.Errorf("fixed box scrolled at %v, want red", got)
+	}
+	if got := at(250, 130); got != [3]uint8{255, 255, 255} {
+		t.Errorf("scrolled away from the blue box: %v", got)
+	}
+}

@@ -1,6 +1,9 @@
 package page
 
 import (
+	"image"
+
+	"github.com/samyfodil/avrid/compose"
 	"github.com/samyfodil/avrid/dom"
 	"github.com/samyfodil/avrid/layout"
 	"github.com/samyfodil/avrid/paint"
@@ -120,6 +123,12 @@ func paintLive(child *Page, img *layout.Image, pix []byte) {
 		n := min(rb, max(4*ci.Rect.Dx()-left, 0))
 		copy(pix[y*(rb+4):][:n], ci.Pix[cy*ci.Stride+left:][:n])
 		clear(pix[y*(rb+4)+n:][:rb-n])
+	}
+	// The boxes it draws apart, fixed in its viewport, over its content.
+	if l := child.list; l != nil && l.Planes.Len()+l.FixedLayers.Len() > 0 {
+		part := image.Rect(int(sx), int(sy), int(sx)+w, int(sy)+h)
+		child.layers = child.planeLayers(image.Point{}, part, -1, false, child.layers[:0])
+		compose.Draw(&image.RGBA{Pix: pix, Stride: rb + 4, Rect: image.Rect(0, 0, w, h)}, child.layers)
 	}
 }
 

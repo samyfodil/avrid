@@ -4639,7 +4639,12 @@ Object.defineProperty(g.Image, 'prototype', { value: g.HTMLImageElement.prototyp
 			linkChanged(wrap(n));
 			hintChanged(wrap(n));
 		}
-		else if (local === 'canvas' && (name === 'width' || name === 'height') && modules.has('canvas')) load('canvas').resized(wrap(n));
+		else if (local === 'canvas' && (name === 'width' || name === 'height')) {
+			// One drawn on by the host only, with no context of the
+			// script's, is given its new size too.
+			if (modules.has('canvas')) load('canvas').resized(wrap(n));
+			else h.cvResize(n);
+		}
 		else if (local === 'track' && name === 'src' && modules.has('tracks')) shared.trackMembers.srcChanged(wrap(n));
 		else if ((local === 'video' || local === 'audio') && (name === 'src' && H.getAttr(n, name) !== null || name === 'preload')) {
 			const m = load('playback').members;

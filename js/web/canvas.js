@@ -1016,7 +1016,11 @@ function resized(canvas) {
 		return;
 	}
 	const c = contexts.get(canvas);
-	if (!c) return;
+	if (!c) {
+		// A bitmap the host drew without a context of the script's.
+		h.cvResize(api.ref(canvas));
+		return;
+	}
 	// HTMLCanvasElement::Reset makes a 2D canvas origin-clean again.
 	tainted.delete(c[CTX].canvas);
 	c[CTX].st = defaults();
