@@ -229,15 +229,10 @@ func (r *pdfRenderer) fail(err error) {
 }
 
 // openPDF opens file, with password if it has one.
-//
-// The password is not used yet: package pdf opens a file only if its user
-// password is empty, and fails with ErrEncrypted otherwise. Once it takes
-// one, as pdf.Limits.Password, it is passed here and pdfLocked checks
-// for the error a wrong password gives.
 func openPDF(file []byte, password string) (*pdf.Document, error) {
-	return pdf.Open(file, pdf.Limits{Decoded: 256 << 20})
+	return pdf.Open(file, pdf.Limits{Decoded: 256 << 20, Password: password})
 }
 
 // pdfLocked reports whether err is openPDF's for a file that needs a
 // password.
-func pdfLocked(err error) bool { return errors.Is(err, pdf.ErrEncrypted) }
+func pdfLocked(err error) bool { return errors.Is(err, pdf.ErrPassword) }

@@ -480,9 +480,8 @@ no `@media print` rules: a program prints by its own means, a screenshot for one
   the two-page view (its pages two a row against the middle, fitting the whole width), the
   annotations shown or not, presenting the document fullscreen a page at a time (off in an
   embedded viewer), and the document properties, formatted as Chrome formats them. A file with a
-  user password gets Chrome's password dialog and its "Incorrect password"; package pdf does not
-  take a password yet, so every one is wrong until it does (page/pdfrender.go's openPDF is where it
-  goes). The pages' text that find and selection read is kept in page memory, 32 pages' at most.
+  user password gets Chrome's password dialog and its "Incorrect password", and opens with its
+  user or owner password. The pages' text that find and selection read is kept in page memory, 32 pages' at most.
   Not yet: the annotation (ink) mode, Roboto (the toolbar is in Noto Sans). Pages and thumbnails are drawn on a goroutine of their own, from
   a second reading of the file into memory of its own, and copied into page memory as the view
   next paints, which waits about a frame for them and else shows them white, as Chrome's plugin

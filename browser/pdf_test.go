@@ -607,7 +607,7 @@ func TestPDFMoreMenuChrome(t *testing.T) {
 // TestPDFPasswordChrome opens a file with a user password: the viewer
 // asks for it with Chrome 143's dialog, the toolbar bare and the document
 // untitled, and says a wrong one is, keeping it selected with nothing
-// focused (pdf-notes/v2/B/facts.md).
+// focused (pdf-notes/v2/B/facts.md); the right one opens its five pages.
 func TestPDFPasswordChrome(t *testing.T) {
 	srv := pdfServer(t)
 	defer srv.Close()
@@ -655,6 +655,25 @@ func TestPDFPasswordChrome(t *testing.T) {
 		t.Errorf("after a wrong password: %s, want %s", got, want)
 	}
 	shot("testdata/pdf/chrome-password-wrong.png")
+	// The wrong password stays selected in the field, which has lost
+	// focus: clicking it and typing replaces it.
+	if err := viewer.Locator("#pw-input").Click(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := k.Press(ctx, "Control+A"); err != nil {
+		t.Fatal(err)
+	}
+	if err := k.Type(ctx, "secret"); err != nil {
+		t.Fatal(err)
+	}
+	if err := k.Press(ctx, "Enter"); err != nil {
+		t.Fatal(err)
+	}
+	wctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	if _, err := viewer.WaitForFunction(wctx, `() => document.getElementById('pagelength').textContent === '5' && getComputedStyle(document.getElementById('center')).visibility !== 'hidden'`, nil); err != nil {
+		t.Errorf("after the password: %v; %s", err, eval(`[document.getElementById('pagelength').textContent, getComputedStyle(document.getElementById('center')).visibility, document.getElementById('pw').className].join('|')`))
+	}
 }
 
 // pdfShotLike compares screenshot b with Chrome's, file want, in
