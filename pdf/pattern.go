@@ -66,7 +66,7 @@ func (r *renderer) paintPattern(o Object, cs *colorSpace, comps []float64, alpha
 		}
 	case 1:
 		if stream != nil {
-			r.paintTiling(stream, full, cs, comps, alpha, x0, y0, w, h)
+			r.paintTiling(stream, full, cs, comps, x0, y0, w, h)
 		}
 	}
 }
@@ -76,9 +76,9 @@ func (r *renderer) paintPattern(o Object, cs *colorSpace, comps []float64, alpha
 // drawn once into a bitmap of its device size, rounded up, and that is
 // put down unscaled at each step's position, rounded; a cell larger than
 // the rectangle is drawn as vectors at each step instead. A colored
-// pattern's bitmap is put down opaque whatever the fill alpha; an
-// uncolored one is a mask of the fill color.
-func (r *renderer) paintTiling(s *Stream, full canvas.Matrix, cs *colorSpace, comps []float64, alpha float64, x0, y0, w, h int) {
+// pattern's cell is drawn with the object's alphas; an uncolored one is a
+// mask of the fill color.
+func (r *renderer) paintTiling(s *Stream, full canvas.Matrix, cs *colorSpace, comps []float64, x0, y0, w, h int) {
 	if r.depth >= maxFormDepth || w <= 0 || h <= 0 {
 		return
 	}
@@ -118,10 +118,13 @@ func (r *renderer) paintTiling(s *Stream, full canvas.Matrix, cs *colorSpace, co
 	if maxCol < minCol || maxRow < minRow || (maxCol-minCol+1)*(maxRow-minRow+1) > 1<<22 {
 		return
 	}
-	run := func(c *canvas.Context, dev canvas.Matrix, alpha float64) {
+	gs := r.gs
+	run := func(c *canvas.Context, dev canvas.Matrix) {
 		sub := r.sub(c, dev)
 		sub.uncolored = color
-		sub.gs.fillA = alpha
+		// The cell starts from the object's alphas and blend mode
+		// (CPDF_TilingPattern::Load).
+		sub.gs.fillA, sub.gs.strokeA, sub.gs.op = gs.fillA, gs.strokeA, gs.op
 		sub.c.Save()
 		var cp canvas.Path
 		cp.Rect(bbox.x0, bbox.y0, bbox.x1-bbox.x0, bbox.y1-bbox.y0)
@@ -143,7 +146,7 @@ func (r *renderer) paintTiling(s *Stream, full canvas.Matrix, cs *colorSpace, co
 				ox, oy := full.Apply(col*xs, row*ys)
 				dev := canvas.Matrix{1, 0, 0, 1, ox - full[4], oy - full[5]}.Mul(full)
 				r.c.Save()
-				run(r.c, dev, alpha)
+				run(r.c, dev)
 				r.c.Restore()
 			}
 		}
@@ -162,7 +165,7 @@ func (r *renderer) paintTiling(s *Stream, full canvas.Matrix, cs *colorSpace, co
 	if math.IsInf(adjust[0], 0) || math.IsInf(adjust[3], 0) || math.IsNaN(adjust[0]+adjust[3]) {
 		return
 	}
-	run(canvas.NewContext(tile, r.fc), adjust.Mul(full), 1)
+	run(canvas.NewContext(tile, r.fc), adjust.Mul(full))
 	tpix, tstride := tile.Pix(), tile.Stride()
 	if bw != cw || bh != ch {
 		small := canvas.NewSurface(r.mem, cw, ch)
