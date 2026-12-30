@@ -249,3 +249,49 @@ func rgba(r, g, b, a float64) uint32 {
 	q := func(v float64) uint32 { return uint32(clamp01(v)*255 + 0.5) }
 	return q(r) | q(g)<<8 | q(b)<<16 | q(a)<<24
 }
+
+// transfer is the table of a TR or TR2 entry, one function or three for
+// red, green and blue, sampled at 256 levels as
+// CPDF_DocRenderData::CreateTransferFunc samples it; nil for a name,
+// for functions it cannot load, or for the identity.
+func (d *Document) transfer(o Object) *[3][256]byte {
+	o = d.resolve(o)
+	var fns [3]*function
+	if a, ok := o.(Array); ok {
+		if len(a) < 3 {
+			return nil
+		}
+		for i := range fns {
+			if fns[i] = d.function(a[i], 0); fns[i] == nil {
+				return nil
+			}
+		}
+	} else {
+		switch o.(type) {
+		case Dict, *Stream:
+		default:
+			return nil
+		}
+		if fns[0] = d.function(o, 0); fns[0] == nil {
+			return nil
+		}
+		fns[1], fns[2] = fns[0], fns[0]
+	}
+	var t [3][256]byte
+	identity := true
+	for i := range fns {
+		for v := range 256 {
+			out := fns[i].eval([]float64{float64(float32(v) / 255)})
+			o := 0.0
+			if len(out) > 0 {
+				o = out[0]
+			}
+			t[i][v] = byte(min(max(math.Round(float64(float32(o)*255)), 0), 255))
+			identity = identity && int(t[i][v]) == v
+		}
+	}
+	if identity {
+		return nil
+	}
+	return &t
+}

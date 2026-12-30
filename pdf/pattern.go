@@ -127,9 +127,9 @@ func (r *renderer) paintTiling(s *Stream, full canvas.Matrix, cs *colorSpace, co
 	run := func(c *canvas.Context, dev canvas.Matrix) {
 		sub := r.sub(c, dev)
 		sub.uncolored = color
-		// The cell starts from the object's alphas and blend mode
+		// The cell starts from the object's alphas, blend mode and transfer
 		// (CPDF_TilingPattern::Load).
-		sub.gs.fillA, sub.gs.strokeA, sub.gs.op = gs.fillA, gs.strokeA, gs.op
+		sub.gs.fillA, sub.gs.strokeA, sub.gs.op, sub.gs.tr = gs.fillA, gs.strokeA, gs.op, gs.tr
 		sub.c.Save()
 		var cp canvas.Path
 		cp.Rect(bbox.x0, bbox.y0, bbox.x1-bbox.x0, bbox.y1-bbox.y0)

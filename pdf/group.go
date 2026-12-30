@@ -164,18 +164,8 @@ func (r *renderer) softMaskPixels(sm *softMask, x0, y0, w, h int) []byte {
 	for i := range tr {
 		tr[i] = byte(i)
 	}
-	if fo := r.d.resolve(sm.dict["TR"]); fo != nil {
-		switch fo.(type) {
-		case Dict, *Stream:
-			if fn := r.d.function(fo, 0); fn != nil {
-				for i := range tr {
-					out := fn.eval([]float64{float64(i) / 255})
-					if len(out) > 0 {
-						tr[i] = byte(min(max(math.Round(out[0]*255), 0), 255))
-					}
-				}
-			}
-		}
+	if t := r.d.transfer(sm.dict["TR"]); t != nil {
+		tr = t[0]
 	}
 	ref := r.scratch.Alloc(uint32(w*h), 8)
 	out := r.scratch.Memory().Slice(ref, uint32(w*h))

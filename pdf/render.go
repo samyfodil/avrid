@@ -27,13 +27,15 @@ type gstate struct {
 	// keeps drawing with the last color set until the next sc, rg and
 	// the like.
 	fillRef, strokeRef *colorRef
-	fillA, strokeA     float64
-	lineWidth          float64
-	cap                scan.Cap
-	join               scan.Join
-	miter              float64
-	dash               []float64
-	dashPhase          float64
+	// tr is the transfer function's table, nil for the identity.
+	tr             *[3][256]byte
+	fillA, strokeA float64
+	lineWidth      float64
+	cap            scan.Cap
+	join           scan.Join
+	miter          float64
+	dash           []float64
+	dashPhase      float64
 	// Text state.
 	font                                        *pdfFont
 	size, charSp, wordSp, hScale, leading, rise float64
@@ -226,6 +228,11 @@ func (r *renderer) color(cs *colorSpace, v []float64, a float64) uint32 {
 		return rgba(0.5, 0.5, 0.5, a)
 	}
 	rr, g, b := cs.rgb(v)
+	if t := r.gs.tr; t != nil {
+		// CPDF_TransferFunc::TranslateColor, on the color's bytes.
+		by := func(x float64) int { return int(min(max(x*255+0.5, 0), 255)) }
+		rr, g, b = float64(t[0][by(rr)])/255, float64(t[1][by(g)])/255, float64(t[2][by(b)])/255
+	}
 	return rgba(rr, g, b, a)
 }
 
@@ -759,6 +766,11 @@ func (r *renderer) extGState(eg Dict) {
 			if a, ok := v.(Array); ok && len(a) == 2 {
 				gs.font = r.font(a[0])
 				gs.size, _ = num(r.d.resolve(a[1]))
+			}
+		case "TR", "TR2":
+			// TR2 wins over TR (CPDF_AllStates::ProcessExtGS).
+			if _, ok := eg["TR2"]; k == "TR2" || !ok {
+				gs.tr = r.d.transfer(v)
 			}
 		case "SMask":
 			gs.smask = nil

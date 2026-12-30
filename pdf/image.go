@@ -309,6 +309,9 @@ func (r *renderer) image(dict Dict, s *Stream, _ []byte, res Dict) {
 	if !ok {
 		return
 	}
+	if t := r.gs.tr; t != nil {
+		transferPix(pix, t)
+	}
 	// Image space has its first row at the top of the unit square.
 	m := r.mat().Mul(canvas.Matrix{1, 0, 0, -1, 0, 1})
 	r.setMatrix(m)
@@ -527,6 +530,25 @@ func applyMask(pix []byte, w, h int, mask []byte, mw, mh int, stencil bool) {
 			o := 4 * (y*w + x)
 			for k := range 4 {
 				pix[o+k] = byte((int(pix[o+k])*a + 127) / 255)
+			}
+		}
+	}
+}
+
+// transferPix maps premultiplied pixels' colors through transfer table t,
+// as CPDF_TransferFunc::TranslateImage maps an image's.
+func transferPix(pix []byte, t *[3][256]byte) {
+	for i := 0; i+3 < len(pix); i += 4 {
+		p := pix[i : i+4 : i+4]
+		a := int(p[3])
+		switch a {
+		case 0:
+		case 255:
+			p[0], p[1], p[2] = t[0][p[0]], t[1][p[1]], t[2][p[2]]
+		default:
+			for c := range 3 {
+				v := min(255, (int(p[c])*255+a/2)/a)
+				p[c] = byte((int(t[c][v])*a + 127) / 255)
 			}
 		}
 	}
