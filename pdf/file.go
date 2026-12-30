@@ -8,9 +8,14 @@ import (
 
 // Errors Open fails with.
 var (
-	ErrNotPDF    = errors.New("pdf: not a PDF file")
-	ErrEncrypted = errors.New("pdf: the file is encrypted with a password")
-	ErrNoPages   = errors.New("pdf: the file has no pages")
+	ErrNotPDF = errors.New("pdf: not a PDF file")
+	// ErrEncrypted is a file encrypted by a security handler other than
+	// the standard one.
+	ErrEncrypted = errors.New("pdf: the file is encrypted in a way not supported")
+	// ErrPassword is a file that needs a password to open, or was given
+	// a wrong one.
+	ErrPassword = errors.New("pdf: the file needs a password")
+	ErrNoPages  = errors.New("pdf: the file has no pages")
 )
 
 // Limits bound what a file may make the reader do.
@@ -21,6 +26,9 @@ type Limits struct {
 	Decoded int
 	// Objects is the most objects the file may have (0: 1<<22).
 	Objects int
+	// Password opens an encrypted file, as its owner's or its user's;
+	// empty, a file opens only if its user password is empty.
+	Password string
 }
 
 // A Document is an open PDF file.
@@ -91,7 +99,7 @@ func Open(b []byte, lim Limits) (d *Document, err error) {
 		return nil, ErrNotPDF
 	}
 	if enc, ok := d.resolve(d.trailer["Encrypt"]).(Dict); ok {
-		if err := d.decrypt(enc); err != nil {
+		if err := d.decrypt(enc, lim.Password); err != nil {
 			return nil, err
 		}
 	}

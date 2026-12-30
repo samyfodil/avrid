@@ -489,7 +489,9 @@ no `@media print` rules: a program prints by its own means, a screenshot for one
   shows a page until it has drawn it; the view keeps at most 48 MB of them. The view draws at the
   device pixel ratio, as Chrome's plugin does, but avrid's `devicePixelRatio` is always 1. An embedder can take PDFs instead (`browser.Options.PDF`, `desktop.Options.OnPDF`). Package `pdf`
   reads PDF files (cross references and their streams, object streams, incremental updates, files
-  whose cross references are broken, the standard security handler with an empty user password)
+  whose cross references are broken, the standard security handler's RC4, AES-128 and AES-256
+  encryption opened with an empty user password or with `Limits.Password` as the owner's or the
+  user's, UTF-8 or Latin-1, as PDFium checks them; a file that needs one fails with `ErrPassword`)
   and draws their pages: paths, clipping, text in the standard fonts and in the font programs
   files embed (Type 1, bare CFF and CID-keyed CFF, OpenType, TrueType with or without a `cmap`,
   glyphs picked by code, name or built-in encoding as PDFium picks them; composite fonts through
