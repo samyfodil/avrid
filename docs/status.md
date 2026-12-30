@@ -473,9 +473,12 @@ no `@media print` rules: a program prints by its own means, a screenshot for one
   and hidden toolbar and sidebar at the widths and heights Chrome's styles give, the wheel, keys
   and Ctrl+wheel, text selection and copying, find, links, download and print (through the
   page's print hook). Chrome's find bar is the browser's; the viewer has one of its own, which
-  shows the current match as a selection. Not yet: the annotation (ink) mode, the more menu
-  (two-page view, presentation, document properties), passwords, Roboto (the toolbar is in Noto
-  Sans), the sidebar's sliding. Pages and thumbnails are drawn on a goroutine of their own, from
+  shows the current match as a selection. The sidebar slides out and in as Chrome's does,
+  remembered in the viewer's storage, with the document outline's tab when the file has one
+  (Chrome 143 shows no attachments' tab), its items collapsed, going to their pages, points and
+  zooms; the toolbar shows the document's own title. Not yet: the annotation (ink) mode, the more
+  menu (two-page view, presentation, document properties), passwords, Roboto (the toolbar is in
+  Noto Sans). Pages and thumbnails are drawn on a goroutine of their own, from
   a second reading of the file into memory of its own, and copied into page memory as the view
   next paints, which waits about a frame for them and else shows them white, as Chrome's plugin
   shows a page until it has drawn it; the view keeps at most 48 MB of them. The view draws at the

@@ -33,6 +33,15 @@ func icon(id, label, d string, disabled bool) string {
 		`><svg viewBox="0 -960 960 960"><path d="` + d + `"/></svg></button>`
 }
 
+// tab is a tab of the sidebar, selected or not.
+func tab(id, label, d string, selected bool) string {
+	sel, idx := "false", "-1"
+	if selected {
+		sel, idx = "true", "0"
+	}
+	return strings.Replace(icon("tab-"+id, label, d, false), "<button", `<button role="tab" aria-selected="`+sel+`" tabindex="`+idx+`" data-panel="`+id+`"`, 1)
+}
+
 // The paths of the toolbar's icons, Material Symbols' (Apache License
 // 2.0, see THIRD_PARTY.md), as Chrome's viewer has them.
 const (
@@ -47,7 +56,12 @@ const (
 	iconRedo     = "M384-192q-80 0-136-56t-56-136q0-80 56-136t136-56h246l-93-93 51-51 180 180-180 180-51-51 93-93H384q-50 0-85 35t-35 85q0 50 35 85t85 35h288v72H384Z"
 	iconDownload = "M480-336 288-528l51-51 105 105v-342h72v342l105-105 51 51-192 192ZM263.72-192Q234-192 213-213.15T192-264v-72h72v72h432v-72h72v72q0 29.7-21.16 50.85Q725.68-192 695.96-192H263.72Z"
 	iconPrint    = "M648-624v-120H312v120h-72v-192h480v192h-72Zm-480 72h625-625Zm539.79 96q15.21 0 25.71-10.29t10.5-25.5q0-15.21-10.29-25.71t-25.5-10.5q-15.21 0-25.71 10.29t-10.5 25.5q0 15.21 10.29 25.71t25.5 10.5ZM648-216v-144H312v144h336Zm72 72H240v-144H96v-240q0-40 28-68t68-28h576q40 0 68 28t28 68v240H720v144Zm73-216v-153.67Q793-530 781-541t-28-11H206q-16.15 0-27.07 11.04Q168-529.92 168-513.6V-360h72v-72h480v72h73Z"
-	iconMore     = "M479.79-192Q450-192 429-213.21t-21-51Q408-294 429.21-315t51-21Q510-336 531-314.79t21 51Q552-234 530.79-213t-51 21Zm0-216Q450-408 429-429.21t-21-51Q408-510 429.21-531t51-21Q510-552 531-530.79t21 51Q552-450 530.79-429t-51 21Zm0-216Q450-624 429-645.21t-21-51Q408-726 429.21-747t51-21Q510-768 531-746.79t21 51Q552-666 530.79-645t-51 21Z"
+	// The sidebar's, viewer-pdf-sidenav's tabs and viewer-bookmark's
+	// chevron (cr:chevron-right, in a 24-unit box).
+	iconThumbnails = "M216-144q-29.7 0-50.85-21.5Q144-187 144-216v-528q0-29 21.15-50.5T216-816h528q29.7 0 50.85 21.5Q816-773 816-744v528q0 29-21.15 50.5T744-144H216Zm0-72h528v-528H216v528Zm48-72h432L552-480 444-336l-72-96-108 144Zm-48 72v-528 528Z"
+	iconOutline    = "M323.79-288q15.21 0 25.71-10.29t10.5-25.5q0-15.21-10.29-25.71t-25.5-10.5q-15.21 0-25.71 10.29t-10.5 25.5q0 15.21 10.29 25.71t25.5 10.5Zm0-156q15.21 0 25.71-10.29t10.5-25.5q0-15.21-10.29-25.71t-25.5-10.5q-15.21 0-25.71 10.29t-10.5 25.5q0 15.21 10.29 25.71t25.5 10.5Zm0-156q15.21 0 25.71-10.29t10.5-25.5q0-15.21-10.29-25.71t-25.5-10.5q-15.21 0-25.71 10.29t-10.5 25.5q0 15.21 10.29 25.71t25.5 10.5ZM432-288h240v-72H432v72Zm0-156h240v-72H432v72Zm0-156h240v-72H432v72ZM216-144q-29.7 0-50.85-21.15Q144-186.3 144-216v-528q0-29.7 21.15-50.85Q186.3-816 216-816h528q29.7 0 50.85 21.15Q816-773.7 816-744v528q0 29.7-21.15 50.85Q773.7-144 744-144H216Zm0-72h528v-528H216v528Zm0-528v528-528Z"
+	iconChevron    = "M10 6L8.59 7.41 13.17 12l-4.58 4.59L10 18l6-6z"
+	iconMore       = "M479.79-192Q450-192 429-213.21t-21-51Q408-294 429.21-315t51-21Q510-336 531-314.79t21 51Q552-234 530.79-213t-51 21Zm0-216Q450-408 429-429.21t-21-51Q408-510 429.21-531t51-21Q510-552 531-530.79t21 51Q552-450 530.79-429t-51 21Zm0-216Q450-624 429-645.21t-21-51Q408-726 429.21-747t51-21Q510-768 531-746.79t21 51Q552-666 530.79-645t-51 21Z"
 	// The find bar's, avrid's own.
 	iconUp    = "M480-528 296-344l-56-56 240-240 240 240-56 56-184-184Z"
 	iconDown  = "M480-344 240-584l56-56 184 184 184-184 56 56-240 240Z"
@@ -89,11 +103,35 @@ button.icon svg { display: block; height: 20px; width: 20px; }
 @media (max-width: 420px) { #center { display: none; } #end { padding-inline-start: initial; text-align: center; } }
 @media (max-width: 200px), (max-height: 250px) { #toolbar { display: none; } }
 #container { display: flex; flex: 1; overflow: hidden; position: relative; }
-#sidenav-container { border-inline-end: 1px solid rgb(94, 94, 94); flex: none; overflow: hidden; width: 300px; }
-#sidenav-container.closed { border: 0; width: 0; }
-@media (max-width: 500px), (max-height: 250px) { #sidenav-container { display: none; } }
+#sidenav-container { border-inline-end: 1px solid rgb(94, 94, 94); flex: none; overflow: hidden; width: 300px;
+  transition: transform 250ms cubic-bezier(0.6, 0, 0, 1); }
+#sidenav-container.closed { transform: translateX(-100%); transition: transform 200ms cubic-bezier(0.6, 0, 0, 1), visibility 200ms, width 0ms 200ms;
+  visibility: hidden; width: 0; }
+#sidenav-container.floating { bottom: 0; position: absolute; top: 56px; z-index: 1; }
+@media (max-width: 500px), (max-height: 250px) { #sidenav-container, #sidenavToggle { display: none; } }
 #sidenav { background-color: rgb(40, 41, 42); color: white; display: flex; height: 100%; width: 300px; }
+#icons { display: flex; flex-direction: column; flex: none; position: relative; width: 64px; }
+#icons[hidden] { display: none; }
+.tab-wrap { height: 36px; margin: 12px 0; position: relative; }
+.tab-wrap button.icon { margin: 2px 0 0 18px; }
+.tab-wrap button.icon[aria-selected="true"] { fill: rgb(138, 180, 248); }
+#tab-indicator { background: rgb(138, 180, 248); border-radius: 0 3px 3px 0; height: 36px; left: 0; position: absolute; top: 12px;
+  transition: transform 250ms cubic-bezier(0.4, 0, 0.2, 1); width: 4px; }
+#content { flex: 1; min-width: 0; }
+#icons:not([hidden]) + #content #thumbnails { padding-inline-end: 28px; }
 #thumbnails { box-sizing: border-box; height: 100%; overflow: auto; padding-bottom: 24px; scrollbar-width: none; text-align: center; width: 100%; }
+#outline { box-sizing: border-box; height: 100%; overflow: auto; padding-inline-end: 20px; padding-top: 20px; scrollbar-width: none; }
+#thumbnails[hidden], #outline[hidden] { display: none; }
+.bm-item { align-items: flex-start; cursor: pointer; display: flex; padding: 5px 0; transition: background-color 100ms ease-out; }
+.bm-item:hover { background-color: rgb(95, 99, 104); }
+.bm-item:active { background-color: rgba(255, 255, 255, 0.25); }
+.bm-expand { align-items: center; background: none; border: 0; border-radius: 50%; color: white; cursor: pointer; display: flex; fill: white;
+  flex: none; height: 28px; justify-content: center; margin: -4px 0; padding: 0; width: 28px; }
+.bm-expand svg { height: 16px; transition: transform 150ms; width: 16px; }
+.bm-expand[aria-expanded="true"] svg { transform: rotate(90deg); }
+.bm-leaf .bm-expand { visibility: hidden; }
+.bm-title { line-height: 20.02px; min-width: 0; overflow-wrap: anywhere; }
+.bm-kids[hidden] { display: none; }
 .thumb { display: block; padding-top: 24px; }
 .frame { align-items: center; background-color: white; cursor: pointer; display: flex; height: 140px; justify-content: center; margin: 0 auto 12px; width: 108px; }
 .thumb.active .frame { box-shadow: 0 0 0 6px rgb(138, 180, 248); }
@@ -113,7 +151,7 @@ button.icon svg { display: block; height: 20px; width: 20px; }
 // pdfViewerParts are the toolbar's parts, then the sidebar, the
 // plugin's area and the find bar; the thumbnails are the script's.
 var pdfViewerParts = map[string]string{
-	"sidenavToggle": `<div id="start">` + icon("sidenavToggle", "Menu", iconMenu, false),
+	"sidenavToggle": `<div id="start">` + strings.Replace(icon("sidenavToggle", "Toggle sidebar", iconMenu, false), "<button", `<button aria-expanded="true"`, 1),
 	"title":         `<span id="title">{name}</span></div>`,
 	"center": `<div id="center"><span id="pageselector"><input id="pageSelector" aria-label="Page number" value="1"><span id="divider">/</span>` +
 		`<span id="pagelength">1</span></span><span class="sep"></span><span id="zoom-controls">` +
@@ -124,7 +162,9 @@ var pdfViewerParts = map[string]string{
 		`<span class="sep"></span>` + icon("undo", "Undo", iconUndo, true) + icon("redo", "Redo", iconRedo, true) + `</span></div>`,
 	"end": `<div id="end">` + icon("save", "Download", iconDownload, false) + icon("print", "Print", iconPrint, false) +
 		icon("more", "More actions", iconMore, false) + `</div></div><div id="container"><div id="sidenav-container"><div id="sidenav">` +
-		`<div id="thumbnails"></div></div></div><div id="main"><canvas id="plugin" width="0" height="0"></canvas>` +
+		`<div id="icons" role="tablist" hidden><div id="tab-indicator"></div><div class="tab-wrap">` + tab("thumbnails", "Thumbnails", iconThumbnails, true) +
+		`</div><div class="tab-wrap">` + tab("outline", "Document outline", iconOutline, false) + `</div></div>` +
+		`<div id="content"><div id="thumbnails" role="tabpanel"></div><div id="outline" role="tree" hidden></div></div></div></div><div id="main"><canvas id="plugin" width="0" height="0"></canvas>` +
 		`<div id="find"><input id="findInput" aria-label="Find in document"><span id="findCount"></span>` +
 		icon("findPrev", "Previous", iconUp, false) + icon("findNext", "Next", iconDown, false) + icon("findClose", "Close", iconClose, false) +
 		`</div></div></div><a id="saveLink" href="{save}" download="{name}" hidden></a>`,

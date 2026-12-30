@@ -11,7 +11,13 @@ const ref = el => api.ref(el);
 
 function start() {
 	const main = $('main'), plugin = $('plugin'), thumbs = $('thumbnails'), side = $('sidenav-container');
-	const [pages, sizes] = pdf('info');
+	const [pages, sizes, , title] = pdf('info');
+	// The document's own title, if it has one, in place of its file's
+	// name (pdf_viewer.ts's setDocumentMetadata_).
+	if (title) {
+		$('title').textContent = title;
+		doc.title = title;
+	}
 	$('pagelength').textContent = String(pages);
 	$('pageselector').style.setProperty('--digits', String(String(pages).length));
 
@@ -39,7 +45,7 @@ function start() {
 	}
 	const MAX_THUMBS = 64;
 	function drawThumbs() {
-		if (side.offsetWidth === 0) return;
+		if (side.classList.contains('closed') || thumbs.hidden || thumbs.offsetWidth === 0) return;
 		const top = thumbs.scrollTop - thumbs.clientHeight, bottom = thumbs.scrollTop + 2 * thumbs.clientHeight;
 		for (let i = 0; i < items.length; i++) {
 			const t = items[i];
@@ -119,7 +125,102 @@ function start() {
 
 	// The toolbar.
 	const click = (id, fn) => $(id).addEventListener('click', e => { e.preventDefault(); fn(); });
-	click('sidenavToggle', () => { side.classList.toggle('closed'); changed(); drawThumbs(); });
+	// The sidebar, open unless it was closed last time (viewer-pdf-sidenav's
+	// sidenavCollapsed), slides out and in: closing, the main area takes its
+	// place once it is out; opening, it floats over the main area, which
+	// gives it its place once it is in (pdf_viewer.ts's
+	// onSidenavToggleClick_).
+	const toggle = $('sidenavToggle');
+	let store = null;
+	try { store = g.localStorage; } catch (e) {}
+	function setSidenav(open) {
+		toggle.setAttribute('aria-expanded', String(open));
+		if (open) {
+			side.classList.add('floating');
+			side.classList.remove('closed');
+		} else {
+			side.classList.remove('floating');
+			side.classList.add('closed');
+		}
+		if (store) store.setItem('sidenavCollapsed', open ? '0' : '1');
+		changed();
+	}
+	side.addEventListener('transitionend', e => {
+		if (e.target !== side || side.classList.contains('closed')) return;
+		side.classList.remove('floating');
+		changed();
+		drawThumbs();
+	});
+	if (store && store.getItem('sidenavCollapsed') === '1') {
+		side.classList.add('closed');
+		toggle.setAttribute('aria-expanded', 'false');
+	}
+	click('sidenavToggle', () => setSidenav(side.classList.contains('closed')));
+
+	// The sidebar's tabs: the document outline's only if it has one
+	// (viewer-pdf-sidenav's computeTabs_), the tab column hidden with one.
+	const outline = pdf('outline'), outlineBox = $('outline'), icons = $('icons');
+	const tabs = [...doc.querySelectorAll('#icons button[role=tab]')];
+	if (outline.length) {
+		icons.hidden = false;
+		buildOutline(outline, outlineBox, 0);
+	}
+	function selectTab(t) {
+		tabs.forEach((b, k) => {
+			const on = b === t;
+			b.setAttribute('aria-selected', String(on));
+			b.tabIndex = on ? 0 : -1;
+			$(b.dataset.panel).hidden = !on;
+			if (on) $('tab-indicator').style.transform = 'translateY(' + 60 * k + 'px)';
+		});
+		drawThumbs();
+	}
+	tabs.forEach((t, k) => {
+		t.addEventListener('click', () => selectTab(t));
+		t.addEventListener('keydown', e => {
+			if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
+			e.preventDefault();
+			const n = tabs[(k + (e.key === 'ArrowDown' ? 1 : tabs.length - 1)) % tabs.length];
+			selectTab(n);
+			n.focus();
+		});
+	});
+	// buildOutline lays out bookmarks items under el at depth, as
+	// viewer-bookmark does: each collapsed, indented 20px a level, its
+	// chevron's place kept for a leaf.
+	function buildOutline(items, el, depth) {
+		for (const [title, page, x, y, zoom, kids] of items) {
+			const row = doc.createElement('div'), exp = doc.createElement('button'), t = doc.createElement('span');
+			row.className = 'bm-item' + (kids.length ? '' : ' bm-leaf');
+			row.setAttribute('role', 'treeitem');
+			row.style.paddingInlineStart = 20 * depth + 'px';
+			exp.className = 'bm-expand';
+			exp.setAttribute('aria-label', 'Section');
+			exp.setAttribute('aria-expanded', 'false');
+			exp.innerHTML = '<svg viewBox="0 0 24 24"><path d="M10 6L8.59 7.41 13.17 12l-4.58 4.59L10 18l6-6z"/></svg>';
+			t.className = 'bm-title';
+			t.tabIndex = 0;
+			t.textContent = title;
+			row.append(exp, t);
+			el.append(row);
+			const go = () => { if (page >= 0) changed(pdf('bookmark', page, x, y, zoom)); };
+			row.addEventListener('click', go);
+			t.addEventListener('keydown', e => {
+				if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(); }
+			});
+			if (!kids.length) continue;
+			const sub = doc.createElement('div');
+			sub.className = 'bm-kids';
+			sub.hidden = true;
+			el.append(sub);
+			buildOutline(kids, sub, depth + 1);
+			exp.addEventListener('click', e => {
+				e.stopPropagation();
+				sub.hidden = !sub.hidden;
+				exp.setAttribute('aria-expanded', String(!sub.hidden));
+			});
+		}
+	}
 	click('zoomOut', () => changed(pdf('zoomStep', -1)));
 	click('zoomIn', () => changed(pdf('zoomStep', 1)));
 	click('fit', () => changed(pdf('fit')));

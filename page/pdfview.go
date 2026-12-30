@@ -138,6 +138,16 @@ func (p *Page) PDFView() *PDFView {
 // Err is why the file could not be read, if it could not.
 func (v *PDFView) Err() error { return v.err }
 
+// Title is the title the document's information dictionary gives it,
+// which Chrome's viewer shows in its toolbar and as its document's title
+// in place of the file's name.
+func (v *PDFView) Title() string {
+	if v.doc == nil {
+		return ""
+	}
+	return strings.TrimSpace(v.doc.Info()["Title"])
+}
+
 // Pages is how many pages the document has.
 func (v *PDFView) Pages() int { return len(v.pt) }
 
@@ -989,6 +999,27 @@ func wordAt(t *pdf.PageText, k int, line bool) (int, int) {
 		b++
 	}
 	return a, b
+}
+
+// Outline is the document's outline, its bookmarks.
+func (v *PDFView) Outline() []pdf.Bookmark {
+	if v.doc == nil {
+		return nil
+	}
+	return v.doc.Outline()
+}
+
+// GoToBookmark goes where a bookmark goes, as the viewer's
+// document-outline navigation does (pdf_viewer.ts onNavigate_): to its
+// zoom first if it has one, then to its point, or to its page's top.
+func (v *PDFView) GoToBookmark(page int, x, y, zoom float64) {
+	if page < 0 || page >= len(v.pt) {
+		return
+	}
+	if zoom > 0 {
+		v.SetZoom(zoom, math.NaN(), 0)
+	}
+	v.Follow(pdf.Link{Page: page, X: x, Y: y})
 }
 
 // SelectAll selects all the document's text.

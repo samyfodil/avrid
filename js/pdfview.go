@@ -4,6 +4,7 @@ import (
 	"math"
 
 	"github.com/samyfodil/avrid/page"
+	"github.com/samyfodil/avrid/pdf"
 	wjs "github.com/samyfodil/warp/js"
 )
 
@@ -47,7 +48,7 @@ func (r *Runtime) pdfHost(set func(string, func(wjs.FunctionCall) (wjs.Value, er
 				w, h := v.ThumbSize(i)
 				thumbs[i] = []any{w, h}
 			}
-			return r.vm.ToValue([]any{v.Pages(), thumbs, v.Err() != nil})
+			return r.vm.ToValue([]any{v.Pages(), thumbs, v.Err() != nil, v.Title()})
 		case "state":
 			return state()
 		case "resize":
@@ -73,6 +74,18 @@ func (r *Runtime) pdfHost(set func(string, func(wjs.FunctionCall) (wjs.Value, er
 			v.FitToggle()
 		case "rotate":
 			v.Rotate(int(num(1)))
+		case "outline":
+			var items func([]pdf.Bookmark) []any
+			items = func(bs []pdf.Bookmark) []any {
+				out := make([]any, len(bs))
+				for k, b := range bs {
+					out[k] = []any{b.Title, b.Page, b.X, b.Y, b.Zoom, items(b.Children)}
+				}
+				return out
+			}
+			return r.vm.ToValue(items(v.Outline()))
+		case "bookmark":
+			v.GoToBookmark(int(num(1)), num(2), num(3), num(4))
 		case "goTo":
 			v.GoTo(int(num(1)), math.NaN(), math.NaN())
 		case "cursor":

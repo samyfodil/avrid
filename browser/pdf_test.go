@@ -41,6 +41,14 @@ func pdfServer(t *testing.T) *httptest.Server {
 			w.Write([]byte(`<!doctype html><body style="margin:0"><object id=o data="multi.pdf" width="600" height="400"></object>` +
 				`<embed id=e src="multi.pdf" width="400" height="300"><iframe id=f src="multi.pdf" width="300" height="200"></iframe>` + "\n" +
 				`<object id=o2 data="multi.pdf" type="application/pdf"></object><embed id=e2 src="multi.pdf" type="application/pdf"></body>`))
+		case "/outline.pdf":
+			b, err := os.ReadFile("../pdf/testdata/outline.pdf")
+			if err != nil {
+				http.NotFound(w, r)
+				return
+			}
+			w.Header().Set("Content-Type", "application/pdf")
+			w.Write(b)
 		case "/hello.pdf":
 			w.Header().Set("Content-Type", "application/pdf")
 			w.Write(pdf)
@@ -394,6 +402,81 @@ func TestPDFObjectChrome(t *testing.T) {
 		t.Fatal(err)
 	}
 	pdfShotLike(t, b, "testdata/pdf/chrome-objects.png")
+}
+
+// TestPDFSidebarChrome opens a PDF with an outline and checks the sidebar
+// as Chrome 143 has it (pdf-notes/v2/A/facts.md): its tabs, the outline's
+// rows, all collapsed, a bookmark's zoom and point, the document's title,
+// and the sidebar closing and opening with the main area's width.
+func TestPDFSidebarChrome(t *testing.T) {
+	srv := pdfServer(t)
+	defer srv.Close()
+	p := newAutomatedOn(t, ContextOptions{Width: 800, Height: 600}, srv)
+	ctx := context.Background()
+	if _, err := p.Goto(ctx, srv.URL+"/outline.pdf", GotoOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	viewer := p.Locator("embed").ContentFrame()
+	eval := func(expr string) string {
+		t.Helper()
+		v, err := viewer.Evaluate(ctx, expr, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(v)
+	}
+	// The rects of what sel selects, to 2 decimals, but for their widths
+	// if at is set: the text's, which Roboto would give Chrome's.
+	const rects = `[...document.querySelectorAll(%q)].map(e => { const r = e.getBoundingClientRect(); return [r.x, r.y, r.width, r.height].map(n => Math.round(n * 100) / 100).filter((n, k) => !%t || k !== 2).join(); }).join(' ')`
+	rect := func(sel string) string { return eval(fmt.Sprintf(rects, sel, false)) }
+	at := func(sel string) string { return eval(fmt.Sprintf(rects, sel, true)) }
+	if got, want := eval(`[document.title, title.textContent, [...document.querySelectorAll('[role=tab]')].map(b => b.title + ':' + b.getAttribute('aria-selected')).join()].join('|')`),
+		`"Outline Test Doc|Outline Test Doc|Thumbnails:true,Document outline:false"`; got != want {
+		t.Errorf("titles %s, want %s", got, want)
+	}
+	if got, want := rect(".tab-wrap"), `"0,68,64,36 0,128,64,36"`; got != want {
+		t.Errorf("tabs at %s, want %s", got, want)
+	}
+	m := p.Mouse()
+	click := func(x, y float64) {
+		t.Helper()
+		if err := m.Click(ctx, x, y); err != nil {
+			t.Fatal(err)
+		}
+	}
+	click(34, 146)
+	if got, want := rect("#outline > .bm-item"), `"64,76,216,30.02 64,106.02,216,30.02 64,136.03,216,30.02"`; got != want {
+		t.Errorf("outline rows at %s, want Chrome's %s", got, want)
+	}
+	if got, want := at("#outline > .bm-item > .bm-title"), `"92,81,20.02 92,111.02,20.02 92,141.03,20.02"`; got != want {
+		t.Errorf("outline titles at %s, want Chrome's %s", got, want)
+	}
+	// Chapter 1 opens, then 1.2 Details; 1.2.1 Deep item goes to its
+	// page's point 72, 200 at 200%, Chrome's position 202, 5865.
+	click(78, 91)
+	click(98, 151)
+	if got, want := at(".bm-kids:not([hidden]) .bm-title"), `"112,111.02,20.02 112,141.03,20.02 132,171.05,20.02 132,201.06,80.06"`; got != want {
+		t.Errorf("open rows at %s, want Chrome's %s", got, want)
+	}
+	click(180, 181)
+	if got, want := eval(`String(zoom.value) + ' ' + pageSelector.value`), `"200% 3"`; got != want {
+		t.Errorf("after the bookmark %s, want %s", got, want)
+	}
+	// Closed, the main area is 799 wide past the sidebar's border; open,
+	// it is 499 again.
+	click(32, 28)
+	time.Sleep(400 * time.Millisecond)
+	if got, want := rect("#main"), `"1,56,799,544"`; got != want {
+		t.Errorf("main at %s with the sidebar closed, want %s", got, want)
+	}
+	if got := eval(`localStorage.getItem('sidenavCollapsed') + sidenavToggle.getAttribute('aria-expanded')`); got != `"1false"` {
+		t.Errorf("closed: stored and expanded %s", got)
+	}
+	click(32, 28)
+	time.Sleep(400 * time.Millisecond)
+	if got, want := rect("#main"), `"301,56,499,544"`; got != want {
+		t.Errorf("main at %s with the sidebar open again, want %s", got, want)
+	}
 }
 
 // pdfShotLike compares screenshot b with Chrome's, file want, in
