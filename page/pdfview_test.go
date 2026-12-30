@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unsafe"
 
 	"github.com/samyfodil/avrid/canvas"
 )
@@ -190,5 +191,28 @@ func TestPDFViewTwoUp(t *testing.T) {
 	paintSettled(t, v, s)
 	if slices.Equal(with, s.Pix()) {
 		t.Error("the page is drawn the same without its annotations")
+	}
+}
+
+// TestPDFViewTextInPageMemory checks that the text the view keeps for
+// find and selection is in the page's memory, and that find reads it.
+func TestPDFViewTextInPageMemory(t *testing.T) {
+	p, v := pdfViewOf(t, "../pdf/testdata/multi.pdf")
+	v.Resize(499, 544, 1)
+	if _, n := v.Find("quick brown", 0); n == 0 {
+		t.Fatal("find found nothing")
+	}
+	mem := p.mem.Bytes()
+	lo, hi := uintptr(unsafe.Pointer(&mem[0])), uintptr(unsafe.Pointer(&mem[len(mem)-1]))
+	for i := range v.Pages() {
+		tx := v.text(i)
+		if len(tx.Chars) == 0 || len(tx.Runes) == 0 {
+			t.Fatalf("page %d has no text", i)
+		}
+		for _, at := range []uintptr{uintptr(unsafe.Pointer(&tx.Chars[0])), uintptr(unsafe.Pointer(&tx.Runes[0]))} {
+			if at < lo || at > hi {
+				t.Errorf("page %d's text is not in page memory", i)
+			}
+		}
 	}
 }

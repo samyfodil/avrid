@@ -4,8 +4,10 @@ import (
 	"math"
 	"strings"
 	"unicode"
+	"unsafe"
 
 	"github.com/samyfodil/avrid/canvas"
+	"github.com/samyfodil/avrid/pagemem"
 	"github.com/samyfodil/avrid/pdf"
 )
 
@@ -109,9 +111,12 @@ type pdfTile struct {
 	used       uint64
 }
 
+// pdfText is a page's text, its characters and runes in page memory, in
+// an arena of its own given back as it goes.
 type pdfText struct {
 	page int
 	t    *pdf.PageText
+	a    *pagemem.Arena
 	used uint64
 }
 
@@ -817,6 +822,10 @@ func (v *PDFView) dropTiles() {
 // Close lets go of what the view keeps drawn, and stops its renderer.
 func (v *PDFView) Close() {
 	v.dropTiles()
+	for _, t := range v.texts {
+		t.a.Reset()
+	}
+	v.texts = nil
 	if v.r != nil {
 		v.r.close()
 	}
@@ -869,10 +878,11 @@ func (v *PDFView) text(i int) *pdf.PageText {
 			return v.texts[k].t
 		}
 	}
-	t, err := v.doc.Text(i, v.p.fc, v.p.mem)
-	if err != nil || t == nil {
-		t = &pdf.PageText{}
+	read, err := v.doc.Text(i, v.p.fc, v.p.mem)
+	if err != nil || read == nil {
+		read = &pdf.PageText{}
 	}
+	var a *pagemem.Arena
 	if len(v.texts) >= pdfTexts {
 		old := 0
 		for k := range v.texts {
@@ -880,10 +890,31 @@ func (v *PDFView) text(i int) *pdf.PageText {
 				old = k
 			}
 		}
+		a = v.texts[old].a
+		a.Reset()
 		v.texts = append(v.texts[:old], v.texts[old+1:]...)
+	} else {
+		a = pagemem.NewArena(v.p.mem)
 	}
-	v.texts = append(v.texts, pdfText{i, t, v.clock})
+	t := &pdf.PageText{Chars: inPageMem(a, read.Chars), Runes: inPageMem(a, read.Runes)}
+	v.texts = append(v.texts, pdfText{i, t, a, v.clock})
 	return t
+}
+
+// inPageMem is a copy of s in page memory from a.
+func inPageMem[T any](a *pagemem.Arena, s []T) []T {
+	if len(s) == 0 {
+		return nil
+	}
+	var z T
+	size := uint64(len(s)) * uint64(unsafe.Sizeof(z))
+	if size > math.MaxUint32 {
+		return nil
+	}
+	r := a.AllocUninit(uint32(size), uint32(unsafe.Alignof(z)))
+	out := unsafe.Slice((*T)(a.Memory().Ptr(r)), len(s))
+	copy(out, s)
+	return out
 }
 
 // toPage is view point x, y, in device pixels, in page i's space
