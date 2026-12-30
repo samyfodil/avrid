@@ -159,8 +159,11 @@ func TestCorpus(t *testing.T) {
 								at = image.Pt(j.x, j.y)
 							}
 							r.nearC, r.farC = corpusDiff(img, name+".png", at)
-							if r.nearC == -2 {
+							switch r.nearC {
+							case -2:
 								r.res = "chrome-unpainted"
+							case -3:
+								r.res = "chrome-crashed"
 							}
 							r.nearP, r.farP = corpusDiff(img, name+".pop.png", image.Point{})
 							if os.Getenv("AVRID_PDF_SAVE") != "" {
@@ -370,6 +373,22 @@ func corpusDiff(img *image.RGBA, name string, at image.Point) (near, far float64
 		// Chrome had not drawn the page yet: its place is the viewer's
 		// background.
 		return -2, -2
+	}
+	if at != (image.Point{}) {
+		// The viewer's plugin crashed: a mid gray page under a black and
+		// white sad face.
+		gray, other := 0, 0
+		for i := 0; i < len(or.Pix); i += 4 {
+			switch p := or.Pix[i : i+3]; {
+			case p[0] == 128 && p[1] == 128 && p[2] == 128:
+				gray++
+			case !(p[0] == p[1] && p[1] == p[2] && (p[0] == 0 || p[0] == 255)):
+				other++
+			}
+		}
+		if gray > 8*w*h/10 && other < w*h/100 {
+			return -3, -3
+		}
 	}
 	px := func(m *image.RGBA, x, y int) (int, int, int) {
 		i := y*m.Stride + 4*x
