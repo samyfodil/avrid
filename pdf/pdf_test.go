@@ -42,7 +42,8 @@ func render(t testing.TB, file []byte, i int, scale float64) *image.RGBA {
 	}
 	defer mem.Close()
 	s := canvas.NewSurface(mem, w, h)
-	if err := d.Render(i, s, fonts(t), mem, scale); err != nil {
+	// The page is stretched to that size, as FPDF_RenderPageBitmap fits it.
+	if err := d.RenderView(i, s, fonts(t), mem, View{Scale: scale, W: w, H: h}); err != nil {
 		t.Fatal(err)
 	}
 	img := image.NewRGBA(image.Rect(0, 0, w, h))
@@ -513,5 +514,26 @@ func TestTransparency(t *testing.T) {
 	t.Logf("%.1f%% within 8 levels of Chrome's, %.2f%% more than 64 off", 100*near, 100*far)
 	if near < 0.98 || far > 0.01 {
 		t.Errorf("%.1f%% within 8 levels of Chrome's, %.2f%% more than 64 off: want 98%% and at most 1%%", 100*near, 100*far)
+	}
+}
+
+// TestPatterns draws tiling patterns as PDFium tiles them (a cell at
+// fractional device steps, turned, smaller than 16 pixels, with a BBox
+// smaller than its step) and pattern strokes (tiling, uncolored in the
+// fill's color, shading, and text stroked with a shading), against
+// Chrome 143's viewer.
+func TestPatterns(t *testing.T) {
+	b, err := os.ReadFile("testdata/pat.pdf")
+	if err != nil {
+		t.Fatal(err)
+	}
+	img := render(t, b, 0, 96.0/72)
+	if out := os.Getenv("ZZ_OUT"); out != "" {
+		writePNG(out+"pat.pdf.png", img)
+	}
+	near, far := chromeDiff(t, img, "chrome-pat.png")
+	t.Logf("%.1f%% within 8 levels of Chrome's, %.2f%% more than 64 off", 100*near, 100*far)
+	if near < 0.96 || far > 0.02 {
+		t.Errorf("%.1f%% within 8 levels of Chrome's, %.2f%% more than 64 off: want 96%% and at most 2%%", 100*near, 100*far)
 	}
 }

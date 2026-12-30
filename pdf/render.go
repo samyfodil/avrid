@@ -524,7 +524,10 @@ func uprightRect(p *canvas.Path, m canvas.Matrix) (x0, y0, x1, y1 float64, ok bo
 	}
 	x0, x1 = min(q[0][0], q[2][0]), max(q[0][0], q[2][0])
 	y0, y1 = min(q[0][1], q[2][1]), max(q[0][1], q[2][1])
-	return x0, y0, x1, y1, true
+	// PDFium's device rectangles are floats: a coordinate a rounding error
+	// past a whole pixel is that pixel.
+	f := func(v float64) float64 { return float64(float32(v)) }
+	return f(x0), f(y0), f(x1), f(y1), true
 }
 
 // paintPath fills and strokes the path as asked and ends it, in a layer
@@ -540,14 +543,12 @@ func (r *renderer) paintPath(fill bool, rule scan.FillRule, stroke bool) {
 	}
 	if r.gs.smask != nil && !r.textOnly && !r.path.Empty() {
 		m := r.mat()
-		x0, y0, w, h := r.deviceRect(&r.path, m)
-		// A stroke reaches past the path by half its width, a miter further.
-		e := 1
-		if stroke {
-			sc := math.Sqrt(math.Abs(m[0]*m[3] - m[1]*m[2]))
-			e += int(math.Ceil(r.gs.lineWidth * sc * max(r.gs.miter, 1)))
+		b := r.strokeBox(m)
+		if !stroke {
+			x0, y0, w, h := r.deviceRect(&r.path, m)
+			b = [4]int{x0, y0, x0 + w, y0 + h}
 		}
-		r.layer([4]int{x0 - e, y0 - e, x0 + w + e, y0 + h + e}, r.gs.smask, 1, r.gs.op, false, draw)
+		r.layer(b, r.gs.smask, 1, r.gs.op, false, draw)
 	} else {
 		draw()
 	}
@@ -568,12 +569,13 @@ func (r *renderer) fillPath(rule scan.FillRule) {
 	m := r.mat()
 	r.c.SetOp(r.gs.op)
 	r.c.SetFill(canvas.Paint{Color: r.color(r.gs.fillCS, r.gs.fill, r.gs.fillA)})
-	// A rectangle upright on the device fills the whole pixels it touches,
-	// at least one each way, unantialiased, as PDFium's
-	// CFX_RenderDevice::DrawPathWithBlend fills its outer integer box.
+	// A rectangle upright on the device fills whole pixels, unantialiased,
+	// as PDFium's CFX_RenderDevice::DrawPath fills it: its outer integer
+	// box, cut to its size rounded up (at least one) on the side it covers
+	// less.
 	if x0, y0, x1, y1, ok := uprightRect(&r.path, m); ok {
-		bx, by := math.Floor(x0), math.Floor(y0)
-		bw, bh := max(1, math.Ceil(x1)-bx), max(1, math.Ceil(y1)-by)
+		bx, bw := snapSpan(x0, x1)
+		by, bh := snapSpan(y0, y1)
 		var q canvas.Path
 		q.Rect(bx, by, bw, bh)
 		r.c.SetTransform(1, 0, 0, 1, 0, 0)
@@ -584,6 +586,24 @@ func (r *renderer) fillPath(rule scan.FillRule) {
 	r.c.FillPath(&r.path, rule)
 }
 
+// snapSpan is the start and length in whole pixels a filled rectangle
+// from a to b covers (CFX_RenderDevice::DrawPath).
+func snapSpan(a, b float64) (float64, float64) {
+	lo, hi := math.Floor(a), math.Ceil(b)
+	n := max(math.Ceil(float64(float32(b)-float32(a))), 1)
+	if lo == hi {
+		hi++
+	}
+	if hi-lo > n {
+		if float32(a)-float32(lo) > float32(hi)-float32(b) {
+			lo++
+		} else {
+			hi--
+		}
+	}
+	return lo, hi - lo
+}
+
 func (r *renderer) strokePath() {
 	if r.textOnly {
 		return
@@ -592,23 +612,72 @@ func (r *renderer) strokePath() {
 		return
 	}
 	m := r.mat()
+	if r.gs.strokeCS.kind == 'p' && r.gs.strokePat != nil && r.uncolored == nil {
+		r.strokePattern(m)
+		return
+	}
 	r.setMatrix(m)
-	// A line thinner than a device pixel, or of width 0, is drawn a pixel
-	// wide, as PDFium draws a hairline (§8.4.3.2).
+	r.strokeStyle(r.c, m)
+	r.c.SetOp(r.gs.op)
+	r.c.SetStroke(canvas.Paint{Color: r.color(r.gs.strokeCS, r.gs.stroke, r.gs.strokeA)})
+	r.c.StrokePath(&r.path)
+}
+
+// strokeStyle sets c's line style to the graphics state's, for a path
+// drawn through m. A line thinner than a device pixel, or of width 0, is
+// drawn a pixel wide, as PDFium draws a hairline (§8.4.3.2).
+func (r *renderer) strokeStyle(c *canvas.Context, m canvas.Matrix) {
 	lw := r.gs.lineWidth
 	sc := math.Sqrt(math.Abs(m[0]*m[3] - m[1]*m[2]))
 	if lw*sc < 1 && sc > 0 {
 		lw = 1 / sc
 	}
-	r.c.SetLineWidth(lw)
-	r.c.SetCap(r.gs.cap)
-	r.c.SetJoin(r.gs.join)
-	r.c.SetMiterLimit(max(1, r.gs.miter))
-	r.c.SetDash(r.gs.dash)
-	r.c.SetDashOffset(r.gs.dashPhase)
-	r.c.SetOp(r.gs.op)
-	r.c.SetStroke(canvas.Paint{Color: r.color(r.gs.strokeCS, r.gs.stroke, r.gs.strokeA)})
-	r.c.StrokePath(&r.path)
+	c.SetLineWidth(lw)
+	c.SetCap(r.gs.cap)
+	c.SetJoin(r.gs.join)
+	c.SetMiterLimit(max(1, r.gs.miter))
+	c.SetDash(r.gs.dash)
+	c.SetDashOffset(r.gs.dashPhase)
+}
+
+// strokeBox is the device box the path's stroke through m may cover.
+func (r *renderer) strokeBox(m canvas.Matrix) [4]int {
+	x0, y0, w, h := r.deviceRect(&r.path, m)
+	sc := math.Sqrt(math.Abs(m[0]*m[3] - m[1]*m[2]))
+	// Half the width past the path, a miter further.
+	e := 1 + int(math.Ceil(min(max(r.gs.lineWidth*sc, 1)*max(r.gs.miter, 1), 1<<20)))
+	return [4]int{x0 - e, y0 - e, x0 + w + e, y0 + h + e}
+}
+
+// strokePattern strokes the path through m with the stroke pattern: the
+// pattern painted through the stroke's outline, as PDFium's
+// CPDF_RenderStatus::ClipPattern clips it to the stroke.
+func (r *renderer) strokePattern(m canvas.Matrix) {
+	path := r.path
+	cover := func(x0, y0, w, h int) []byte {
+		s := canvas.NewSurface(r.mem, w, h)
+		defer s.Close()
+		c := canvas.NewContext(s, r.fc)
+		d := canvas.Matrix{1, 0, 0, 1, -float64(x0), -float64(y0)}.Mul(m)
+		c.SetTransform(d[0], d[1], d[2], d[3], d[4], d[5])
+		r.strokeStyle(c, m)
+		c.SetStroke(canvas.Paint{Color: 0xff000000})
+		c.StrokePath(&path)
+		ref := r.scratch.Alloc(uint32(w*h), 8)
+		out := r.scratch.Memory().Slice(ref, uint32(w*h))
+		pix, stride := s.Pix(), s.Stride()
+		for y := range h {
+			for x := range w {
+				out[y*w+x] = pix[y*stride+4*x+3]
+			}
+		}
+		return out
+	}
+	gs := r.gs
+	r.layerMask(r.strokeBox(m), nil, 1, gs.op, false, cover, func() {
+		cl := r.gs.clip
+		r.paintPattern(gs.strokePat, gs.strokeCS, gs.stroke, gs.strokeA, cl[0], cl[1], cl[2]-cl[0], cl[3]-cl[1])
+	})
 }
 
 // extGState applies graphics state parameter dictionary eg (§8.4.5).

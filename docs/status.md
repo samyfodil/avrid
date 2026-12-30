@@ -498,10 +498,11 @@ no `@media print` rules: a program prints by its own means, a screenshot for one
   PDFium's Skia path picks), form XObjects, blend modes, soft masks (luminosity and alpha, with
   backdrop colors and transfer functions) and transparency groups (a group's alpha and blend mode
   applying to it as a whole, isolated groups), each drawn in a layer as PDFium draws it, the
-  seven shading types and shading and tiling patterns (filling; a pattern stroke is drawn gray);
+  seven shading types and shading and tiling patterns, filling and stroking (a tiling pattern's
+  cell drawn once at its device size and put down at rounded steps, as PDFium tiles it);
   knockout groups are drawn as other groups, as PDFium draws them; not yet JPEG 2000, CCITT or
-  JBIG2 images. A tiling pattern's tiles may sit a pixel
-  from Chrome's. Annotations are drawn from their normal appearances, form fields tinted as
+  JBIG2 images. Upright rectangles are filled and clipped in whole pixels as PDFium snaps them.
+  Annotations are drawn from their normal appearances, form fields tinted as
   Chrome's viewer tints them; an annotation without an appearance stream is not drawn, where
   PDFium makes one for some kinds, and fields are not editable. A page's text (`Text`) comes
   from ToUnicode CMaps, glyph names and Unicode-coded CMaps, with each character's box; the
