@@ -48,9 +48,11 @@ type objcBlock struct {
 
 type blockDesc struct{ reserved, size uint64 }
 
-// blocks are the completion handlers of the sheets shown, by the
-// addresses of their blocks, which AppKit holds while they are.
+// blocks are the completion handlers of the sheets shown and the calls
+// made, by the addresses of their blocks, which AppKit holds while they
+// are; the user notification center calls them on threads of its own.
 var blocks struct {
+	mu     sync.Mutex
 	once   sync.Once
 	err    error
 	isa    uintptr
@@ -74,8 +76,10 @@ func newBlock(fn func(uintptr)) (*objcBlock, error) {
 		}
 		blocks.isa = uintptr(isa)
 		blocks.invoke = cfunc.Callback2(func(b, arg uintptr) uintptr {
+			blocks.mu.Lock()
 			h, ok := blocks.fns[b]
 			delete(blocks.fns, b)
+			blocks.mu.Unlock()
 			if ok {
 				h.fn(arg)
 			}
@@ -89,7 +93,9 @@ func newBlock(fn func(uintptr)) (*objcBlock, error) {
 	}
 	const blockIsGlobal = 1 << 28
 	b := &objcBlock{isa: blocks.isa, flags: blockIsGlobal, invoke: blocks.invoke, desc: &blocks.desc}
+	blocks.mu.Lock()
 	blocks.fns[uintptr(unsafe.Pointer(b))] = heldBlock{b, fn}
+	blocks.mu.Unlock()
 	return b, nil
 }
 

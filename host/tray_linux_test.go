@@ -1,13 +1,10 @@
 package host
 
 import (
-	"bufio"
 	"encoding/binary"
 	"image"
 	"image/color"
-	"os/exec"
 	"reflect"
-	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -43,29 +40,9 @@ func TestDBusValues(t *testing.T) {
 	}
 }
 
-// privateBus starts a session bus of the test's own.
-func privateBus(t *testing.T) {
-	if _, err := exec.LookPath("dbus-daemon"); err != nil {
-		t.Skip("no dbus-daemon")
-	}
-	cmd := exec.Command("dbus-daemon", "--session", "--nofork", "--print-address")
-	out, err := cmd.StdoutPipe()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := cmd.Start(); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		cmd.Process.Kill()
-		cmd.Wait()
-	})
-	addr, err := bufio.NewReader(out).ReadString('\n')
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("DBUS_SESSION_BUS_ADDRESS", strings.TrimSpace(addr))
-}
+// privateBus starts a session bus of the test's own, one that starts no
+// services.
+func privateBus(t *testing.T) { quietBus(t) }
 
 // TestSNITray shows a tray on a bus of the test's own, the test the
 // StatusNotifierWatcher and the panel: it reads the item's properties and
