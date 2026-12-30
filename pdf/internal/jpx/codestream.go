@@ -122,6 +122,7 @@ type decoder struct {
 	ppmSeen          bool
 	out              []Component
 	ts               tileState
+	workers          []*worker
 }
 
 func be16(b []byte) int   { return int(binary.BigEndian.Uint16(b)) }

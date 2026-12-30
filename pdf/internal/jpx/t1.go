@@ -133,18 +133,27 @@ var scLUT = func() (t [256]uint8) {
 	return
 }()
 
-// t1 decodes one code-block at a time; its buffers are reused.
+// t1 decodes one code-block at a time; its buffers are reused. The state
+// of each column of a stripe of four rows is one word, a row's 16 bits at
+// 16*row.
 type t1 struct {
 	w, h    int
-	fstride int
+	cstride int      // words per stripe: w+2 columns
 	data    []int32  // magnitudes ×2, rows of w
-	flags   []uint16 // by stripe: (w+2) columns of 4
+	cols    []uint64 // a stripe of padding above and below, a column at each side
 	ctx     [19]uint8
 	mq      mqDec
 	raw     rawDec
 	zc      *[256]uint8
 	vsc     bool
+	rlMask  uint64
 }
+
+const (
+	rows4 = 0x0001000100010001
+	nbr4  = fNbr * rows4
+	sig4  = fSig * rows4
+)
 
 func (t *t1) resetCtx() {
 	t.ctx = [19]uint8{}
@@ -155,13 +164,13 @@ func (t *t1) resetCtx() {
 
 func (t *t1) setup(w, h int, orient int, vsc bool) {
 	t.w, t.h = w, h
-	t.fstride = (w + 2) * 4
-	n := ((h+3)/4 + 2) * t.fstride
-	if cap(t.flags) < n {
-		t.flags = make([]uint16, n)
+	t.cstride = w + 2
+	n := ((h+3)/4 + 2) * t.cstride
+	if cap(t.cols) < n {
+		t.cols = make([]uint64, n)
 	}
-	t.flags = t.flags[:n]
-	clear(t.flags)
+	t.cols = t.cols[:n]
+	clear(t.cols)
 	if cap(t.data) < w*h {
 		t.data = make([]int32, w*h)
 	}
@@ -169,37 +178,47 @@ func (t *t1) setup(w, h int, orient int, vsc bool) {
 	clear(t.data)
 	t.zc = &zcLUT[orient]
 	t.vsc = vsc
+	t.rlMask = (fNbr | fSig | fVisit) * rows4
+	if vsc {
+		t.rlMask &^= fSouth << 48
+	}
 	t.resetCtx()
 }
 
-// setSig marks the coefficient at flag index i, row r of its stripe,
-// significant and tells its neighbours.
-func (t *t1) setSig(i, r int, neg bool) {
-	f := t.flags
-	n, s := i-1, i+1
-	if r == 0 {
-		n = i - t.fstride + 3
-	}
-	if r == 3 {
-		s = i + t.fstride - 3
-	}
+// flag is the state of row r of column word ci.
+func (t *t1) flag(ci, r int) uint16 { return uint16(t.cols[ci] >> (16 * r)) }
+
+// setSig marks row r of column ci significant and tells its neighbours.
+func (t *t1) setSig(ci, r int, neg bool) {
+	c := t.cols
+	sh := uint(16 * r)
+	var own, toN, toS, toW, toE uint64 = fSig, fS, fN, fE, fW
 	if neg {
-		f[i] |= fSig | fNeg
-		f[n] |= fS | fSneg
-		f[s] |= fN | fNneg
-		f[i-4] |= fE | fEneg
-		f[i+4] |= fW | fWneg
-	} else {
-		f[i] |= fSig
-		f[n] |= fS
-		f[s] |= fN
-		f[i-4] |= fE
-		f[i+4] |= fW
+		own, toN, toS, toW, toE = fSig|fNeg, fS|fSneg, fN|fNneg, fE|fEneg, fW|fWneg
 	}
-	f[n-4] |= fSE
-	f[n+4] |= fSW
-	f[s-4] |= fNE
-	f[s+4] |= fNW
+	c[ci] |= own << sh
+	c[ci-1] |= toW << sh
+	c[ci+1] |= toE << sh
+	if r > 0 {
+		c[ci-1] |= fSE << (sh - 16)
+		c[ci] |= toN << (sh - 16)
+		c[ci+1] |= fSW << (sh - 16)
+	} else {
+		n := ci - t.cstride
+		c[n-1] |= fSE << 48
+		c[n] |= toN << 48
+		c[n+1] |= fSW << 48
+	}
+	if r < 3 {
+		c[ci-1] |= fNE << (sh + 16)
+		c[ci] |= toS << (sh + 16)
+		c[ci+1] |= fNW << (sh + 16)
+	} else {
+		n := ci + t.cstride
+		c[n-1] |= fNE
+		c[n] |= toS
+		c[n+1] |= fNW
+	}
 }
 
 // nbr is a coefficient's flags as its contexts see them: in vertically
@@ -215,20 +234,27 @@ func scIndex(f uint16) int { return int(f&0xf) | int(f>>8&0xf)<<4 }
 
 func (t *t1) decodeSign(f uint16) bool {
 	s := scLUT[scIndex(f)]
-	return t.mq.decode(&t.ctx[s&0x7f])^int(s>>7) != 0
+	cx := &t.ctx[s&0x7f]
+	d := t.mq.fast(cx)
+	if d < 0 {
+		d = t.mq.decodeSlow(cx)
+	}
+	return d^int(s>>7) != 0
 }
 
 // sigPass is the significance propagation pass at bit-plane p (D.3.1).
 func (t *t1) sigPass(p int, raw bool) {
 	one := int32(3) << p
-	f := t.flags
 	for y0 := 0; y0 < t.h; y0 += 4 {
 		rows := min(4, t.h-y0)
-		base := t.fstride*(y0/4+1) + 4
+		base := t.cstride*(y0/4+1) + 1
 		for x := range t.w {
-			fi := base + 4*x
+			ci := base + x
+			if col := t.cols[ci]; col&nbr4 == 0 || col&sig4 == sig4 {
+				continue
+			}
 			for r := range rows {
-				fl := t.nbr(f[fi+r], r)
+				fl := t.nbr(t.flag(ci, r), r)
 				if fl&fSig != 0 || fl&fNbr == 0 {
 					continue
 				}
@@ -236,7 +262,10 @@ func (t *t1) sigPass(p int, raw bool) {
 				if raw {
 					bit = t.raw.bit()
 				} else {
-					bit = t.mq.decode(&t.ctx[t.zc[fl&fNbr]])
+					cx := &t.ctx[t.zc[fl&fNbr]]
+					if bit = t.mq.fast(cx); bit < 0 {
+						bit = t.mq.decodeSlow(cx)
+					}
 				}
 				if bit != 0 {
 					var neg bool
@@ -245,10 +274,10 @@ func (t *t1) sigPass(p int, raw bool) {
 					} else {
 						neg = t.decodeSign(fl)
 					}
-					t.setSig(fi+r, r, neg)
+					t.setSig(ci, r, neg)
 					t.data[(y0+r)*t.w+x] = one
 				}
-				f[fi+r] |= fVisit
+				t.cols[ci] |= fVisit << (16 * r)
 			}
 		}
 	}
@@ -257,14 +286,17 @@ func (t *t1) sigPass(p int, raw bool) {
 // refPass is the magnitude refinement pass (D.3.3).
 func (t *t1) refPass(p int, raw bool) {
 	d := int32(1) << p
-	f := t.flags
 	for y0 := 0; y0 < t.h; y0 += 4 {
 		rows := min(4, t.h-y0)
-		base := t.fstride*(y0/4+1) + 4
+		base := t.cstride*(y0/4+1) + 1
 		for x := range t.w {
-			fi := base + 4*x
+			ci := base + x
+			col := t.cols[ci]
+			if col&sig4 == 0 {
+				continue
+			}
 			for r := range rows {
-				fl := f[fi+r]
+				fl := uint16(col >> (16 * r))
 				if fl&(fSig|fVisit) != fSig {
 					continue
 				}
@@ -278,7 +310,10 @@ func (t *t1) refPass(p int, raw bool) {
 					} else if t.nbr(fl, r)&fNbr != 0 {
 						c = 15
 					}
-					bit = t.mq.decode(&t.ctx[c])
+					cx := &t.ctx[c]
+					if bit = t.mq.fast(cx); bit < 0 {
+						bit = t.mq.decodeSlow(cx)
+					}
 				}
 				o := (y0+r)*t.w + x
 				if bit != 0 {
@@ -286,8 +321,9 @@ func (t *t1) refPass(p int, raw bool) {
 				} else {
 					t.data[o] -= d
 				}
-				f[fi+r] |= fRef
+				col |= fRef << (16 * r)
 			}
+			t.cols[ci] = col
 		}
 	}
 }
@@ -296,31 +332,43 @@ func (t *t1) refPass(p int, raw bool) {
 // the significance pass.
 func (t *t1) cleanPass(p int, segsym bool) {
 	one := int32(3) << p
-	f := t.flags
 	for y0 := 0; y0 < t.h; y0 += 4 {
 		rows := min(4, t.h-y0)
-		base := t.fstride*(y0/4+1) + 4
+		base := t.cstride*(y0/4+1) + 1
 		for x := range t.w {
-			fi := base + 4*x
+			ci := base + x
 			r := 0
-			if rows == 4 && (f[fi]|f[fi+1]|f[fi+2]|t.nbr(f[fi+3], 3))&(fNbr|fSig|fVisit) == 0 {
-				if t.mq.decode(&t.ctx[ctxRL]) == 0 {
+			if rows == 4 && t.cols[ci]&t.rlMask == 0 {
+				cx := &t.ctx[ctxRL]
+				bit := t.mq.fast(cx)
+				if bit < 0 {
+					bit = t.mq.decodeSlow(cx)
+				}
+				if bit == 0 {
 					continue
 				}
 				r = t.mq.decode(&t.ctx[ctxUni]) << 1
 				r |= t.mq.decode(&t.ctx[ctxUni])
-				t.setSig(fi+r, r, t.decodeSign(t.nbr(f[fi+r], r)))
+				t.setSig(ci, r, t.decodeSign(t.nbr(t.flag(ci, r), r)))
 				t.data[(y0+r)*t.w+x] = one
 				r++
 			}
 			for ; r < rows; r++ {
-				fl := t.nbr(f[fi+r], r)
-				if fl&(fSig|fVisit) == 0 && t.mq.decode(&t.ctx[t.zc[fl&fNbr]]) != 0 {
-					t.setSig(fi+r, r, t.decodeSign(fl))
+				fl := t.nbr(t.flag(ci, r), r)
+				if fl&(fSig|fVisit) != 0 {
+					continue
+				}
+				cx := &t.ctx[t.zc[fl&fNbr]]
+				bit := t.mq.fast(cx)
+				if bit < 0 {
+					bit = t.mq.decodeSlow(cx)
+				}
+				if bit != 0 {
+					t.setSig(ci, r, t.decodeSign(fl))
 					t.data[(y0+r)*t.w+x] = one
 				}
-				f[fi+r] &^= fVisit
 			}
+			t.cols[ci] &^= fVisit * rows4
 		}
 	}
 	if segsym {

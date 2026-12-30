@@ -2,7 +2,12 @@ package jpx
 
 import (
 	"math"
+	"runtime"
+	"sync"
+	"sync/atomic"
 	"unsafe"
+
+	"github.com/samyfodil/avrid/panics"
 )
 
 // decodeTile decodes tile i into the output components.
@@ -65,7 +70,7 @@ func (d *decoder) decodeComp(c int) error {
 	cp := tc.cp
 	w := int(tc.x1 - tc.x0)
 	buf := ts.bufs[c]
-	fbuf := floats(buf)
+	ts.jobs = ts.jobs[:0]
 	for r := 0; r <= cp.nl; r++ {
 		rs := &ts.res[tc.res0+r]
 		var lw, lh int
@@ -86,58 +91,129 @@ func (d *decoder) decodeComp(c int) error {
 				}
 				for k := pc.cb0; k < pc.cb0+pc.nw*pc.nh; k++ {
 					cb := &ts.cbs[k]
-					if cb.ch0 < 0 && cb.seg0 < 0 {
-						continue
-					}
 					numbps := bd.mb + cp.roi - int(cb.zbp)
-					if numbps <= 0 || cb.seg0 < 0 {
+					if cb.ch0 < 0 || cb.seg0 < 0 || numbps <= 0 {
 						continue
 					}
 					if numbps > maxBPlanes {
 						return errFormat
 					}
-					d.blockT1(cb, bd, cp, numbps)
-					d.store(cb, bd, cp, buf, fbuf, w, ox, oy)
+					ts.jobs = append(ts.jobs, job{cb: k, band: bd, ox: int32(ox), oy: int32(oy), numbps: int32(numbps)})
 				}
 			}
 		}
 	}
+	if err := d.runJobs(cp, buf, w); err != nil {
+		return err
+	}
 	if cp.rev {
 		idwt53(ts, buf, w, tc)
 	} else {
-		idwt97(ts, fbuf, w, tc)
+		idwt97(ts, floats(buf), w, tc)
 	}
 	return nil
 }
 
-// blockT1 gathers a code-block's data and runs tier-1 on it.
-func (d *decoder) blockT1(cb *cblk, bd *tband, cp *compParams, numbps int) {
-	ts := &d.ts
-	ts.cbuf = ts.cbuf[:0]
-	for k := cb.ch0; k >= 0; k = ts.chunks[k].next {
-		ch := &ts.chunks[k]
-		ts.cbuf = append(ts.cbuf, ts.body[ch.off:ch.off+ch.n]...)
-	}
-	ts.segTmp = ts.segTmp[:0]
-	for k := cb.seg0; k >= 0; k = ts.segs[k].next {
-		ts.segTmp = append(ts.segTmp, ts.segs[k])
-	}
-	t := &ts.t1
-	t.setup(int(cb.x1-cb.x0), int(cb.y1-cb.y0), bd.orient, cp.cbsty&cbVSC != 0)
-	t.decode(ts.cbuf, ts.segTmp, numbps-1, cp.cbsty)
+// A job is a code-block to decode and where its band is in the tile
+// buffer.
+type job struct {
+	cb     int32
+	band   *tband
+	ox, oy int32
+	numbps int32
 }
 
-// store dequantizes a decoded code-block into the tile buffer (E.1).
-func (d *decoder) store(cb *cblk, bd *tband, cp *compParams, buf []int32, fbuf []float32, w, ox, oy int) {
-	t := &d.ts.t1
+// worker is one goroutine's tier-1 state.
+type worker struct {
+	t    t1
+	cbuf []byte
+	segs []segment
+}
+
+// minParallel is the code-blocks from which a component's tier-1 decoding
+// is shared among goroutines; each code-block is independent (D.1) and
+// writes its own part of the tile buffer.
+const minParallel = 64
+
+func (d *decoder) runJobs(cp *compParams, buf []int32, w int) error {
+	ts := &d.ts
+	n := 1
+	if len(ts.jobs) >= minParallel {
+		n = min(runtime.GOMAXPROCS(0), len(ts.jobs)/16, 16)
+	}
+	for len(d.workers) < n {
+		d.workers = append(d.workers, &worker{})
+	}
+	if n <= 1 {
+		for _, j := range ts.jobs {
+			d.workers[0].run(ts, &j, cp, buf, w)
+		}
+		return nil
+	}
+	var next atomic.Int64
+	var fault atomic.Pointer[panics.Error]
+	var wg sync.WaitGroup
+	for i := range n {
+		wk := d.workers[i]
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			defer func() {
+				if v := recover(); v != nil {
+					fault.CompareAndSwap(nil, panics.Of(v).(*panics.Error))
+				}
+			}()
+			for {
+				k := int(next.Add(1)) - 1
+				if k >= len(ts.jobs) || fault.Load() != nil {
+					return
+				}
+				wk.run(ts, &ts.jobs[k], cp, buf, w)
+			}
+		}()
+	}
+	wg.Wait()
+	if e := fault.Load(); e != nil {
+		return e
+	}
+	return nil
+}
+
+// run gathers a code-block's data, runs tier-1 on it and dequantizes it
+// into the tile buffer (E.1).
+func (wk *worker) run(ts *tileState, j *job, cp *compParams, buf []int32, w int) {
+	cb := &ts.cbs[j.cb]
+	var data []byte
+	if ch := &ts.chunks[cb.ch0]; ch.next < 0 {
+		data = ts.body[ch.off : ch.off+ch.n]
+	} else {
+		wk.cbuf = wk.cbuf[:0]
+		for k := cb.ch0; k >= 0; k = ts.chunks[k].next {
+			ch := &ts.chunks[k]
+			wk.cbuf = append(wk.cbuf, ts.body[ch.off:ch.off+ch.n]...)
+		}
+		data = wk.cbuf
+	}
+	wk.segs = wk.segs[:0]
+	for k := cb.seg0; k >= 0; k = ts.segs[k].next {
+		wk.segs = append(wk.segs, ts.segs[k])
+	}
+	t := &wk.t
+	t.setup(int(cb.x1-cb.x0), int(cb.y1-cb.y0), j.band.orient, cp.cbsty&cbVSC != 0)
+	t.decode(data, wk.segs, int(j.numbps)-1, cp.cbsty)
+
+	fbuf := floats(buf)
+	ox, oy := int(j.ox), int(j.oy)
 	roi := uint(cp.roi)
 	thresh := int32(1) << (roi + 1)
-	half := bd.step / 2
+	half := j.band.step / 2
 	for y := range t.h {
-		row := buf[(oy+int(cb.y0)+y)*w+ox+int(cb.x0):]
-		frow := fbuf[(oy+int(cb.y0)+y)*w+ox+int(cb.x0):]
+		o := (oy+int(cb.y0)+y)*w + ox + int(cb.x0)
+		row := buf[o : o+t.w]
+		frow := fbuf[o : o+t.w]
 		src := t.data[y*t.w : (y+1)*t.w]
-		fbase := d.ts.t1.fstride*(y/4+1) + 4 + y&3
+		ci := t.cstride*(y/4+1) + 1
+		sh := 16 * (y & 3)
 		for x, m := range src {
 			if m == 0 {
 				continue
@@ -145,7 +221,7 @@ func (d *decoder) store(cb *cblk, bd *tband, cp *compParams, buf []int32, fbuf [
 			if roi > 0 && m >= thresh {
 				m >>= roi
 			}
-			neg := t.flags[fbase+4*x]&fNeg != 0
+			neg := t.cols[ci+x]>>sh&fNeg != 0
 			if cp.rev {
 				v := m >> 1
 				if neg {

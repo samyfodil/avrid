@@ -84,9 +84,7 @@ type tileState struct {
 	hpos   int
 	ownHdr bool
 	joined []byte
-	cbuf   []byte
-	segTmp []segment
-	t1     t1
+	jobs   []job
 	bufs   [][]int32
 	done   bool // the packet data ran out
 }

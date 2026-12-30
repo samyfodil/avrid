@@ -1,5 +1,7 @@
 package jpx
 
+import "math/bits"
+
 // The MQ arithmetic decoder (T.800 Annex C).
 
 type mqState struct {
@@ -35,6 +37,13 @@ var mqTable = func() (t [94]mqState) {
 		for mps := range uint8(2) {
 			t[i<<1|int(mps)] = mqState{qe[i], nmps[i]<<1 | mps, nlps[i]<<1 | (mps ^ sw)}
 		}
+	}
+	return
+}()
+
+var mqQe = func() (t [94]uint32) {
+	for i := range t {
+		t[i] = mqTable[i].qe
 	}
 	return
 }()
@@ -86,6 +95,25 @@ func (m *mqDec) bytein() {
 // decode is DECODE (C.3.2) in context cx: the LPS sub-interval is the
 // lower Qe of the interval.
 func (m *mqDec) decode(cx *uint8) int {
+	if d := m.fast(cx); d >= 0 {
+		return d
+	}
+	return m.decodeSlow(cx)
+}
+
+// fast decodes the common case, an MPS needing no renormalization, small
+// enough to inline: -1 means decodeSlow must decode the symbol.
+func (m *mqDec) fast(cx *uint8) int {
+	qe := mqQe[*cx]
+	if a := m.a - qe; m.c>>16 >= qe && a&0x8000 != 0 {
+		m.a = a
+		m.c -= qe << 16
+		return int(*cx & 1)
+	}
+	return -1
+}
+
+func (m *mqDec) decodeSlow(cx *uint8) int {
 	st := &mqTable[*cx]
 	mps := int(*cx & 1)
 	m.a -= st.qe
@@ -112,16 +140,16 @@ func (m *mqDec) decode(cx *uint8) int {
 			*cx = st.nmps
 		}
 	}
-	for {
+	// RENORMD (C.3.3), as many shifts at a time as CT allows.
+	for n := bits.LeadingZeros32(m.a) - 16; n > 0; {
 		if m.ct == 0 {
 			m.bytein()
 		}
-		m.a <<= 1
-		m.c <<= 1
-		m.ct--
-		if m.a&0x8000 != 0 {
-			break
-		}
+		k := min(n, m.ct)
+		m.a <<= k
+		m.c <<= k
+		m.ct -= k
+		n -= k
 	}
 	return d
 }
