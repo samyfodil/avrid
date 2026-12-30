@@ -252,11 +252,8 @@ func (r *renderer) paintShading(sh *shading, m canvas.Matrix, x0, y0, w, h int, 
 		}
 	}
 	r.c.Save()
-	r.c.SetTransform(1, 0, 0, 1, 0, 0)
 	r.c.SetOp(r.gs.op)
-	// Pixel for pixel: no filtering.
-	r.c.SetSmoothing(false)
-	r.c.DrawImage(pix, w, h, 4*w, 0, 0, float64(w), float64(h), float64(x0), float64(y0), float64(w), float64(h))
+	r.c.Composite(pix, w, h, 4*w, x0, y0)
 	r.c.Restore()
 }
 
