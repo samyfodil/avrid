@@ -154,7 +154,7 @@ func (f *pdfFont) codeGlyph(code uint32, n int) (uint16, float64) {
 			}
 		}
 		g := f.face.Index(u)
-		if g != 0 && f.vertical && u != 0x2502 {
+		if g != 0 && (f.vertical && u != 0x2502 || f.cs == csJapan1 && turnedCID(cid)) {
 			g = f.face.VerticalGlyph(g)
 		}
 		return g, w
@@ -170,6 +170,14 @@ func (f *pdfFont) codeGlyph(code uint32, n int) (uint16, float64) {
 		return f.face.CIDGlyph(int(cid)), w
 	}
 	return uint16(cid), w
+}
+
+// turnedCID reports whether Adobe-Japan1 CID cid is one of the vertical
+// forms PDFium draws, in a font the file does not embed, by turning the
+// horizontal form's glyph (kJapan1VerticalCIDs). avrid draws the face's
+// vertical form instead, which has the same shape.
+func turnedCID(cid uint32) bool {
+	return cid == 97 || cid >= 7887 && cid <= 7939 || cid >= 8720 && cid <= 8819
 }
 
 // codeUnicode is the character of a composite font's code by its
