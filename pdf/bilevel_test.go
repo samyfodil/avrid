@@ -7,11 +7,13 @@ import (
 
 // TestBilevel draws CCITT fax images, Group 4, Group 3 one- and
 // two-dimensional, with EndOfLine, EncodedByteAlign and BlackIs1, one
-// taller than its data and one a stencil mask, against Chrome 143's
-// viewer.
+// taller than its data and one a stencil mask; an image under a CCITT
+// stencil mask, and CCITT stencil masks filled with a shading and a tiling
+// pattern; against Chrome 143's viewer.
 func TestBilevel(t *testing.T) {
 	for _, c := range []struct{ file, chrome string }{
 		{"ccitt.pdf", "chrome-ccitt.png"},
+		{"masks.pdf", "chrome-masks.png"},
 	} {
 		b, err := os.ReadFile("testdata/" + c.file)
 		if err != nil {

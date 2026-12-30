@@ -296,6 +296,10 @@ func (r *renderer) image(dict Dict, s *Stream, _ []byte, res Dict) {
 	if !ok {
 		return
 	}
+	if stencil, _ := r.d.resolve(dict["ImageMask"]).(bool); stencil && r.gs.fillCS.kind == 'p' && r.gs.fillPat != nil && r.uncolored == nil {
+		r.stencilPattern(dict, pix, w, h)
+		return
+	}
 	// Image space has its first row at the top of the unit square.
 	m := r.mat().Mul(canvas.Matrix{1, 0, 0, -1, 0, 1})
 	r.setMatrix(m)
@@ -489,9 +493,9 @@ func applyMask(pix []byte, w, h int, mask []byte, mw, mh int, stencil bool) {
 			mo := 4 * (my*mw + mx)
 			a := int(mask[mo])
 			if stencil {
-				// The stencil painted where the sample was 0: there the
-				// image does not show.
-				a = 255 - int(mask[mo+3])
+				// The image shows where the mask, drawn as a stencil, would
+				// paint (§8.9.6.3).
+				a = int(mask[mo+3])
 			}
 			o := 4 * (y*w + x)
 			for k := range 4 {
