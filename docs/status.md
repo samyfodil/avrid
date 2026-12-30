@@ -494,13 +494,14 @@ no `@media print` rules: a program prints by its own means, a screenshot for one
   files embed (Type 1, bare CFF and CID-keyed CFF, OpenType, TrueType with or without a `cmap`,
   glyphs picked by code, name or built-in encoding as PDFium picks them; composite fonts through
   Identity, embedded and Unicode-coded CMaps), Type 3 fonts, images
-  (raw, Flate, LZW, run-length, ASCII and JPEG; sampled at the nearest pixel or bilinearly as
+  (raw, Flate, LZW, run-length, ASCII, JPEG and JPEG 2000, the last decoded as OpenJPEG decodes
+  it, at the resolution PDFium asks for, and converted as PDFium converts it; sampled at the nearest pixel or bilinearly as
   PDFium's Skia path picks), form XObjects, blend modes, soft masks (luminosity and alpha, with
   backdrop colors and transfer functions) and transparency groups (a group's alpha and blend mode
   applying to it as a whole, isolated groups), each drawn in a layer as PDFium draws it, the
   seven shading types and shading and tiling patterns, filling and stroking (a tiling pattern's
   cell drawn once at its device size and put down at rounded steps, as PDFium tiles it);
-  knockout groups are drawn as other groups, as PDFium draws them; not yet JPEG 2000, CCITT or
+  knockout groups are drawn as other groups, as PDFium draws them; not yet CCITT or
   JBIG2 images. Upright rectangles are filled and clipped in whole pixels as PDFium snaps them.
   Annotations are drawn from their normal appearances, form fields tinted as
   Chrome's viewer tints them; an annotation without an appearance stream is not drawn, where
