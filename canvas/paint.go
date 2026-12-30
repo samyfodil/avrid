@@ -163,6 +163,8 @@ type Pattern struct {
 	RepX, RepY bool
 	M          Matrix
 	clamp      bool
+	// stride is the bytes between rows of Pix, 4×W if 0.
+	stride int
 }
 
 // NewPattern makes a pattern of a copy of pix, w×h at stride.
@@ -227,7 +229,11 @@ func (p *Pattern) texel(x, y int) [4]float32 {
 	} else if y < 0 || y >= p.H {
 		return [4]float32{}
 	}
-	i := 4 * (y*p.W + x)
+	stride := p.stride
+	if stride == 0 {
+		stride = 4 * p.W
+	}
+	i := y*stride + 4*x
 	return [4]float32{float32(p.Pix[i]) / 255, float32(p.Pix[i+1]) / 255, float32(p.Pix[i+2]) / 255, float32(p.Pix[i+3]) / 255}
 }
 

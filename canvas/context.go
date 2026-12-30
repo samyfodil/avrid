@@ -1000,11 +1000,8 @@ func (c *Context) DrawImage(pix []byte, w, h, stride int, sx, sy, sw, sh, dx, dy
 	x0, y0 := int(math.Floor(sx)), int(math.Floor(sy))
 	x1, y1 := int(math.Ceil(sx+sw)), int(math.Ceil(sy+sh))
 	pw, ph := x1-x0, y1-y0
-	pat := &Pattern{W: pw, H: ph, M: Matrix{kx, 0, 0, ky, dx - float64((sx-float64(x0))*kx), dy - float64((sy-float64(y0))*ky)}, clamp: true}
-	pat.Pix = make([]byte, 4*pw*ph)
-	for j := 0; j < ph; j++ {
-		copy(pat.Pix[4*pw*j:4*pw*(j+1)], pix[stride*(y0+j)+4*x0:])
-	}
+	// The pattern reads pix in place: it lives only for this fill.
+	pat := &Pattern{Pix: pix[stride*y0+4*x0:], W: pw, H: ph, M: Matrix{kx, 0, 0, ky, dx - float64((sx-float64(x0))*kx), dy - float64((sy-float64(y0))*ky)}, clamp: true, stride: stride}
 	saved := c.st.fill
 	c.st.fill = Paint{Pat: pat}
 	c.FillPath(c.rectPath(dx, dy, dw, dh), scan.NonZero)
