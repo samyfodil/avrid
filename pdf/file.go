@@ -39,6 +39,10 @@ type Document struct {
 	// pageOf is the index of the page of each page object's number.
 	pageOf map[int]int
 	stms   map[int]*objStream
+	// genAP is the appearances made for pages' annotations, genSize
+	// their bytes.
+	genAP   map[int]*pageAP
+	genSize int
 }
 
 // xrefEntry is where object n is: at offset off in the file, or the

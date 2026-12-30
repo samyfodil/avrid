@@ -208,6 +208,26 @@ func TestAnnotations(t *testing.T) {
 	}
 }
 
+// TestMarkupAppearances draws markup annotations that have no appearance
+// stream as PDFium makes them: squares and circles with interior colors,
+// dashes and opacity, highlights multiplied, underlines, squiggles, strike
+// outs, ink, a note icon and free text in a fixed and a fitted size.
+func TestMarkupAppearances(t *testing.T) {
+	b, err := os.ReadFile("testdata/annotgen.pdf")
+	if err != nil {
+		t.Fatal(err)
+	}
+	img := render(t, b, 0, 96.0/72)
+	if out := os.Getenv("ZZ_OUT"); out != "" {
+		writePNG(out+"annotgen.pdf.png", img)
+	}
+	near, far := chromeDiff(t, img, "chrome-annotgen.png")
+	t.Logf("%.1f%% within 8 levels of Chrome's, %.2f%% more than 64 off", 100*near, 100*far)
+	if near < 0.97 || far > 0.004 {
+		t.Errorf("%.1f%% within 8 levels of Chrome's, %.2f%% more than 64 off: want 97%% and at most 0.4%%", 100*near, 100*far)
+	}
+}
+
 // TestText reads pages' text: from glyph names (built-in, custom and
 // Differences encodings, Greek and the Symbol font's), from ToUnicode
 // CMaps (bfchar, bfrange with array, ligature and surrogate targets)
