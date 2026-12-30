@@ -10,8 +10,10 @@ type colorSpace struct {
 	hival int
 	table []byte
 	fn    *function
-	wp    [3]float64 // Lab white point
+	wp    [3]float64 // Lab or CalRGB white point
 	rng   [4]float64 // Lab a*, b* ranges
+	// CalRGB's Gamma and Matrix, nil when absent.
+	gamma, calMatrix []float64
 }
 
 var (
@@ -71,8 +73,33 @@ func (d *Document) colorSpace(o Object, res Dict, depth int) *colorSpace {
 	switch name {
 	case "DeviceGray", "CalGray", "G":
 		return csGray
-	case "DeviceRGB", "CalRGB", "RGB":
+	case "DeviceRGB", "RGB":
 		return csRGB
+	case "CalRGB":
+		// CPDF_CalRGB::v_Load: a space without a proper white point does
+		// not load.
+		var p Dict
+		if len(a) > 1 {
+			p, _ = d.resolve(a[1]).(Dict)
+		}
+		wp := d.nums(p["WhitePoint"])
+		if len(wp) != 3 || !(wp[0] > 0 && wp[1] == 1 && wp[2] > 0) {
+			return csRGB
+		}
+		cs := &colorSpace{kind: 'c', n: 3, wp: [3]float64{wp[0], wp[1], wp[2]}}
+		fill := func(k Name, n int) []float64 {
+			arr, ok := d.resolve(p[k]).(Array)
+			if !ok {
+				return nil
+			}
+			v := make([]float64, n)
+			for i := range min(n, len(arr)) {
+				v[i], _ = num(d.resolve(arr[i]))
+			}
+			return v
+		}
+		cs.gamma, cs.calMatrix = fill("Gamma", 3), fill("Matrix", 9)
+		return cs
 	case "DeviceCMYK", "CMYK":
 		return csCMYK
 	case "ICCBased":
@@ -193,7 +220,9 @@ func (cs *colorSpace) rgb(v []float64) (r, g, b float64) {
 	case 'k':
 		return adobeCMYKf(clamp01(at(0)), clamp01(at(1)), clamp01(at(2)), clamp01(at(3)))
 	case 'l':
-		return lab(at(0), at(1), at(2), cs.wp)
+		return labRGB(at(0), at(1), at(2))
+	case 'c':
+		return cs.calRGB([3]float64{at(0), at(1), at(2)})
 	case 'i':
 		i := max(0, min(cs.hival, int(at(0))))
 		n := cs.base.n
@@ -218,29 +247,6 @@ func (cs *colorSpace) rgb(v []float64) (r, g, b float64) {
 		return cs.base.rgb(cs.fn.eval(v))
 	}
 	return 0, 0, 0
-}
-
-// lab converts CIE L*a*b* under white point wp to sRGB (§8.6.5.4).
-func lab(l, a, bb float64, wp [3]float64) (r, g, b float64) {
-	m := (l + 16) / 116
-	f := func(x float64) float64 {
-		if x >= 6.0/29 {
-			return x * x * x
-		}
-		return 108.0 / 841 * (x - 4.0/29)
-	}
-	x := wp[0] * f(m+a/500)
-	y := wp[1] * f(m)
-	z := wp[2] * f(m-bb/200)
-	lin := [3]float64{3.2406*x - 1.5372*y - 0.4986*z, -0.9689*x + 1.8758*y + 0.0415*z, 0.0557*x - 0.2040*y + 1.0570*z}
-	for i, c := range lin {
-		if c <= 0.0031308 {
-			lin[i] = 12.92 * c
-		} else {
-			lin[i] = 1.055*math.Pow(c, 1/2.4) - 0.055
-		}
-	}
-	return clamp01(lin[0]), clamp01(lin[1]), clamp01(lin[2])
 }
 
 // rgba packs r, g, b and alpha a, 0 to 1, as canvas colors are: red in the

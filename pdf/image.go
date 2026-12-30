@@ -413,6 +413,10 @@ func (r *renderer) decodeImage(dict Dict, s *Stream, res Dict, depth int) (pix [
 			b, _ := num(d.resolve(dict["BitsPerComponent"]))
 			bpc = int(b)
 			cs = d.colorSpace(dict["ColorSpace"], res, 0)
+			if cs.kind == 'c' {
+				// CPDF_CalRGB::TranslateImageLine copies samples as RGB.
+				cs = csRGB
+			}
 			if bilevel {
 				// One 1-bit component, as PDFium's ValidateDictParam has.
 				bpc = 1
