@@ -880,6 +880,21 @@ func (j *jpegDec) output() (Image, error) {
 			}
 		case j.nc == 3:
 			kern.YCbCrToRGBA(out, s[0], s[1], s[2])
+		case j.nc == 4 && j.d.cmyk:
+			// libjpeg's CMYK output: YCCK made CMYK (ycck_cmyk_convert),
+			// samples otherwise as stored.
+			if ycck {
+				kern.YCbCrToRGBA(tmp, s[0], s[1], s[2])
+			}
+			for x := range j.ow {
+				o := out[4*x : 4*x+4 : 4*x+4]
+				if ycck {
+					o[0], o[1], o[2] = 255-tmp[4*x], 255-tmp[4*x+1], 255-tmp[4*x+2]
+				} else {
+					o[0], o[1], o[2] = s[0][x], s[1][x], s[2][x]
+				}
+				o[3] = s[3][x]
+			}
 		case ycck:
 			kern.YCbCrToRGBA(tmp, s[0], s[1], s[2])
 			for x := range j.ow {
@@ -900,6 +915,7 @@ func (j *jpegDec) output() (Image, error) {
 			}
 		}
 	}
+	j.d.img.cmyk = j.nc == 4 && j.d.cmyk
 	return j.d.finish()
 }
 

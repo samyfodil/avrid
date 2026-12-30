@@ -27,21 +27,39 @@ func (d *Document) colorSpace(o Object, res Dict, depth int) *colorSpace {
 	}
 	o = d.resolve(o)
 	if n, ok := o.(Name); ok {
+		cs, _ := d.resolve(res["ColorSpace"]).(Dict)
+		// A device space named in content is replaced by the resources'
+		// default for it (§8.6.5.6), looked up without resources as
+		// CPDF_DocPageData::GetColorSpaceInternal does.
+		var def Name
 		switch n {
-		case "DeviceGray", "G", "CalGray":
-			return csGray
-		case "DeviceRGB", "RGB", "CalRGB":
-			return csRGB
+		case "DeviceGray", "G":
+			def = "DefaultGray"
+		case "DeviceRGB", "RGB":
+			def = "DefaultRGB"
 		case "DeviceCMYK", "CMYK":
-			return csCMYK
+			def = "DefaultCMYK"
+		case "CalGray":
+			return csGray
+		case "CalRGB":
+			return csRGB
 		case "Pattern":
 			return &colorSpace{kind: 'p', n: 1}
 		}
+		if v, ok := cs[def]; ok && def != "" {
+			return d.colorSpace(v, nil, depth+1)
+		}
+		switch def {
+		case "DefaultGray":
+			return csGray
+		case "DefaultRGB":
+			return csRGB
+		case "DefaultCMYK":
+			return csCMYK
+		}
 		// A name of the page's ColorSpace resources.
-		if cs, ok := d.resolve(res["ColorSpace"]).(Dict); ok {
-			if v, ok := cs[n]; ok {
-				return d.colorSpace(v, res, depth+1)
-			}
+		if v, ok := cs[n]; ok {
+			return d.colorSpace(v, res, depth+1)
 		}
 		return csGray
 	}
@@ -173,8 +191,7 @@ func (cs *colorSpace) rgb(v []float64) (r, g, b float64) {
 	case 'r':
 		return clamp01(at(0)), clamp01(at(1)), clamp01(at(2))
 	case 'k':
-		c, m, y, k := clamp01(at(0)), clamp01(at(1)), clamp01(at(2)), clamp01(at(3))
-		return (1 - c) * (1 - k), (1 - m) * (1 - k), (1 - y) * (1 - k)
+		return adobeCMYKf(clamp01(at(0)), clamp01(at(1)), clamp01(at(2)), clamp01(at(3)))
 	case 'l':
 		return lab(at(0), at(1), at(2), cs.wp)
 	case 'i':

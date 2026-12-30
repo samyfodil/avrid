@@ -361,7 +361,7 @@ func (r *renderer) decodeImage(dict Dict, s *Stream, res Dict, depth int) (pix [
 	switch filter {
 	case "DCTDecode", "DCT":
 		scratch := pagemem.NewArena(a.Memory())
-		img, err := imgdec.Decode(data, a, scratch, maxImagePixels*2)
+		img, cmyk, err := imgdec.DecodeJPEGCMYK(data, a, scratch, maxImagePixels*2)
 		scratch.Reset()
 		if err != nil || int(img.W) != w && int(img.H) != h {
 			if err != nil {
@@ -376,7 +376,18 @@ func (r *renderer) decodeImage(dict Dict, s *Stream, res Dict, depth int) (pix [
 		}
 		// A Decode of [1 0 ...] inverts, as Adobe's inverted CMYK JPEGs
 		// in PDFs ask.
-		if len(decode) >= 2 && decode[0] == 1 && decode[1] == 0 {
+		invert := len(decode) >= 2 && decode[0] == 1 && decode[1] == 0
+		if cmyk {
+			// PDFium converts libjpeg's CMYK samples with its CMYK table.
+			for i := 0; i+3 < len(pix); i += 4 {
+				p := pix[i : i+4 : i+4]
+				if invert {
+					p[0], p[1], p[2], p[3] = 255-p[0], 255-p[1], 255-p[2], 255-p[3]
+				}
+				p[0], p[1], p[2] = adobeCMYK(p[0], p[1], p[2], p[3])
+				p[3] = 255
+			}
+		} else if invert {
 			for i := 0; i+3 < len(pix); i += 4 {
 				pix[i], pix[i+1], pix[i+2] = 255-pix[i], 255-pix[i+1], 255-pix[i+2]
 			}
@@ -420,16 +431,21 @@ func (r *renderer) decodeImage(dict Dict, s *Stream, res Dict, depth int) (pix [
 		}
 		// Gray and RGB 8-bit images without a Decode are copied as they
 		// are, the common case.
-		fast := !stencil && bpc == 8 && len(decode) == 0 && (cs.kind == 'g' || cs.kind == 'r')
+		fast := !stencil && bpc == 8 && len(decode) == 0 && (cs.kind == 'g' || cs.kind == 'r' || cs.kind == 'k')
 		for y := range h {
 			line := data[y*row:]
 			for x := range w {
 				o := 4 * (w*y + x)
 				if fast {
-					if cs.kind == 'g' {
+					switch cs.kind {
+					case 'g':
 						v := line[x]
 						pix[o], pix[o+1], pix[o+2], pix[o+3] = v, v, v, 255
-					} else {
+					case 'k':
+						q := line[4*x : 4*x+4 : 4*x+4]
+						pix[o], pix[o+1], pix[o+2] = adobeCMYK(q[0], q[1], q[2], q[3])
+						pix[o+3] = 255
+					default:
 						pix[o], pix[o+1], pix[o+2], pix[o+3] = line[3*x], line[3*x+1], line[3*x+2], 255
 					}
 					continue
