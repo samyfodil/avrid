@@ -12,35 +12,49 @@ import (
 
 // A Value is a value of the page's scripts, as a Func's call has it. It
 // is used on the page's goroutine, during that call, or later if kept
-// (Keep).
+// (Keep): once its window has closed it is undefined, and Call and Set
+// on it fail.
 type Value struct {
 	r *Runtime
 	v wjs.Value
 }
 
+// errClosed is the error of a call on a value of a window that has
+// closed, as Go may keep one past its window.
+var errClosed = errors.New("js: the value's window has closed")
+
+// val is v as warp has it, undefined once its window has closed and
+// released its memory.
+func (v Value) val() wjs.Value {
+	if v.r == nil || v.r.closed.Load() {
+		return wjs.Value{}
+	}
+	return v.v
+}
+
 // IsUndefined reports whether v is undefined.
-func (v Value) IsUndefined() bool { return v.v.IsUndefined() }
+func (v Value) IsUndefined() bool { return v.val().IsUndefined() }
 
 // IsNull reports whether v is null or undefined.
-func (v Value) IsNull() bool { return v.v.IsNullish() }
+func (v Value) IsNull() bool { return v.val().IsNullish() }
 
 // Type is typeof v.
 func (v Value) Type() string {
 	if v.r == nil {
 		return "undefined"
 	}
-	return v.v.TypeOf()
+	return v.val().TypeOf()
 }
 
 // Bool is whether v is truthy.
-func (v Value) Bool() bool { return v.r != nil && v.v.ToBoolean() }
+func (v Value) Bool() bool { return v.r != nil && v.val().ToBoolean() }
 
 // Float is v as a number, NaN if it is none.
 func (v Value) Float() float64 {
 	if v.r == nil {
 		return math.NaN()
 	}
-	f, err := v.v.ToNumber()
+	f, err := v.val().ToNumber()
 	if err != nil {
 		return math.NaN()
 	}
@@ -67,15 +81,15 @@ func (v Value) String() string {
 	if v.r == nil {
 		return "undefined"
 	}
-	return v.v.String()
+	return v.val().String()
 }
 
 // Get is property key of v, undefined if v has none or is no object.
 func (v Value) Get(key string) Value {
-	if !v.v.IsObject() {
+	if !v.val().IsObject() {
 		return Value{r: v.r}
 	}
-	x, err := v.v.Get(key)
+	x, err := v.val().Get(key)
 	if err != nil {
 		return Value{r: v.r}
 	}
@@ -84,22 +98,25 @@ func (v Value) Get(key string) Value {
 
 // Set sets property key of object v to x, converted as Call.Value has it.
 func (v Value) Set(key string, x any) error {
-	if !v.v.IsObject() {
+	if v.r != nil && v.r.closed.Load() {
+		return errClosed
+	}
+	if !v.val().IsObject() {
 		return errors.New("js: Set on a " + v.Type())
 	}
 	xv, err := v.r.toJS(x, 0)
 	if err != nil {
 		return err
 	}
-	return v.v.SetValue(key, xv)
+	return v.val().SetValue(key, xv)
 }
 
 // Index is element i of v, undefined if it has none.
 func (v Value) Index(i int) Value {
-	if !v.v.IsObject() {
+	if !v.val().IsObject() {
 		return Value{r: v.r}
 	}
-	x, err := v.v.GetIndex(int64(i))
+	x, err := v.val().GetIndex(int64(i))
 	if err != nil {
 		return Value{r: v.r}
 	}
@@ -108,10 +125,10 @@ func (v Value) Index(i int) Value {
 
 // Len is v's length, 0 if it has none.
 func (v Value) Len() int {
-	if !v.v.IsObject() {
+	if !v.val().IsObject() {
 		return 0
 	}
-	n, err := v.v.Length()
+	n, err := v.val().Length()
 	if err != nil {
 		return 0
 	}
@@ -120,10 +137,10 @@ func (v Value) Len() int {
 
 // Keys are the names of v's own enumerable properties.
 func (v Value) Keys() []string {
-	if !v.v.IsObject() {
+	if !v.val().IsObject() {
 		return nil
 	}
-	ks, err := v.v.Keys()
+	ks, err := v.val().Keys()
 	if err != nil {
 		return nil
 	}
@@ -133,7 +150,10 @@ func (v Value) Keys() []string {
 // Call calls function v with args, converted as Call.Value has them. Its
 // error is what the function threw.
 func (v Value) Call(args ...any) (Value, error) {
-	if !v.v.IsFunction() {
+	if v.r != nil && v.r.closed.Load() {
+		return Value{r: v.r}, errClosed
+	}
+	if !v.val().IsFunction() {
 		return Value{r: v.r}, errors.New("js: Call on a " + v.Type())
 	}
 	vs := make([]wjs.Value, len(args))
@@ -144,31 +164,31 @@ func (v Value) Call(args ...any) (Value, error) {
 		}
 		vs[i] = x
 	}
-	x, err := v.v.Call(wjs.Value{}, vs...)
+	x, err := v.val().Call(wjs.Value{}, vs...)
 	return Value{r: v.r, v: x}, err
 }
 
 // Node is the node v is, if it is one.
 func (v Value) Node() (page.Node, bool) {
-	if !v.v.IsObject() {
+	if !v.val().IsObject() {
 		return page.Node{}, false
 	}
-	return v.r.Node(v.v)
+	return v.r.Node(v.val())
 }
 
 // Bytes is a copy of the bytes of ArrayBuffer or typed array v, if it is
 // one.
 func (v Value) Bytes() ([]byte, bool) {
-	if !v.v.IsObject() {
+	if !v.val().IsObject() {
 		return nil, false
 	}
-	b, ok := v.r.vm.Bytes(v.v)
+	b, ok := v.r.vm.Bytes(v.val())
 	return bytes.Clone(b), ok
 }
 
 // Time is the time of Date v, if it is one.
 func (v Value) Time() (time.Time, bool) {
-	if !v.v.IsObject() {
+	if !v.val().IsObject() {
 		return time.Time{}, false
 	}
 	x, err := v.Data()
@@ -188,7 +208,7 @@ func (v Value) Data() (any, error) {
 	if v.r == nil {
 		return nil, nil
 	}
-	return v.r.data(v.v)
+	return v.r.data(v.val())
 }
 
 // Keep is v, kept for use after the call that gave it, on the page's
@@ -197,5 +217,5 @@ func (v Value) Keep() Value {
 	if v.r == nil {
 		return v
 	}
-	return Value{r: v.r, v: v.v.Keep()}
+	return Value{r: v.r, v: v.val().Keep()}
 }
