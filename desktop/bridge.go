@@ -102,7 +102,7 @@ func (a *App) bindings(w *Window) map[string]js.Func {
 		// listen, with the function that hands them an event.
 		opPrefix + "ready": a.op(func(c *js.Call) (any, error) {
 			take := c.Arg(0).Keep()
-			w.sink.ready(func(name string, data any) error {
+			w.sink.ready(c.Context(), func(name string, data any) error {
 				_, err := take.Call(name, data)
 				return err
 			})

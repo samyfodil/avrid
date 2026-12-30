@@ -421,7 +421,6 @@ func (a *App) tabOptions(w *Window) browser.Options {
 	opt.InitScripts = append([]string{a.runtime}, a.opt.Browser.InitScripts...)
 	parsed := a.opt.Browser.Parsed
 	opt.Parsed = func(p *page.Page) {
-		w.sink.left()
 		if a.opt.OnDomReady != nil && strings.HasPrefix(p.URL(), Origin+"/") {
 			a.opt.OnDomReady(w.ctx, p)
 		}

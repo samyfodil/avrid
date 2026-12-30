@@ -320,8 +320,8 @@ method's result is, by glue `go generate` writes for the types of the data the a
 to `Emit` (a `map[string]int`, a struct), copied as it is emitted. Go's listeners run on the goroutine that emits: the caller of `Emit`, or the
 page's for its `EventsEmit`. The page's goroutine hands the events Go emits to the page as soon as
 its document is parsed and its scripts listen (`DOMContentLoaded`), so those emitted in
-`OnStartup`, or while a document loads, wait for it; at most 1024 wait, the oldest dropped past
-that.
+`OnStartup`, or while a document loads or takes the place of the one before, wait for it; at most
+1024 wait, the oldest dropped past that.
 
 ## Apps in Go alone
 

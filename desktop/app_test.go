@@ -12,6 +12,7 @@ import (
 	"testing/fstest"
 	"time"
 
+	"github.com/samyfodil/avrid/browser"
 	"github.com/samyfodil/avrid/desktop/internal/gen"
 	"github.com/samyfodil/avrid/desktop/internal/testbind"
 	"github.com/samyfodil/avrid/host"
@@ -309,6 +310,69 @@ runtime.EventsEmit('ping', 1);
 	waitTitle(t, w, "set by the page")
 	a.SetTitle("set by Go")
 	waitTitle(t, w, "set by the page, set by Go")
+}
+
+// redWindow is a fake window that calls red once, as it first shows a
+// page whose top left pixel is red.
+type redWindow struct {
+	*fakeWindow
+	once sync.Once
+	red  func()
+}
+
+func (w *redWindow) Show(img *image.RGBA, at image.Point) error {
+	if c := img.RGBAAt(img.Rect.Min.X, img.Rect.Min.Y); c.R == 255 && c.G == 0 && c.B == 0 {
+		w.once.Do(w.red)
+	}
+	return w.fakeWindow.Show(img, at)
+}
+
+// TestEventsWhileNavigating checks that an event emitted as the window
+// goes to another document, once the one that took events has closed and
+// before the next is parsed, waits for the next rather than going to the
+// one closed.
+func TestEventsWhileNavigating(t *testing.T) {
+	assets := fstest.MapFS{
+		"index.html": {Data: []byte(`<!doctype html><script>
+addEventListener('load', () => { location.href = '/next.html'; });
+</script>`)},
+		"next.html": {Data: []byte(`<!doctype html><style>html { background: #f00 }</style><script>
+runtime.EventsOn('ping', d => avrid.Probe.Report(['ping ' + d.length]));
+</script>`)},
+	}
+	p := &Probe{lines: make(chan []string, 4)}
+	errs := make(chan error, 16)
+	a, err := New(Options{Assets: assets, Bind: []any{p}, Browser: browser.Options{
+		Console: func(level, msg string) { t.Logf("console %s: %s", level, msg) },
+		Error: func(err error) {
+			select {
+			case errs <- err:
+			default:
+			}
+		},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := &redWindow{fakeWindow: newFakeWindow(), red: func() { a.Emit("ping", strings.Repeat("x", 1<<20)) }}
+	done := make(chan error, 1)
+	go func() { done <- a.run(w, false) }()
+	defer func() {
+		a.Quit()
+		select {
+		case <-done:
+		case <-time.After(10 * time.Second):
+			t.Error("Quit did not end Run")
+		}
+	}()
+	select {
+	case lines := <-p.lines:
+		compare(t, lines, []string{"ping 1048576"})
+	case err := <-errs:
+		t.Fatal(err)
+	case <-time.After(30 * time.Second):
+		t.Fatal("the next document did not get the event")
+	}
 }
 
 // waitTitle waits for the window to have had the titles want, which the

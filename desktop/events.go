@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"context"
 	"fmt"
 	"sync"
 )
@@ -32,8 +33,10 @@ type sink struct {
 	e     *events
 	queue []event
 	// take hands the top document an event; nil while no document is
-	// ready for them. Only the page's goroutine calls it.
+	// ready for them. Only the page's goroutine calls it, while doc, the
+	// document's, is not done.
 	take func(name string, data any) error
+	doc  context.Context
 	// flushing is set while a flush is queued on the page's goroutine.
 	flushing bool
 	// do runs a func on the page's goroutine, once the window is open.
@@ -59,7 +62,7 @@ func (e *events) sink() *sink {
 func (e *events) drop(s *sink) {
 	e.mu.Lock()
 	delete(e.sinks, s)
-	s.queue, s.take, s.do = nil, nil, nil
+	s.queue, s.take, s.doc, s.do = nil, nil, nil, nil
 	e.mu.Unlock()
 }
 
@@ -145,28 +148,24 @@ func (s *sink) started(do func(func())) {
 }
 
 // ready, on the page's goroutine, hands take the events queued and those
-// emitted from now on.
-func (s *sink) ready(take func(name string, data any) error) {
+// emitted from now on, until doc, the document's, is done.
+func (s *sink) ready(doc context.Context, take func(name string, data any) error) {
 	s.e.mu.Lock()
-	s.take = take
+	s.take, s.doc = take, doc
 	s.e.mu.Unlock()
 	s.flush()
 }
 
-// left, on the page's goroutine, forgets the document that took the
-// events, as another replaces it.
-func (s *sink) left() {
-	s.e.mu.Lock()
-	s.take = nil
-	s.e.mu.Unlock()
-}
-
 // flush, on the page's goroutine, hands the queued events to the
-// document, if one is ready for them.
+// document, if one is ready for them: one whose window has closed, as
+// another replaces it, takes none, and they wait for the next.
 func (s *sink) flush() {
 	e := s.e
 	e.mu.Lock()
 	s.flushing = false
+	if s.doc != nil && s.doc.Err() != nil {
+		s.take, s.doc = nil, nil
+	}
 	take, evs := s.take, s.queue
 	if take != nil {
 		s.queue = nil
