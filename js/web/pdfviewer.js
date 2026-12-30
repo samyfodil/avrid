@@ -9,9 +9,49 @@ const $ = id => doc.getElementById(id);
 const pdf = (...args) => h.pdf(...args);
 const ref = el => api.ref(el);
 
+// askPassword shows the password dialog (viewer-password-dialog) over
+// the viewer, its toolbar showing only the sidebar's button and the title
+// and the document untitled, until the file opens with the password given.
+function askPassword() {
+	const viewer = $('viewer'), back = $('pw-backdrop'), box = $('pw'), input = $('pw-input'), submit = $('pw-submit');
+	const title = doc.title;
+	viewer.classList.add('locked');
+	doc.title = '';
+	back.hidden = false;
+	input.focus();
+	function send() {
+		if (!input.value) return;
+		input.disabled = submit.disabled = true;
+		if (pdf('unlock', input.value)) {
+			back.hidden = true;
+			viewer.classList.remove('locked');
+			doc.title = title;
+			start();
+			return;
+		}
+		input.disabled = submit.disabled = false;
+		box.classList.add('invalid');
+		input.select();
+		// Chrome's dialog selects the password while its field is still
+		// disabled (ViewerPasswordDialogElement's deny), so focus ends on
+		// the body.
+		input.blur();
+	}
+	submit.addEventListener('click', send);
+	input.addEventListener('keydown', e => {
+		if (e.key !== 'Enter') return;
+		e.preventDefault();
+		send();
+	});
+}
+
 function start() {
 	const main = $('main'), plugin = $('plugin'), thumbs = $('thumbnails'), side = $('sidenav-container');
-	const [pages, sizes, , title, embedded] = pdf('info');
+	const [pages, sizes, , title, embedded, locked] = pdf('info');
+	if (locked) {
+		askPassword();
+		return;
+	}
 	const fileName = $('title').textContent;
 	// The document's own title, if it has one, in place of its file's
 	// name (pdf_viewer.ts's setDocumentMetadata_).

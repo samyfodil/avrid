@@ -128,16 +128,50 @@ func (p *Page) PDFView() *PDFView {
 		v := &PDFView{p: p, dpr: 1}
 		v.doc, v.err = openPDF(p.opt.PDFView, "")
 		v.r = newPDFRenderer(p.opt.PDFView, "", p.fc)
-		if v.err == nil {
-			for i := range v.doc.NumPages() {
-				w, h := v.doc.PageSize(i)
-				v.pt = append(v.pt, [2]float64{w, h})
-			}
-		}
-		v.layout()
+		v.opened()
 		p.pdfView = v
 	}
 	return p.pdfView
+}
+
+// opened lays the document out as it opened.
+func (v *PDFView) opened() {
+	v.pt = v.pt[:0]
+	if v.err == nil {
+		for i := range v.doc.NumPages() {
+			w, h := v.doc.PageSize(i)
+			v.pt = append(v.pt, [2]float64{w, h})
+		}
+	}
+	v.layout()
+}
+
+// Locked reports whether the file needs a password to open, as Chrome's
+// viewer asks for one (viewer-password-dialog).
+func (v *PDFView) Locked() bool { return v.doc == nil && pdfLocked(v.err) }
+
+// Unlock opens the file with password, its owner's or its user's,
+// reporting whether it opened.
+func (v *PDFView) Unlock(password string) bool {
+	if !v.Locked() {
+		return v.doc != nil
+	}
+	d, err := openPDF(v.p.opt.PDFView, password)
+	if err != nil {
+		return false
+	}
+	v.r.mu.Lock()
+	wake := v.r.wake
+	v.r.mu.Unlock()
+	v.r.close()
+	v.r = newPDFRenderer(v.p.opt.PDFView, password, v.p.fc)
+	v.r.wake = wake
+	v.doc, v.err = d, nil
+	v.opened()
+	if v.w > 0 {
+		v.DefaultZoom()
+	}
+	return true
 }
 
 // Err is why the file could not be read, if it could not.

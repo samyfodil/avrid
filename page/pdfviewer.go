@@ -158,7 +158,7 @@ button.icon svg { display: block; height: 20px; width: 20px; }
 .dropdown-item[aria-checked="false"] svg { display: none; }
 #menu hr { border: 0; border-top: 1px solid rgba(255, 255, 255, 0.1); margin: 6.5px 0; }
 #props-backdrop { align-items: center; background-color: rgba(0, 0, 0, 0.6); display: flex; inset: 0; justify-content: center; position: absolute; z-index: 4; }
-#props { background-color: rgb(32, 33, 36); border-radius: 8px; box-shadow: rgba(0, 0, 0, 0.12) 0 0 16px, rgba(0, 0, 0, 0.24) 0 16px 16px;
+#props { background-color: rgb(40, 41, 44); border-radius: 8px; box-shadow: rgba(0, 0, 0, 0.12) 0 0 16px, rgba(0, 0, 0, 0.24) 0 16px 16px;
   color: rgb(227, 227, 227); width: fit-content; }
 #props h2 { font-size: 15px; font-weight: 400; line-height: 15px; margin: 0; outline: none; padding: 20px 20px 16px; }
 #props table { border-collapse: collapse; margin: 0 20px; }
@@ -170,9 +170,29 @@ button.icon svg { display: block; height: 20px; width: 20px; }
 #props tr.break td { padding-bottom: 8px; }
 #props tr.break + tr td { padding-top: 8px; }
 #props .buttons { display: flex; justify-content: flex-end; padding: 16px; }
-#props-close { background-color: rgb(168, 199, 250); border: 0; border-radius: 100px; color: rgb(6, 46, 111); cursor: pointer; font: inherit;
-  font-weight: 500; height: 36px; padding: 0 16px; }
 #main:fullscreen { background-color: rgb(40, 40, 40); }
+#viewer.locked #center, #viewer.locked #end { visibility: hidden; }
+#pw-backdrop { align-items: center; background-color: rgba(0, 0, 0, 0.6); display: flex; inset: 0; justify-content: center; position: absolute; z-index: 4; }
+#pw-backdrop[hidden] { display: none; }
+#pw { background-color: rgb(41, 42, 45); border-radius: 8px; box-shadow: rgba(0, 0, 0, 0.12) 0 0 16px, rgba(0, 0, 0, 0.24) 0 16px 16px;
+  color: rgb(227, 227, 227); width: 512px; }
+#pw .title { font-size: 15px; line-height: 15px; padding: 20px 20px 16px; }
+#pw .body { padding: 0 20px 19px; }
+#pw.invalid .body { padding-bottom: 6.5px; }
+#pw-message { color: rgb(196, 199, 197); line-height: 20px; }
+#pw-field { background-color: rgb(68, 71, 70); border-radius: 8px 8px 0 0; height: 36px; margin-top: 16px; position: relative; }
+#pw-field::after { border-bottom: 1px solid rgb(142, 145, 143); bottom: 0; content: ""; left: 0; position: absolute; right: 0; }
+#pw-input { background: transparent; border: 0; color: rgb(227, 227, 227); font: inherit; font-size: 12px; height: 16px; left: 10px; line-height: 16px;
+  margin: 0; outline: none; padding: 0; position: absolute; text-align: start; top: 10px; width: 452px; }
+#pw-underline { background-color: rgb(168, 199, 250); bottom: 0; height: 2px; left: 0; position: absolute; right: 0; visibility: hidden; z-index: 1; }
+#pw-field:focus-within #pw-underline { visibility: visible; }
+#pw.invalid #pw-underline { background-color: rgb(242, 184, 181); visibility: visible; }
+#pw-error { color: rgb(242, 184, 181); display: none; font-size: 11px; line-height: 16px; margin-top: 1.5px; padding-inline-start: 10px; }
+#pw.invalid #pw-error { display: block; }
+#pw .buttons { display: flex; justify-content: flex-end; padding: 16px; }
+#pw-submit, #props-close { background-color: rgb(168, 199, 250); border: 0; border-radius: 100px; color: rgb(6, 46, 111); cursor: pointer; font: inherit;
+  font-weight: 500; height: 36px; padding: 0 16px; }
+#pw-submit:disabled { opacity: 0.38; }
 </style></head><body><div id="viewer"><div id="toolbar">`
 
 // pdfViewerParts are the toolbar's parts, then the sidebar, the
@@ -198,7 +218,11 @@ var pdfViewerParts = map[string]string{
 		`<div id="menu" role="menu" hidden>` + menuItem("two-page-view-button", "Two page view", "checkbox") + menuItem("show-annotations-button", "Annotations", "checkbox") +
 		`<hr>` + menuItem("present-button", "Present", "menuitem") + menuItem("properties-button", "Document properties", "menuitem") + `</div>` +
 		`<div id="props-backdrop" hidden><div id="props" role="dialog" aria-labelledby="props-title"><h2 id="props-title" tabindex="-1">Document properties</h2>` +
-		`<table><tbody id="props-rows"></tbody></table><div class="buttons"><button id="props-close">Close</button></div></div></div>`,
+		`<table><tbody id="props-rows"></tbody></table><div class="buttons"><button id="props-close">Close</button></div></div></div>` +
+		`<div id="pw-backdrop" hidden><div id="pw" role="dialog" aria-labelledby="pw-title"><div id="pw-title" class="title">Password required</div>` +
+		`<div class="body"><div id="pw-message">This document is password protected.  Please enter a password.</div>` +
+		`<div id="pw-field"><input id="pw-input" type="password" aria-label="Password"><div id="pw-underline"></div></div>` +
+		`<div id="pw-error">Incorrect password</div></div><div class="buttons"><button id="pw-submit">Submit</button></div></div></div>`,
 }
 
 // menuItem is an item of the viewer's more actions menu

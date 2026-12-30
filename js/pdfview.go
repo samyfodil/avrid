@@ -50,7 +50,7 @@ func (r *Runtime) pdfHost(set func(string, func(wjs.FunctionCall) (wjs.Value, er
 			}
 			// The viewer is embedded unless its PDF document is a tab's.
 			embedded := r.parent != nil && r.parent.parent != nil
-			return r.vm.ToValue([]any{v.Pages(), thumbs, v.Err() != nil, v.Title(), embedded})
+			return r.vm.ToValue([]any{v.Pages(), thumbs, v.Err() != nil, v.Title(), embedded, v.Locked()})
 		case "state":
 			return state()
 		case "resize":
@@ -76,6 +76,8 @@ func (r *Runtime) pdfHost(set func(string, func(wjs.FunctionCall) (wjs.Value, er
 			v.FitToggle()
 		case "rotate":
 			v.Rotate(int(num(1)))
+		case "unlock":
+			return r.val(v.Unlock(c.Argument(1).String())), nil
 		case "twoUp":
 			v.SetTwoUp(c.Argument(1).ToBoolean())
 		case "annotations":

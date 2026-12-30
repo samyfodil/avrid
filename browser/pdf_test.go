@@ -49,6 +49,14 @@ func pdfServer(t *testing.T) *httptest.Server {
 			}
 			w.Header().Set("Content-Type", "application/pdf")
 			w.Write(b)
+		case "/pw.pdf":
+			b, err := os.ReadFile("testdata/pdf/pw.pdf")
+			if err != nil {
+				http.NotFound(w, r)
+				return
+			}
+			w.Header().Set("Content-Type", "application/pdf")
+			w.Write(b)
 		case "/hello.pdf":
 			w.Header().Set("Content-Type", "application/pdf")
 			w.Write(pdf)
@@ -594,6 +602,59 @@ func TestPDFMoreMenuChrome(t *testing.T) {
 		t.Fatal(err)
 	}
 	shot("testdata/pdf/chrome-sidenav-closed.png")
+}
+
+// TestPDFPasswordChrome opens a file with a user password: the viewer
+// asks for it with Chrome 143's dialog, the toolbar bare and the document
+// untitled, and says a wrong one is, keeping it selected with nothing
+// focused (pdf-notes/v2/B/facts.md).
+func TestPDFPasswordChrome(t *testing.T) {
+	srv := pdfServer(t)
+	defer srv.Close()
+	ctx := context.Background()
+	p := newAutomatedOn(t, ContextOptions{Width: 800, Height: 600}, srv)
+	if _, err := p.Goto(ctx, srv.URL+"/pw.pdf", GotoOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	viewer := p.Locator("embed").ContentFrame()
+	eval := func(expr string) string {
+		t.Helper()
+		v, err := viewer.Evaluate(ctx, expr, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(v)
+	}
+	const state = `[document.title, document.activeElement.id || document.activeElement.tagName, (r => [r.x, r.y, r.width, r.height].join())(document.getElementById('pw').getBoundingClientRect()), getComputedStyle(document.getElementById('center')).visibility].join('|')`
+	if got, want := eval(state), `"|pw-input|144,195,512,210|hidden"`; got != want {
+		t.Errorf("asking: %s, want %s", got, want)
+	}
+	shot := func(want string) {
+		t.Helper()
+		b, err := p.Screenshot(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		pdfShotLike(t, b, want)
+	}
+	shot("testdata/pdf/chrome-password.png")
+	k := p.Keyboard()
+	if err := k.Press(ctx, "Enter"); err != nil {
+		t.Fatal(err)
+	}
+	if got := eval(`document.getElementById('pw').className`); got != `""` {
+		t.Errorf("an empty password was sent: %s", got)
+	}
+	if err := k.Type(ctx, "wrong"); err != nil {
+		t.Fatal(err)
+	}
+	if err := k.Press(ctx, "Enter"); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := eval(state+` + '|' + (i => i.value + i.selectionStart + i.selectionEnd)(document.getElementById('pw-input'))`), `"|BODY|144,192.5,512,215|hidden|wrong05"`; got != want {
+		t.Errorf("after a wrong password: %s, want %s", got, want)
+	}
+	shot("testdata/pdf/chrome-password-wrong.png")
 }
 
 // pdfShotLike compares screenshot b with Chrome's, file want, in
