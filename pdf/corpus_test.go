@@ -67,6 +67,11 @@ func TestCorpus(t *testing.T) {
 			j.zoom, _ = strconv.ParseFloat(f[2], 64)
 			j.w, _ = strconv.Atoi(f[3])
 			j.h, _ = strconv.Atoi(f[4])
+			if j.status == "ok" && (j.w == 0 || j.h == 0) {
+				// PDFium's page has no area (a CropBox outside its
+				// MediaBox): what Chrome shows for it is not its content.
+				j.status = "chrome-empty-page"
+			}
 			if len(f) >= 8 {
 				// Chrome draws a page at a fractional place into the
 				// pixels that enclose it.

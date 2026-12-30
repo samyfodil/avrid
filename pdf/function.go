@@ -293,30 +293,57 @@ func (f *function) eval(in []float64) []float64 {
 func (f *function) sampled(x []float64) []float64 {
 	m := len(x)
 	nout := len(f.rng) / 2
-	// Each input's sample index, the nearest below; samples are not
-	// interpolated between, as PDFium's CPDF_SampledFunc does not for
-	// more than one input.
-	idx := 0
-	stride := 1
+	// CPDF_SampledFunc::v_Call: the sample below each input's encoded
+	// place, plus for each input on its own the step to the next sample
+	// along it, in float32.
+	interp := func(v, x0, x1, y0, y1 float32) float32 {
+		if d := x1 - x0; d != 0 {
+			return y0 + (v-x0)*(y1-y0)/d
+		}
+		return y0
+	}
+	var encBuf [8]float32
+	var idxBuf, blockBuf [8]int
+	enc, idx, block := encBuf[:0], idxBuf[:0], blockBuf[:0]
+	pos, stride := 0, 1
 	for i := range m {
-		e := f.encode[2*i] + (x[i]-f.domain[2*i])*(f.encode[2*i+1]-f.encode[2*i])/math.Max(f.domain[2*i+1]-f.domain[2*i], 1e-9)
-		k := int(clampTo(e, 0, float64(f.size[i]-1)))
-		idx += k * stride
+		e := interp(float32(x[i]), float32(f.domain[2*i]), float32(f.domain[2*i+1]), float32(f.encode[2*i]), float32(f.encode[2*i+1]))
+		k := int(e)
+		if k < 0 || k > f.size[i]-1 {
+			// A negative place converts to a huge uint32, clamped high.
+			k = f.size[i] - 1
+		}
+		enc, idx, block = append(enc, e), append(idx, k), append(block, stride)
+		pos += k * stride
 		stride *= f.size[i]
 	}
-	out := make([]float64, nout)
-	max := math.Pow(2, float64(f.bps)) - 1
-	for j := range nout {
-		bit := (idx*nout + j) * f.bps
+	at := func(p, j int) float32 {
+		bit := (p*nout + j) * f.bps
 		v := 0
 		for b := 0; b < f.bps; b++ {
-			p := bit + b
-			if p/8 >= len(f.samples) {
-				break
+			q := bit + b
+			if q/8 >= len(f.samples) {
+				return 0
 			}
-			v = v<<1 | int(f.samples[p/8]>>(7-p%8)&1)
+			v = v<<1 | int(f.samples[q/8]>>(7-q%8)&1)
 		}
-		out[j] = f.decode[2*j] + float64(v)*(f.decode[2*j+1]-f.decode[2*j])/max
+		return float32(v)
+	}
+	out := make([]float64, nout)
+	smax := float32(math.Pow(2, float64(f.bps)) - 1)
+	for j := range nout {
+		sample := at(pos, j)
+		v := sample
+		for i := range m {
+			if idx[i] == f.size[i]-1 {
+				if idx[i] == 0 {
+					v = enc[i] * sample
+				}
+			} else {
+				v += (enc[i] - float32(idx[i])) * (at(pos+block[i], j) - sample)
+			}
+		}
+		out[j] = float64(interp(v, 0, smax, float32(f.decode[2*j]), float32(f.decode[2*j+1])))
 	}
 	return out
 }
