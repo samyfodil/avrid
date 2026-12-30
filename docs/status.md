@@ -503,7 +503,8 @@ no `@media print` rules: a program prints by its own means, a screenshot for one
   (raw, Flate, LZW, run-length, ASCII, JPEG, CCITT fax, JBIG2 and JPEG 2000, the last decoded
   as OpenJPEG decodes it, at the resolution PDFium asks for, and converted as PDFium converts it;
   sampled at the nearest pixel or bilinearly as
-  PDFium's Skia path picks), form XObjects, blend modes, soft masks (luminosity and alpha, with
+  PDFium's Skia path picks; soft masks, stencil masks and color-key masks, which Chrome 143
+  does not apply to CMYK images), form XObjects, blend modes, soft masks (luminosity and alpha, with
   backdrop colors and transfer functions) and transparency groups (a group's alpha and blend mode
   applying to it as a whole, isolated groups), each drawn in a layer as PDFium draws it, the
   seven shading types and shading and tiling patterns, filling and stroking (a tiling pattern's
