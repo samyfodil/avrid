@@ -9,11 +9,14 @@ import (
 // two-dimensional, with EndOfLine, EncodedByteAlign and BlackIs1, one
 // taller than its data and one a stencil mask; an image under a CCITT
 // stencil mask, and CCITT stencil masks filled with a shading and a tiling
-// pattern; against Chrome 143's viewer.
+// pattern; JBIG2 images of generic, refinement, text and halftone regions,
+// MMR, arithmetic and Huffman coded, one with JBIG2Globals and one a
+// stencil mask; against Chrome 143's viewer.
 func TestBilevel(t *testing.T) {
 	for _, c := range []struct{ file, chrome string }{
 		{"ccitt.pdf", "chrome-ccitt.png"},
 		{"masks.pdf", "chrome-masks.png"},
+		{"jbig2.pdf", "chrome-jbig2.png"},
 	} {
 		b, err := os.ReadFile("testdata/" + c.file)
 		if err != nil {

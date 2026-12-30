@@ -349,7 +349,7 @@ func (r *renderer) decodeImage(dict Dict, s *Stream, res Dict, depth int) (pix [
 	pix = alloc(4 * w * h)
 	stencil, _ := d.resolve(dict["ImageMask"]).(bool)
 	decode := d.nums(dict["Decode"])
-	bilevel := filter == "CCITTFaxDecode" || filter == "CCF"
+	bilevel := filter == "CCITTFaxDecode" || filter == "CCF" || filter == "JBIG2Decode"
 	if bilevel {
 		if data, ok = r.bilevel(filter, parms, data, w, h, stencil, decode, alloc); !ok {
 			return nil, 0, 0, false
@@ -467,7 +467,7 @@ func (r *renderer) decodeImage(dict Dict, s *Stream, res Dict, depth int) (pix [
 			}
 		}
 	default:
-		// JPX and JBIG2 images are not decoded yet.
+		// JPX images are not decoded yet.
 		return nil, 0, 0, false
 	}
 	// A soft mask (§11.6.5.3) or a stencil mask gives the image alpha.
