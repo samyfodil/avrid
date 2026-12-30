@@ -225,10 +225,11 @@ func FuzzDecode(f *testing.F) {
 		if err != nil {
 			f.Fatal(err)
 		}
-		f.Add(data)
+		f.Add(data, uint8(0))
+		f.Add(data, uint8(1))
 	}
-	f.Fuzz(func(t *testing.T, data []byte) {
-		decode(data, Options{MaxSamples: 1 << 18})
+	f.Fuzz(func(t *testing.T, data []byte, reduce uint8) {
+		decode(data, Options{MaxSamples: 1 << 18, Reduce: int(reduce % 4)})
 	})
 }
 
