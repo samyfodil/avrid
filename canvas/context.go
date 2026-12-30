@@ -800,30 +800,36 @@ func (c *Context) Clip(p *Path, rule scan.FillRule) {
 			return
 		}
 	}
+	// A clip mask is read only within its box: what lies outside is left
+	// unset.
 	w, h := c.s.W, c.s.H
-	r := c.s.a.Alloc(uint32(w*h), 16)
+	r := c.s.a.AllocUninit(uint32(w*h), 16)
 	mask := c.s.a.Memory().Slice(r, uint32(w*h))
 	box := irect{}
 	if ok {
 		box = bounds(&c.dev).and(c.canvasRect())
-		if c.st.clipRect {
+		if c.st.clipped {
 			box = box.and(c.st.clipBox)
 		}
 		if !box.empty() {
+			zero(mask, w, box)
 			c.fillCover(&c.dev, rule, false, mask, box)
 		}
 	}
-	if c.st.clipRect {
+	if c.st.clipped {
 		box = box.and(c.st.clipBox)
-	} else if c.st.clipped {
-		old := c.s.mask(c.st.clip)
-		box = box.and(c.st.clipBox)
-		for i := range mask {
-			mask[i] = uint8(mulDiv255(uint32(mask[i]), uint32(old[i])))
-		}
 	}
 	if box.empty() {
 		box = irect{}
+	}
+	if c.st.clipped && !c.st.clipRect {
+		old := c.s.mask(c.st.clip)
+		for y := box.y0; y < box.y1; y++ {
+			m, o := mask[y*w+box.x0:y*w+box.x1], old[y*w+box.x0:y*w+box.x1]
+			for i := range m {
+				m[i] = uint8(mulDiv255(uint32(m[i]), uint32(o[i])))
+			}
+		}
 	}
 	c.st.clip, c.st.clipBox, c.st.clipped, c.st.clipRect = r, box, true, false
 }

@@ -83,3 +83,52 @@ func TestComposite(t *testing.T) {
 		}
 	}
 }
+
+// TestNestedClips clips twice with paths that are not rectangles: where
+// both cover a pixel it is painted, where one does it is not, and two
+// clips side by side, sharing rows but no column, paint nothing.
+func TestNestedClips(t *testing.T) {
+	m, err := pagemem.New(64 << 20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer m.Close()
+	tri := func(x0, y0, x1, y1 float64) *Path {
+		var p Path
+		p.MoveTo(x0, y0)
+		p.LineTo(x1, y0)
+		p.LineTo(x0, y1)
+		p.Close()
+		return &p
+	}
+	at := func(s *Surface, x, y int) byte { return s.Pix()[y*s.Stride()+4*x] }
+	s := NewSurface(m, 40, 30)
+	defer s.Close()
+	c := NewContext(s, nil)
+	c.SetFill(Paint{Color: 0xff000000})
+	c.FillRect(0, 0, 40, 30)
+	c.Clip(tri(0, 0, 30, 30), 0)
+	c.Clip(tri(10, 0, 40, 30), 0)
+	c.SetFill(Paint{Color: 0xffffffff})
+	c.FillRect(0, 0, 40, 30)
+	for _, p := range []struct {
+		x, y int
+		want byte
+	}{{12, 2, 255}, {3, 3, 0}, {32, 3, 0}, {20, 20, 0}} {
+		if got := at(s, p.x, p.y); got != p.want {
+			t.Errorf("pixel (%d, %d) is %d, want %d", p.x, p.y, got, p.want)
+		}
+	}
+	s2 := NewSurface(m, 40, 30)
+	defer s2.Close()
+	c = NewContext(s2, nil)
+	c.Clip(tri(0, 0, 10, 30), 0)
+	c.Clip(tri(20, 0, 30, 30), 0)
+	c.SetFill(Paint{Color: 0xffffffff})
+	c.FillRect(0, 0, 40, 30)
+	for i, v := range s2.Pix() {
+		if v != 0 {
+			t.Fatalf("byte %d is %d through clips that do not meet", i, v)
+		}
+	}
+}
