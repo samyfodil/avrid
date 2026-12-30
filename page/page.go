@@ -685,10 +685,13 @@ func Fonts() (*font.Cache, error) {
 }
 
 // cjkFaces adds opt's CJK fonts to fc, each the first time it is given,
-// and returns their faces as layout.Resources.CJK has them.
+// and returns their faces as layout.Resources.CJK has them; fc notes them
+// for the PDF fonts it draws (font.Cache.SetCJK).
 func cjkFaces(fc *font.Cache, opt *Options) (faces [2]int) {
 	for i, b := range opt.CJKFonts {
-		faces[i] = fallbackFace(fc, b)
+		if faces[i] = fallbackFace(fc, b); faces[i] != 0 {
+			fc.SetCJK(i*font.CJKBold, faces[i])
+		}
 	}
 	return faces
 }

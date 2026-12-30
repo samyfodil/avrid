@@ -89,6 +89,7 @@ func FuzzParse(f *testing.F) {
 		for i, g := range gs {
 			fn.Advance(g)
 			fn.Kern(g, gs[(i+1)%len(gs)])
+			fn.VerticalGlyph(g)
 		}
 		a.Reset()
 		sh := NewShaper(a)

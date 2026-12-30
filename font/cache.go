@@ -93,6 +93,8 @@ type Cache struct {
 	palBuf [][4]uint8
 	// builtin, set by NewBuiltinCache, holds the built-in faces.
 	builtin *builtins
+	cjk     [2]int           // see SetCJK
+	sibling map[[2]int]uint8 // the faces CollectionFace added
 }
 
 // colrKey is a COLR glyph's key with the text color and palette handle
