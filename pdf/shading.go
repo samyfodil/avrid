@@ -145,6 +145,14 @@ func premul(r, g, b, a float64) [4]byte {
 // the device rectangle x0, y0, w, h of the renderer's surface, under its
 // clip, with constant alpha.
 func (r *renderer) paintShading(sh *shading, m canvas.Matrix, x0, y0, w, h int, alpha float64) {
+	if sh.bbox != nil {
+		// The BBox's box on the device, whole pixels outward
+		// (CPDF_RenderShading::Draw).
+		b := deviceBoxF(*sh.bbox, m)
+		bx0, by0 := max(x0, int(math.Floor(max(b.x0, -1<<30)))), max(y0, int(math.Floor(max(b.y0, -1<<30))))
+		bx1, by1 := min(x0+w, int(math.Ceil(min(b.x1, 1<<30)))), min(y0+h, int(math.Ceil(min(b.y1, 1<<30))))
+		x0, y0, w, h = bx0, by0, bx1-bx0, by1-by0
+	}
 	if w <= 0 || h <= 0 || w*h > maxShadingPixels || !m.Invertible() {
 		return
 	}
@@ -252,7 +260,9 @@ func axialAt(c []float64, x, y float64) (float64, bool) {
 	dx, dy := c[2]-c[0], c[3]-c[1]
 	l := dx*dx + dy*dy
 	if l == 0 {
-		return 0, false
+		// Chrome 143's PDFium divides by the zero length: the NaN it
+		// gets converts to the most negative int, before the start.
+		return -1, true
 	}
 	return ((x-c[0])*dx + (y-c[1])*dy) / l, true
 }
@@ -260,30 +270,31 @@ func axialAt(c []float64, x, y float64) (float64, bool) {
 // radialAt is the largest s whose circle passes through (x, y), as
 // PDFium's DrawRadialShading picks it.
 func radialAt(c []float64, x, y float64, extend [2]bool) (float64, bool) {
-	sx, sy, sr, ex, ey, er := c[0], c[1], c[2], c[3], c[4], c[5]
-	a := (sx-ex)*(sx-ex) + (sy-ey)*(sy-ey) - (sr-er)*(sr-er)
-	b := -2 * ((x-sx)*(ex-sx) + (y-sy)*(ey-sy) + sr*(er-sr))
-	cc := (x-sx)*(x-sx) + (y-sy)*(y-sy) - sr*sr
-	decreasing := false
-	if sr > er {
-		if l := int(math.Sqrt((sx-ex)*(sx-ex) + (sy-ey)*(sy-ey))); float64(l) < sr-er {
-			decreasing = true
-		}
-	}
-	var s float64
-	if a == 0 {
-		if b == 0 {
-			return 0, false
-		}
+	// In float32, with PDFium's FXSYS_IsFloatZero, as DrawRadialShading
+	// works: a start circle touching the end one gives a near zero a.
+	f := func(v float64) float32 { return float32(v) }
+	sx, sy, sr, ex, ey, er := f(c[0]), f(c[1]), f(c[2]), f(c[3]), f(c[4]), f(c[5])
+	dx, dy, dr := ex-sx, ey-sy, er-sr
+	a := dx*dx + dy*dy - dr*dr
+	zero := func(v float32) bool { return v < 0.0001 && v > -0.0001 }
+	decreasing := dr < 0 && float32(int(math.Hypot(float64(dx), float64(dy)))) < -dr
+	px, py := f(x)-sx, f(y)-sy
+	b := -2 * (px*dx + py*dy + sr*dr)
+	cc := px*px + py*py - sr*sr
+	var s float32
+	switch {
+	case zero(b):
+		s = float32(math.Sqrt(float64(-cc / a)))
+	case zero(a):
 		s = -cc / b
-	} else {
-		d := b*b - 4*a*cc
+	default:
+		d := b*b - 4*(a*cc)
 		if d < 0 {
 			return 0, false
 		}
-		root := math.Sqrt(d)
+		root := float32(math.Sqrt(float64(d)))
 		s1, s2 := (-b-root)/(2*a), (-b+root)/(2*a)
-		if a < 0 {
+		if a <= 0 {
 			s1, s2 = s2, s1
 		}
 		if decreasing {
@@ -297,11 +308,14 @@ func radialAt(c []float64, x, y float64, extend [2]bool) (float64, bool) {
 				s = s2
 			}
 		}
-		if sr+s*(er-sr) < 0 {
+		if sr+s*dr < 0 {
 			return 0, false
 		}
 	}
-	return s, true
+	if s != s {
+		return 0, false
+	}
+	return float64(s), true
 }
 
 // gouraud fills triangle t, its corners' colors interpolated across it

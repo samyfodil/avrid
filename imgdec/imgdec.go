@@ -23,6 +23,7 @@ const MaxSide = 16384
 type Image struct {
 	Pix  pagemem.Ref
 	W, H uint32
+	cmyk bool
 }
 
 // Stride is the byte distance between rows.
@@ -70,6 +71,20 @@ func DecodeScaled(src []byte, out, scratch *pagemem.Arena, maxPixels, shift int)
 	}
 	defer settle(out, out.Mark(), &img, &err)
 	return decodeJPEGProbe(src, dst{out: out, scratch: scratch, max: maxPixels}, nil, 8>>shift)
+}
+
+// DecodeJPEGCMYK decodes a JPEG as Decode does, but leaves a
+// four-component one's samples as libjpeg gives them to PDFium: C, M, Y
+// and K in each pixel's four bytes, an Adobe YCCK image made CMYK and
+// still inverted as Adobe stores it; cmyk reports whether it was one.
+func DecodeJPEGCMYK(src []byte, out, scratch *pagemem.Arena, maxPixels int) (img Image, cmyk bool, err error) {
+	if !IsJPEG(src) {
+		return Image{}, false, ErrFormat
+	}
+	defer settle(out, out.Mark(), &img, &err)
+	d := dst{out: out, scratch: scratch, max: maxPixels, cmyk: true}
+	img, err = decodeJPEGProbe(src, d, nil, 8)
+	return img, img.cmyk, err
 }
 
 // Type is the MIME type of image file src, of the formats Decode
@@ -130,6 +145,9 @@ type dst struct {
 	pix          []byte // the output, stride 4*(W+1)
 	// straight leaves colors with alpha unpremultiplied.
 	straight bool
+	// cmyk leaves a four-component JPEG's samples unconverted, and is
+	// set when there was one.
+	cmyk, wasCMYK bool
 }
 
 // alloc checks the size and allocates the zeroed output image.

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"image"
 	"image/png"
+	"math"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -66,9 +67,19 @@ func TestCorpus(t *testing.T) {
 			j.zoom, _ = strconv.ParseFloat(f[2], 64)
 			j.w, _ = strconv.Atoi(f[3])
 			j.h, _ = strconv.Atoi(f[4])
+			if j.status == "ok" && (j.w == 0 || j.h == 0) {
+				// PDFium's page has no area (a CropBox outside its
+				// MediaBox): what Chrome shows for it is not its content.
+				j.status = "chrome-empty-page"
+			}
 			if len(f) >= 8 {
-				j.x, _ = strconv.Atoi(f[6])
-				j.y, _ = strconv.Atoi(f[7])
+				// Chrome draws a page at a fractional place into the
+				// pixels that enclose it.
+				x, _ := strconv.ParseFloat(f[6], 64)
+				y, _ := strconv.ParseFloat(f[7], 64)
+				j.x, j.y = int(math.Floor(x)), int(math.Floor(y))
+				j.w = int(math.Ceil(x+float64(j.w))) - j.x
+				j.h = int(math.Ceil(y+float64(j.h))) - j.y
 				j.crop = true
 			}
 			if byFile[j.file] == nil {
@@ -147,6 +158,9 @@ func TestCorpus(t *testing.T) {
 								at = image.Pt(j.x, j.y)
 							}
 							r.nearC, r.farC = corpusDiff(img, name+".png", at)
+							if r.nearC == -2 {
+								r.res = "chrome-unpainted"
+							}
 							r.nearP, r.farP = corpusDiff(img, name+".pop.png", image.Point{})
 							if os.Getenv("AVRID_PDF_SAVE") != "" {
 								corpusSave(name+".av.png", img)
@@ -314,7 +328,8 @@ func corpusRender(d *Document, fc *font.Cache, page int, zoom float64, w, h int)
 // corpusDiff compares img with the PNG named, its part at at: near is the share of pixels
 // within 8 levels in every channel, far the share more than 64 levels from
 // every pixel of the oracle's 3×3 neighbourhood, so that antialiasing and
-// one-pixel shifts do not count. Both are -1 without the oracle.
+// one-pixel shifts do not count. Both are -1 without the oracle, -2 if
+// Chrome's page is not drawn.
 func corpusDiff(img *image.RGBA, name string, at image.Point) (near, far float64) {
 	f, err := os.Open(name)
 	if err != nil {
@@ -341,10 +356,19 @@ func corpusDiff(img *image.RGBA, name string, at image.Point) (near, far float64
 		corpusSave(strings.TrimSuffix(name, ".png")+".chrome.png", crop)
 	}
 	or := image.NewRGBA(image.Rect(0, 0, w, h))
+	blank := at != (image.Point{})
 	for y := range h {
 		for x := range w {
 			or.Set(x, y, o.At(ob.Min.X+x, ob.Min.Y+y))
+			if i := or.PixOffset(x, y); blank && (or.Pix[i] != 40 || or.Pix[i+1] != 40 || or.Pix[i+2] != 40) {
+				blank = false
+			}
 		}
+	}
+	if blank {
+		// Chrome had not drawn the page yet: its place is the viewer's
+		// background.
+		return -2, -2
 	}
 	px := func(m *image.RGBA, x, y int) (int, int, int) {
 		i := y*m.Stride + 4*x

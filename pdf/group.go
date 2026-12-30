@@ -47,6 +47,12 @@ func (d *Document) group(s *Stream) (isGroup, isolated bool) {
 // sees the device moved to the layer's origin and, unless inherit, no
 // soft mask and normal blending.
 func (r *renderer) layer(b [4]int, sm *softMask, alpha float64, op canvas.Op, inherit bool, draw func()) {
+	r.layerMask(b, sm, alpha, op, inherit, nil, draw)
+}
+
+// layerMask is layer, the layer also multiplied by the coverage cover
+// gives for its rectangle, if cover is not nil.
+func (r *renderer) layerMask(b [4]int, sm *softMask, alpha float64, op canvas.Op, inherit bool, cover func(x0, y0, w, h int) []byte, draw func()) {
 	cl := r.gs.clip
 	x0, y0 := max(b[0], cl[0]), max(b[1], cl[1])
 	x1, y1 := min(b[2], cl[2]), min(b[3], cl[3])
@@ -73,23 +79,13 @@ func (r *renderer) layer(b [4]int, sm *softMask, alpha float64, op canvas.Op, in
 	r.c, r.dev, r.stack = c, dev, stack
 	r.gs.clip, r.gs.smask, r.gs.op = gs.clip, gs.smask, gs.op
 	pix, stride := s.Pix(), s.Stride()
+	if cover != nil {
+		multiplyMask(pix, stride, w, h, cover(x0, y0, w, h))
+	}
 	if sm != nil {
 		// A mask without a group hides nothing: PDFium makes no mask bitmap.
 		if m := r.softMaskPixels(sm, x0, y0, w, h); m != nil {
-			for y := range h {
-				row := pix[y*stride:]
-				mrow := m[y*w:]
-				for x := range w {
-					k := uint32(mrow[x])
-					if k == 255 {
-						continue
-					}
-					p := row[4*x : 4*x+4 : 4*x+4]
-					for i := range p {
-						p[i] = uint8((uint32(p[i])*k + 127) / 255)
-					}
-				}
-			}
+			multiplyMask(pix, stride, w, h, m)
 		}
 	}
 	r.c.Save()
@@ -98,6 +94,25 @@ func (r *renderer) layer(b [4]int, sm *softMask, alpha float64, op canvas.Op, in
 	r.c.SetAlpha(alpha)
 	r.c.Composite(pix, w, h, stride, x0, y0)
 	r.c.Restore()
+}
+
+// multiplyMask multiplies the w×h premultiplied pixels pix by mask m, w
+// a row.
+func multiplyMask(pix []byte, stride, w, h int, m []byte) {
+	for y := range h {
+		row := pix[y*stride:]
+		mrow := m[y*w:]
+		for x := range w {
+			k := uint32(mrow[x])
+			if k == 255 {
+				continue
+			}
+			p := row[4*x : 4*x+4 : 4*x+4]
+			for i := range p {
+				p[i] = uint8((uint32(p[i])*k + 127) / 255)
+			}
+		}
+	}
 }
 
 // deviceBox is the device box of rectangle b through m, its outer

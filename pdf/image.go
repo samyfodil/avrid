@@ -206,20 +206,33 @@ func (r *renderer) inlineImage(p *parser, res Dict) {
 			}
 		}
 	}
-	if end < 0 {
-		end = len(p.b)
-		for i := pos; i+2 <= len(p.b); i++ {
+	ei := func(from int) int {
+		for i := from; i+2 <= len(p.b); i++ {
 			if p.b[i] == 'E' && p.b[i+1] == 'I' && (i == 0 || isSpace(p.b[i-1])) && (i+2 == len(p.b) || isSpace(p.b[i+2])) {
-				end = i
-				break
+				return i
 			}
 		}
+		return -1
+	}
+	if end < 0 {
+		end = ei(pos)
+	}
+	// Without an EI after its data the image and the rest of the content
+	// are dropped, as CPDF_StreamContentParser::Handle_BeginImage drops
+	// them.
+	at := -1
+	if end >= 0 {
+		at = ei(end)
+		if i := bytes.Index(p.b[end:min(len(p.b), end+64)], []byte("EI")); i >= 0 {
+			at = end + i
+		}
+	}
+	if at < 0 {
+		p.pos = len(p.b)
+		return
 	}
 	data := p.b[pos:end]
-	p.pos = end
-	if i := bytes.Index(p.b[end:min(len(p.b), end+64)], []byte("EI")); i >= 0 {
-		p.pos = end + i + 2
-	}
+	p.pos = at + 2
 	if !r.textOnly {
 		r.image(dict, &Stream{Dict: dict, Raw: data}, nil, res)
 	}
@@ -348,7 +361,7 @@ func (r *renderer) decodeImage(dict Dict, s *Stream, res Dict, depth int) (pix [
 	switch filter {
 	case "DCTDecode", "DCT":
 		scratch := pagemem.NewArena(a.Memory())
-		img, err := imgdec.Decode(data, a, scratch, maxImagePixels*2)
+		img, cmyk, err := imgdec.DecodeJPEGCMYK(data, a, scratch, maxImagePixels*2)
 		scratch.Reset()
 		if err != nil || int(img.W) != w && int(img.H) != h {
 			if err != nil {
@@ -363,7 +376,18 @@ func (r *renderer) decodeImage(dict Dict, s *Stream, res Dict, depth int) (pix [
 		}
 		// A Decode of [1 0 ...] inverts, as Adobe's inverted CMYK JPEGs
 		// in PDFs ask.
-		if len(decode) >= 2 && decode[0] == 1 && decode[1] == 0 {
+		invert := len(decode) >= 2 && decode[0] == 1 && decode[1] == 0
+		if cmyk {
+			// PDFium converts libjpeg's CMYK samples with its CMYK table.
+			for i := 0; i+3 < len(pix); i += 4 {
+				p := pix[i : i+4 : i+4]
+				if invert {
+					p[0], p[1], p[2], p[3] = 255-p[0], 255-p[1], 255-p[2], 255-p[3]
+				}
+				p[0], p[1], p[2] = adobeCMYK(p[0], p[1], p[2], p[3])
+				p[3] = 255
+			}
+		} else if invert {
 			for i := 0; i+3 < len(pix); i += 4 {
 				pix[i], pix[i+1], pix[i+2] = 255-pix[i], 255-pix[i+1], 255-pix[i+2]
 			}
@@ -403,20 +427,29 @@ func (r *renderer) decodeImage(dict Dict, s *Stream, res Dict, depth int) (pix [
 		comp := make([]float64, n)
 		var fillR, fillG, fillB float64
 		if stencil {
-			fillR, fillG, fillB = r.gs.fillCS.rgb(r.gs.fill)
+			if k := r.gs.fillRef; k != nil {
+				fillR, fillG, fillB = k.cs.rgb(k.comps)
+			} else {
+				fillR, fillG, fillB = r.gs.fillCS.rgb(r.gs.fill)
+			}
 		}
 		// Gray and RGB 8-bit images without a Decode are copied as they
 		// are, the common case.
-		fast := !stencil && bpc == 8 && len(decode) == 0 && (cs.kind == 'g' || cs.kind == 'r')
+		fast := !stencil && bpc == 8 && len(decode) == 0 && (cs.kind == 'g' || cs.kind == 'r' || cs.kind == 'k')
 		for y := range h {
 			line := data[y*row:]
 			for x := range w {
 				o := 4 * (w*y + x)
 				if fast {
-					if cs.kind == 'g' {
+					switch cs.kind {
+					case 'g':
 						v := line[x]
 						pix[o], pix[o+1], pix[o+2], pix[o+3] = v, v, v, 255
-					} else {
+					case 'k':
+						q := line[4*x : 4*x+4 : 4*x+4]
+						pix[o], pix[o+1], pix[o+2] = adobeCMYK(q[0], q[1], q[2], q[3])
+						pix[o+3] = 255
+					default:
 						pix[o], pix[o+1], pix[o+2], pix[o+3] = line[3*x], line[3*x+1], line[3*x+2], 255
 					}
 					continue
@@ -453,13 +486,25 @@ func (r *renderer) decodeImage(dict Dict, s *Stream, res Dict, depth int) (pix [
 		return nil, 0, 0, false
 	}
 	// A soft mask (§11.6.5.3) or a stencil mask gives the image alpha.
-	if sm, ok := d.resolve(dict["SMask"]).(*Stream); ok && depth == 0 {
+	sm, soft := d.resolve(dict["SMask"]).(*Stream)
+	if !soft {
+		sm, _ = d.resolve(dict["Mask"]).(*Stream)
+	}
+	if sm != nil && depth == 0 {
 		if mp, mw, mh, ok := r.decodeImage(sm.Dict, sm, res, depth+1); ok {
-			applyMask(pix, w, h, mp, mw, mh, false)
-		}
-	} else if mk, ok := d.resolve(dict["Mask"]).(*Stream); ok && depth == 0 {
-		if mp, mw, mh, ok := r.decodeImage(mk.Dict, mk, res, depth+1); ok {
-			applyMask(pix, w, h, mp, mw, mh, true)
+			// PDFium scales an image and its mask to the page each on its
+			// own: a mask finer than its image keeps its detail.
+			if nw, nh := max(w, mw), max(h, mh); (nw != w || nh != h) && nw*nh <= maxImagePixels {
+				big := alloc(4 * nw * nh)
+				for y := range nh {
+					sy := y * h / nh
+					for x := range nw {
+						copy(big[4*(y*nw+x):4*(y*nw+x)+4], pix[4*(sy*w+x*w/nw):])
+					}
+				}
+				pix, w, h = big, nw, nh
+			}
+			applyMask(pix, w, h, mp, mw, mh, !soft)
 		}
 	}
 	return pix, w, h, true
