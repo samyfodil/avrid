@@ -464,9 +464,10 @@ func (r *renderer) decodeImage(dict Dict, s *Stream, res Dict, depth int) (pix [
 		// are, the common case.
 		// A Mask array is a color key: a pixel whose every sample lies in
 		// its range does not show (CPDF_DIB::LoadColorInfo; a short array
-		// leaves the ranges at zero).
+		// leaves the ranges at zero). Chrome 143 does not key CMYK images,
+		// which PDFium has since done (crbug.com/346766787).
 		var key []int
-		if ka, ok := d.resolve(dict["Mask"]).(Array); ok && !stencil && bpc <= 8 {
+		if ka, ok := d.resolve(dict["Mask"]).(Array); ok && !stencil && bpc <= 8 && cs.kind != 'k' {
 			key = make([]int, 2*n)
 			if len(ka) >= 2*n {
 				for i := range n {
