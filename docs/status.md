@@ -493,7 +493,11 @@ no `@media print` rules: a program prints by its own means, a screenshot for one
   and draws their pages: paths, clipping, text in the standard fonts and in the font programs
   files embed (Type 1, bare CFF and CID-keyed CFF, OpenType, TrueType with or without a `cmap`,
   glyphs picked by code, name or built-in encoding as PDFium picks them; composite fonts through
-  Identity, embedded and Unicode-coded CMaps), Type 3 fonts, images
+  Identity and embedded CMaps and the predefined CJK CMaps PDFium has tables for, written
+  horizontally or vertically, with W2 and DW2 and the faces' vertical forms; a CJK font a file
+  does not embed drawn, as Chrome on Linux draws it, in the embedder's Noto Sans CJK, in the face
+  of the font's character collection, and without one in a built-in face that lacks its glyphs),
+  Type 3 fonts, images
   (raw, Flate, LZW, run-length, ASCII, JPEG, CCITT fax and JBIG2; sampled at the nearest pixel or bilinearly as
   PDFium's Skia path picks), form XObjects, blend modes, soft masks (luminosity and alpha, with
   backdrop colors and transfer functions) and transparency groups (a group's alpha and blend mode
@@ -505,10 +509,11 @@ no `@media print` rules: a program prints by its own means, a screenshot for one
   Annotations are drawn from their normal appearances, form fields tinted as
   Chrome's viewer tints them; an annotation without an appearance stream is not drawn, where
   PDFium makes one for some kinds, and fields are not editable. A page's text (`Text`) comes
-  from ToUnicode CMaps, glyph names and Unicode-coded CMaps, with each character's box; the
-  predefined CJK CMaps other than the Unicode ones are not read (PDFium has their tables), so
-  their codes are read as two-byte CIDs, and a font's CIDs are not turned into text by its
-  character collection. The Symbol font, when not embedded, is drawn in Liberation Serif's
+  from ToUnicode CMaps, glyph names, Unicode-coded CMaps and the characters of CIDs in the Adobe
+  CJK collections, else, as PDFium gives it, the code itself, with each character's box; the
+  characters come from Adobe's current tables, which differ from PDFium's older ones for a few
+  percent of the Japan1 and CNS1 CIDs, mostly rare ones, and vertical lines come in content
+  order, where PDFium's text orders them right to left. The Symbol font, when not embedded, is drawn in Liberation Serif's
   Greek, and ZapfDingbats in no face that has its glyphs. It draws text with grayscale
   antialiasing and unhinted, where
   Chrome's viewer draws it with subpixel antialiasing, the standard fonts in Liberation, where
