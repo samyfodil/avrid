@@ -507,8 +507,14 @@ no `@media print` rules: a program prints by its own means, a screenshot for one
   knockout groups are drawn as other groups, as PDFium draws them; not yet JPEG 2000 images.
   Upright rectangles are filled and clipped in whole pixels as PDFium snaps them.
   Annotations are drawn from their normal appearances, form fields tinted as
-  Chrome's viewer tints them; an annotation without an appearance stream is not drawn, where
-  PDFium makes one for some kinds, and fields are not editable. A page's text (`Text`) comes
+  Chrome's viewer tints them. An annotation without an appearance stream gets the one PDFium
+  makes: squares, circles, text markup, ink, notes and free text as CPDF_GenerateAP draws
+  them, and form fields (text, comb, check box, radio button, combo box, list box and push
+  button, with their borders and backgrounds) as Chrome's form filler draws them, also when the
+  form asks for all of them to be remade. Their text is laid out by avrid's own, simpler layout:
+  no bidirectional text, Latin line breaking, and a character the field's font lacks drawn in
+  Helvetica or dropped, where PDFium picks a system font; a push button's icon is not drawn.
+  Fields are not editable. A page's text (`Text`) comes
   from ToUnicode CMaps, glyph names, Unicode-coded CMaps and the characters of CIDs in the Adobe
   CJK collections, else, as PDFium gives it, the code itself, with each character's box; the
   characters come from Adobe's current tables, which differ from PDFium's older ones for a few
@@ -517,8 +523,8 @@ no `@media print` rules: a program prints by its own means, a screenshot for one
   Greek, and ZapfDingbats in no face that has its glyphs. It draws text with grayscale
   antialiasing and unhinted, where
   Chrome's viewer draws it with subpixel antialiasing, the standard fonts in Liberation, where
-  PDFium has Foxit's, and converts CMYK with the naive formula, not with Adobe's tables as PDFium
-  does.
+  PDFium has Foxit's. CMYK is converted with PDFium's table, and ICC profiles are not applied:
+  an ICCBased space draws as its alternate.
   `navigator.pdfViewerEnabled`, `navigator.plugins` and `navigator.mimeTypes` are Chrome's, its
   five PDF viewer plugins and their two types. The embed's `postMessage` does nothing and is
   listed among its own properties, which Chrome's plugin's is not. An object or embed whose
