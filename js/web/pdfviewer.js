@@ -65,14 +65,19 @@ function start() {
 	// state is the view's: its page, zoom, fitting, position, whether it
 	// scrolls across and down, and whether it is paged.
 	let state = pdf('state'), queued = false, active = -1;
+	// paint draws the view at the device's resolution, as Chrome's plugin
+	// does (PdfViewWebPlugin's device_scale_), again at the next frame
+	// while pages are still being drawn.
 	function paint() {
 		queued = false;
-		const w = main.clientWidth, hgt = main.clientHeight;
-		if (plugin.width !== w) plugin.width = w;
-		if (plugin.height !== hgt) plugin.height = hgt;
-		pdf('resize', w, hgt);
+		const dpr = g.devicePixelRatio || 1;
+		const w = main.clientWidth, hgt = main.clientHeight, pw = Math.round(w * dpr), ph = Math.round(hgt * dpr);
+		if (plugin.width !== pw) plugin.width = pw;
+		if (plugin.height !== ph) plugin.height = ph;
+		pdf('resize', w, hgt, dpr);
 		state = pdf('paint', ref(plugin));
 		toolbar();
+		if (state[8]) changed();
 	}
 	// changed has the toolbar show state s at once, and the view drawn
 	// at the next frame.

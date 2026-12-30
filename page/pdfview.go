@@ -64,6 +64,15 @@ type PDFView struct {
 	fit  int
 	x, y float64
 	w, h int
+	// dpr is the device pixel ratio, which the view is drawn at: its
+	// position and size are in CSS pixels, what it draws in device ones.
+	dpr float64
+
+	// r draws the pages; jobs are what the last paint asked it for, and
+	// thumbs the thumbnails asked for, each into its canvas.
+	r      *pdfRenderer
+	jobs   []pdfJob
+	thumbs map[int]Node
 
 	tiles []pdfTile
 	used  int
@@ -111,8 +120,9 @@ func (p *Page) PDFView() *PDFView {
 		return nil
 	}
 	if p.pdfView == nil {
-		v := &PDFView{p: p}
-		v.doc, v.err = pdf.Open(p.opt.PDFView, pdf.Limits{Decoded: 256 << 20})
+		v := &PDFView{p: p, dpr: 1}
+		v.doc, v.err = openPDF(p.opt.PDFView, "")
+		v.r = newPDFRenderer(p.opt.PDFView, "", p.fc)
 		if v.err == nil {
 			for i := range v.doc.NumPages() {
 				w, h := v.doc.PageSize(i)
@@ -164,9 +174,16 @@ func (v *PDFView) layout() {
 // gives it its default zoom, Chrome's: the document's width fitted to
 // the area's, but no larger than 100%; after, a view fitted to a page or
 // the width is fitted again.
-func (v *PDFView) Resize(w, h int) {
+func (v *PDFView) Resize(w, h int, dpr float64) {
 	first := v.zoom == 0
 	v.w, v.h = max(w, 0), max(h, 0)
+	if !(dpr > 0) || math.IsInf(dpr, 0) {
+		dpr = 1
+	}
+	if dpr != v.dpr {
+		v.dpr = dpr
+		v.dropTiles()
+	}
 	switch {
 	case first:
 		v.zoom = 1
@@ -211,6 +228,11 @@ func (v *PDFView) Fit() string {
 // Position is where the view is scrolled to, in pixels.
 func (v *PDFView) Position() (x, y float64) { return v.x, v.y }
 
+// scale is the view's zoom in device pixels, the zoom times the device
+// pixel ratio, as Chrome's plugin gives its engine zoom_ * device_scale_
+// (PdfViewWebPlugin::RecalculateAreas).
+func (v *PDFView) scale() float64 { return v.zoom * v.dpr }
+
 // extent is the size of the document at the zoom, in pixels.
 func (v *PDFView) extent() (float64, float64) {
 	return math.Ceil(float64(v.docW) * v.zoom), math.Ceil(float64(v.docH) * v.zoom)
@@ -252,6 +274,7 @@ func (v *PDFView) SetZoom(z, cx, cy float64) {
 		cx, cy = 0, 0
 	}
 	ox, _ := v.offset()
+	ox /= v.dpr
 	v.x = (v.x+cx-ox)/v.zoom*z - cx + ox
 	v.y = (v.y+cy)/v.zoom*z - cy
 	v.zoom, v.fit = z, pdfFitNone
@@ -373,17 +396,18 @@ func (v *PDFView) GoTo(i int, x, y float64) {
 	v.ScrollTo(nx, float64(r.y)*v.zoom+y*v.zoom)
 }
 
-// offset is the offset of the document in the view: centered across it
-// where it is narrower, Chrome's plugin's, in whole pixels.
+// offset is the offset of the document in the view, in device pixels:
+// centered across it where it is narrower, Chrome's plugin's, in whole
+// pixels.
 func (v *PDFView) offset() (float64, float64) {
 	ew, _ := v.extent()
 	if ew < float64(v.w) {
-		return math.Floor((float64(v.w) - float64(v.docW)*v.zoom) / 2), 0
+		return math.Floor((float64(v.w)*v.dpr - float64(v.docW)*v.scale()) / 2), 0
 	}
 	return 0, 0
 }
 
-// pageBox is page i's boxes in the view, in pixels: the page's, which it
+// pageBox is page i's boxes in the view, in device pixels: the page's, which it
 // is drawn into, the shadow's, and the part of the page that shows. As
 // Chrome's plugin has them (PDFiumEngine::GetPDFiumRect, PaintPageShadow),
 // the page's and the shadow's are the whole pixels their boxes at the
@@ -391,9 +415,9 @@ func (v *PDFView) offset() (float64, float64) {
 // rounded up, is where the page shows.
 func (v *PDFView) pageBox(i int) (page, shadow, show pdfRect) {
 	r := v.rect[i]
-	z := v.zoom
+	z := v.scale()
 	ox, _ := v.offset()
-	dx, dy := int(ox)-int(v.x), -int(v.y)
+	dx, dy := int(ox)-int(v.x*v.dpr), -int(v.y*v.dpr)
 	w, h := v.pageSize(i)
 	enclosing := func(x, y, w, h int) pdfRect {
 		x0, y0 := int(math.Floor(float64(x)*z)), int(math.Floor(float64(y)*z))
@@ -413,12 +437,27 @@ func (v *PDFView) pageBox(i int) (page, shadow, show pdfRect) {
 	return page, shadow, show
 }
 
-// Paint draws the view onto s, sized to it: the background, then each
-// page in view with its shadow, the selection and the current find match
-// over it.
+// Paint draws the view onto s, sized to it in device pixels: the
+// background, then each page in view with its shadow, the selection and
+// the current find match over it. The parts of pages not drawn yet are
+// asked of the renderer, which a paint waits for PDFRenderWait at most,
+// and show white until they are drawn.
 func (v *PDFView) Paint(s *canvas.Surface) {
-	if s.W != v.w || s.H != v.h {
-		v.Resize(s.W, s.H)
+	if v.w == 0 && v.h == 0 {
+		v.Resize(s.W, s.H, 1)
+	}
+	v.clock++
+	v.adopt()
+	v.jobs = v.jobs[:0]
+	v.eachPage(s.W, s.H, func(i int, page, _, show pdfRect) {
+		if x0, y0, x1, y1, ok := v.part(s.W, s.H, page, show); ok && v.findTile(i, x0, y0, x1, y1) == nil {
+			v.jobs = append(v.jobs, v.job(i, page.w, page.h, x0, y0, x1, y1))
+		}
+	})
+	if len(v.jobs) > 0 {
+		v.ask()
+		v.r.wait(PDFRenderWait)
+		v.adopt()
 	}
 	pix, stride := s.Pix(), s.Stride()
 	for y := range s.H {
@@ -427,19 +466,11 @@ func (v *PDFView) Paint(s *canvas.Surface) {
 			row[x], row[x+1], row[x+2], row[x+3] = pdfBackground, pdfBackground, pdfBackground, 255
 		}
 	}
-	v.clock++
-	for i := range v.rect {
-		page, shadow, show := v.pageBox(i)
-		if shadow.y >= s.H {
-			break
-		}
-		if shadow.y+shadow.h <= 0 || shadow.x >= s.W || shadow.x+shadow.w <= 0 {
-			continue
-		}
+	v.eachPage(s.W, s.H, func(i int, page, shadow, show pdfRect) {
 		v.shadow(pix, stride, s.W, s.H, show, shadow)
 		v.drawPage(i, pix, stride, s.W, s.H, page, show)
 		v.highlight(i, pix, stride, s.W, s.H, show)
-	}
+	})
 	s.Drew()
 }
 
@@ -470,16 +501,118 @@ func (v *PDFView) shadow(pix []byte, stride, w, h int, pg, sh pdfRect) {
 	}
 }
 
-// drawPage copies page i, drawn at the zoom, into its box pg in the
-// view, drawing what is not drawn yet.
-func (v *PDFView) drawPage(i int, pix []byte, stride, w, h int, pg, show pdfRect) {
-	// The part of the page that shows in view, in the page's pixels.
-	x0, y0 := max(0, -pg.x, show.x-pg.x), max(0, -pg.y, show.y-pg.y)
-	x1, y1 := min(pg.w, w-pg.x, show.x+show.w-pg.x), min(pg.h, h-pg.y, show.y+show.h-pg.y)
-	if x1 <= x0 || y1 <= y0 {
+// eachPage calls fn with the boxes of each page that shows in a w×h view.
+func (v *PDFView) eachPage(w, h int, fn func(i int, page, shadow, show pdfRect)) {
+	for i := range v.rect {
+		page, shadow, show := v.pageBox(i)
+		if shadow.y >= h {
+			break
+		}
+		if shadow.y+shadow.h <= 0 || shadow.x >= w || shadow.x+shadow.w <= 0 {
+			continue
+		}
+		fn(i, page, shadow, show)
+	}
+}
+
+// Pending reports whether pages or thumbnails are still being drawn,
+// which the view shows once they are as it next paints.
+func (v *PDFView) Pending() bool { return v.r != nil && v.r.busy() }
+
+// SetWake has the renderer call wake as it has drawn something.
+func (v *PDFView) SetWake(wake func()) {
+	if v.r != nil {
+		v.r.mu.Lock()
+		v.r.wake = wake
+		v.r.mu.Unlock()
+	}
+}
+
+// ask gives the renderer the parts of pages the view wants drawn, then
+// the thumbnails.
+func (v *PDFView) ask() {
+	if v.r == nil || v.doc == nil {
 		return
 	}
-	t := v.tile(i, pg.w, pg.h, x0, y0, x1, y1)
+	jobs := v.jobs
+	for i, c := range v.thumbs {
+		if !c.IsConnected() {
+			delete(v.thumbs, i)
+			continue
+		}
+		w, h := v.thumbPixels(i)
+		pw, _ := v.pageSize(i)
+		jobs = append(jobs, pdfJob{page: i, rot: v.rot, w: w, h: h, thumb: true, scale: float64(w) / float64(pw) * 96 / 72})
+	}
+	v.r.want(jobs)
+	v.jobs = jobs[:len(v.jobs)]
+}
+
+// adopt takes what the renderer drew: the parts of pages at the view's
+// zoom and rotation into tiles in page memory, the thumbnails into their
+// canvases.
+func (v *PDFView) adopt() {
+	if v.r == nil {
+		return
+	}
+	v.r.take(func(d pdfDone) {
+		j := d.job
+		if d.err != nil {
+			// What was drawn of a page that failed stays, as PDFium's does.
+			v.err = d.err
+		}
+		if d.pix == nil {
+			return
+		}
+		if j.thumb {
+			c, ok := v.thumbs[j.page]
+			if !ok || j.rot != v.rot {
+				return
+			}
+			delete(v.thumbs, j.page)
+			cx := c.Canvas2D()
+			if cx == nil {
+				return
+			}
+			s := cx.Surface()
+			s.Resize(j.w, j.h)
+			if s.W == j.w && s.H == j.h {
+				copyPix(s, d.pix, j.w, j.h)
+				s.Drew()
+				v.p.CanvasChanged()
+			}
+			return
+		}
+		if j.rot != v.rot || j.zoom != v.scale() {
+			return
+		}
+		v.keep(j, d.pix)
+	})
+}
+
+func copyPix(s *canvas.Surface, pix []byte, w, h int) {
+	dst, stride := s.Pix(), s.Stride()
+	for y := range h {
+		copy(dst[y*stride:][:4*w], pix[4*w*y:][:4*w])
+	}
+}
+
+// part is the part of a page in box pg that shows in a w×h view, in the
+// page's pixels.
+func (v *PDFView) part(w, h int, pg, show pdfRect) (x0, y0, x1, y1 int, ok bool) {
+	x0, y0 = max(0, -pg.x, show.x-pg.x), max(0, -pg.y, show.y-pg.y)
+	x1, y1 = min(pg.w, w-pg.x, show.x+show.w-pg.x), min(pg.h, h-pg.y, show.y+show.h-pg.y)
+	return x0, y0, x1, y1, x1 > x0 && y1 > y0
+}
+
+// drawPage copies what is drawn of page i at the zoom into its box pg in
+// the view, white where it is not drawn yet.
+func (v *PDFView) drawPage(i int, pix []byte, stride, w, h int, pg, show pdfRect) {
+	x0, y0, x1, y1, ok := v.part(w, h, pg, show)
+	if !ok {
+		return
+	}
+	t := v.findTile(i, x0, y0, x1, y1)
 	if t == nil {
 		for y := y0; y < y1; y++ {
 			row := pix[(pg.y+y)*stride+4*(pg.x+x0):][:4*(x1-x0)]
@@ -495,27 +628,36 @@ func (v *PDFView) drawPage(i int, pix []byte, stride, w, h int, pg, show pdfRect
 	}
 }
 
-// tile is a drawn part of page i, pw×ph at the zoom, that has its part
-// x0, y0 to x1, y1: the whole page if it is small enough, else that part
-// and a margin around it; drawn now if none is kept, the least recently
-// used ones let go to keep within the budget.
-func (v *PDFView) tile(i, pw, ph, x0, y0, x1, y1 int) *pdfTile {
+// findTile is a drawn part of page i that has its part x0, y0 to x1, y1
+// at the view's zoom and rotation.
+func (v *PDFView) findTile(i, x0, y0, x1, y1 int) *pdfTile {
+	z := v.scale()
 	for k := range v.tiles {
 		t := &v.tiles[k]
-		if t.page == i && t.rot == v.rot && t.zoom == v.zoom && t.x <= x0 && t.y <= y0 && t.x+t.w >= x1 && t.y+t.h >= y1 {
+		if t.page == i && t.rot == v.rot && t.zoom == z && t.x <= x0 && t.y <= y0 && t.x+t.w >= x1 && t.y+t.h >= y1 {
 			t.used = v.clock
 			return t
 		}
 	}
-	if v.doc == nil {
-		return nil
-	}
-	t := pdfTile{page: i, rot: v.rot, zoom: v.zoom, w: pw, h: ph, used: v.clock}
+	return nil
+}
+
+// job is what to draw of page i, pw×ph at the zoom, to have its part x0,
+// y0 to x1, y1: the whole page if it is small enough, else that part and
+// a margin around it.
+func (v *PDFView) job(i, pw, ph, x0, y0, x1, y1 int) pdfJob {
+	j := pdfJob{page: i, rot: v.rot, zoom: v.scale(), w: pw, h: ph, pw: pw, ph: ph}
 	if 4*pw*ph > pdfWholePage {
-		t.x, t.y = max(0, x0-pdfTileMargin), max(0, y0-pdfTileMargin)
-		t.w, t.h = min(pw, x1+pdfTileMargin)-t.x, min(ph, y1+pdfTileMargin)-t.y
+		j.x, j.y = max(0, x0-pdfTileMargin), max(0, y0-pdfTileMargin)
+		j.w, j.h = min(pw, x1+pdfTileMargin)-j.x, min(ph, y1+pdfTileMargin)-j.y
 	}
-	size := 4 * t.w * t.h
+	return j
+}
+
+// keep keeps the pixels of job j as a tile in page memory, the least
+// recently used ones let go to keep within the budget.
+func (v *PDFView) keep(j pdfJob, pix []byte) {
+	size := 4 * j.w * j.h
 	for v.used+size > pdfTileBudget && len(v.tiles) > 0 {
 		old := 0
 		for k := range v.tiles {
@@ -525,19 +667,14 @@ func (v *PDFView) tile(i, pw, ph, x0, y0, x1, y1 int) *pdfTile {
 		}
 		v.dropTile(old)
 	}
-	t.s = canvas.NewSurface(v.p.mem, t.w, t.h)
-	if t.s.W != t.w || t.s.H != t.h {
-		t.s.Close()
-		return nil
+	s := canvas.NewSurface(v.p.mem, j.w, j.h)
+	if s.W != j.w || s.H != j.h {
+		s.Close()
+		return
 	}
-	view := pdf.View{Rotate: v.rot, X: float64(t.x), Y: float64(t.y), W: pw, H: ph}
-	if err := v.doc.RenderView(i, t.s, v.p.fc, v.p.mem, view); err != nil {
-		// What was drawn of a page that failed stays, as PDFium's does.
-		v.err = err
-	}
-	v.tiles = append(v.tiles, t)
+	copyPix(s, pix, j.w, j.h)
+	v.tiles = append(v.tiles, pdfTile{page: j.page, rot: j.rot, zoom: j.zoom, x: j.x, y: j.y, w: j.w, h: j.h, s: s, used: v.clock})
 	v.used += size
-	return &v.tiles[len(v.tiles)-1]
 }
 
 func (v *PDFView) dropTile(k int) {
@@ -552,8 +689,13 @@ func (v *PDFView) dropTiles() {
 	}
 }
 
-// Close lets go of what the view keeps drawn.
-func (v *PDFView) Close() { v.dropTiles() }
+// Close lets go of what the view keeps drawn, and stops its renderer.
+func (v *PDFView) Close() {
+	v.dropTiles()
+	if v.r != nil {
+		v.r.close()
+	}
+}
 
 // ThumbSize is the size of page i's thumbnail, the viewer's: 108 pixels
 // wide if it is portrait, 140 if landscape, its height as the page's
@@ -572,18 +714,25 @@ func (v *PDFView) ThumbSize(i int) (int, int) {
 	return 140, int(math.Round(140 * float64(h) / float64(w)))
 }
 
-// Thumb draws page i's thumbnail onto s, resized to it.
-func (v *PDFView) Thumb(i int, s *canvas.Surface) {
+// thumbPixels is the size of page i's thumbnail's canvas in device
+// pixels, as the thumbnail bar's: its size at the device pixel ratio,
+// truncated (viewer-thumbnail's paintImage).
+func (v *PDFView) thumbPixels(i int) (int, int) {
 	w, h := v.ThumbSize(i)
-	if w == 0 || v.doc == nil {
+	return int(float64(w) * v.dpr), int(float64(h) * v.dpr)
+}
+
+// Thumb has page i's thumbnail drawn into canvas c, resized to it, as
+// soon as the renderer has drawn it.
+func (v *PDFView) Thumb(i int, c Node) {
+	if w, _ := v.ThumbSize(i); w == 0 || v.doc == nil {
 		return
 	}
-	s.Resize(w, h)
-	pw, _ := v.pageSize(i)
-	if err := v.doc.RenderView(i, s, v.p.fc, v.p.mem, pdf.View{Scale: float64(w) / float64(pw) * 96 / 72, Rotate: v.rot}); err != nil {
-		v.err = err
+	if v.thumbs == nil {
+		v.thumbs = map[int]Node{}
 	}
-	s.Drew()
+	v.thumbs[i] = c
+	v.ask()
 }
 
 // text is page i's text, read once and kept, a few pages' at a time.
@@ -612,9 +761,9 @@ func (v *PDFView) text(i int) *pdf.PageText {
 	return t
 }
 
-// toPage is view point x, y in page i's space (points, y down, the page
-// turned by its own rotation but not the view's), and toView the other
-// way.
+// toPage is view point x, y, in device pixels, in page i's space
+// (points, y down, the page turned by its own rotation but not the
+// view's), and toView the other way.
 func (v *PDFView) toPage(i int, x, y float64) (float64, float64, bool) {
 	pg, _, _ := v.pageBox(i)
 	if pg.w == 0 || pg.h == 0 {
@@ -694,7 +843,8 @@ func (v *PDFView) Cursor(x, y float64) string {
 	if v.doc == nil {
 		return "default"
 	}
-	if _, ok := v.LinkAt(x, y); ok {
+	x, y = x*v.dpr, y*v.dpr
+	if _, ok := v.linkAt(x, y); ok {
 		return "pointer"
 	}
 	i, on := v.pageAt(x, y)
@@ -710,6 +860,10 @@ func (v *PDFView) Cursor(x, y float64) string {
 
 // LinkAt is the link at view point x, y.
 func (v *PDFView) LinkAt(x, y float64) (pdf.Link, bool) {
+	return v.linkAt(x*v.dpr, y*v.dpr)
+}
+
+func (v *PDFView) linkAt(x, y float64) (pdf.Link, bool) {
 	i, on := v.pageAt(x, y)
 	if !on || v.doc == nil {
 		return pdf.Link{}, false
@@ -740,11 +894,11 @@ func (v *PDFView) Follow(l pdf.Link) {
 		if !math.IsNaN(y) {
 			py = y
 		}
-		save := v.zoom
-		v.zoom = 1
+		zoom, dpr := v.zoom, v.dpr
+		v.zoom, v.dpr = 1, 1
 		ox, oy := v.toView(l.Page, px, py)
 		pg, _, _ := v.pageBox(l.Page)
-		v.zoom = save
+		v.zoom, v.dpr = zoom, dpr
 		ox, oy = ox-float64(pg.x), oy-float64(pg.y)
 		if math.IsNaN(x) {
 			ox = math.NaN()
@@ -766,6 +920,7 @@ func (v *PDFView) Select(x, y float64, clicks int, extend bool) {
 	if v.doc == nil {
 		return
 	}
+	x, y = x*v.dpr, y*v.dpr
 	i, on := v.pageAt(x, y)
 	if i < 0 {
 		return
@@ -1075,11 +1230,12 @@ func (v *PDFView) reveal(m pdfHit) {
 		return
 	}
 	r := rs[0]
-	if r.x >= 0 && r.y >= 0 && r.x+r.w <= v.w && r.y+r.h <= v.h {
+	w, h := int(float64(v.w)*v.dpr), int(float64(v.h)*v.dpr)
+	if r.x >= 0 && r.y >= 0 && r.x+r.w <= w && r.y+r.h <= h {
 		return
 	}
-	v.ScrollBy(0, float64(r.y+r.h/2-v.h/2))
-	if r.x < 0 || r.x+r.w > v.w {
-		v.ScrollBy(float64(r.x+r.w/2-v.w/2), 0)
+	v.ScrollBy(0, float64(r.y+r.h/2-h/2)/v.dpr)
+	if r.x < 0 || r.x+r.w > w {
+		v.ScrollBy(float64(r.x+r.w/2-w/2)/v.dpr, 0)
 	}
 }

@@ -17,6 +17,10 @@ func (r *Runtime) pdfHost(set func(string, func(wjs.FunctionCall) (wjs.Value, er
 		if v == nil {
 			return wjs.Value{}, nil
 		}
+		if !r.pdfWake {
+			r.pdfWake = true
+			v.SetWake(r.opt.Wake)
+		}
 		num := func(i int) float64 {
 			f, err := c.Argument(i).ToNumber()
 			if err != nil {
@@ -34,7 +38,7 @@ func (r *Runtime) pdfHost(set func(string, func(wjs.FunctionCall) (wjs.Value, er
 		state := func() (wjs.Value, error) {
 			x, y := v.Position()
 			sx, sy := v.Scrolls()
-			return r.vm.ToValue([]any{v.Page(), v.Zoom(), v.Fit(), x, y, sx, sy, v.Paged()})
+			return r.vm.ToValue([]any{v.Page(), v.Zoom(), v.Fit(), x, y, sx, sy, v.Paged(), v.Pending()})
 		}
 		switch c.Argument(0).String() {
 		case "info":
@@ -47,17 +51,14 @@ func (r *Runtime) pdfHost(set func(string, func(wjs.FunctionCall) (wjs.Value, er
 		case "state":
 			return state()
 		case "resize":
-			v.Resize(int(num(1)), int(num(2)))
+			v.Resize(int(num(1)), int(num(2)), num(3))
 		case "paint":
 			if cx := canvas(1).Canvas2D(); cx != nil {
 				v.Paint(cx.Surface())
 				r.page.CanvasChanged()
 			}
 		case "thumb":
-			if cx := canvas(1).Canvas2D(); cx != nil {
-				v.Thumb(int(num(2)), cx.Surface())
-				r.page.CanvasChanged()
-			}
+			v.Thumb(int(num(2)), canvas(1))
 		case "scroll":
 			v.ScrollBy(num(1), num(2))
 		case "scrollTo":

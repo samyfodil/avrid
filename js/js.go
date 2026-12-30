@@ -328,6 +328,9 @@ type Runtime struct {
 	page *page.Page
 	vm   *wjs.Runtime
 	opt  Options
+	// pdfWake is whether the view of the viewer's PDF wakes the page as
+	// its pages are drawn.
+	pdfWake bool
 
 	wasmEngine *wasmState
 	// zstreams are the compression streams being written, by number.
