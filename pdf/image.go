@@ -107,16 +107,21 @@ func (r *renderer) type3Glyph(f *pdfFont, code byte, trm canvas.Matrix, res Dict
 	if err != nil {
 		return
 	}
+	gres := f.type3.res
+	if gres == nil {
+		gres = res
+	}
+	// CPDF_RenderStatus::ProcessType3Text draws a glyph that is a sole
+	// image as a mask in the fill color, which a pattern does not have.
+	if r.gs.fillCS != nil && r.gs.fillCS.kind == 'p' && r.soleImage(f.type3, code, data, gres) {
+		return
+	}
 	r.depth++
 	defer func() { r.depth-- }()
 	saved, savedStack, tm, tlm, inText := r.gs, len(r.stack), r.tm, r.tlm, r.inText
 	r.c.Save()
 	m := f.type3.matrix
 	r.gs.ctm = r.gs.ctm.Mul(trm).Mul(canvas.Matrix{m[0], m[1], m[2], m[3], m[4], m[5]})
-	gres := f.type3.res
-	if gres == nil {
-		gres = res
-	}
 	r.path.Reset()
 	r.run(data, gres)
 	for len(r.stack) > savedStack {
@@ -125,6 +130,58 @@ func (r *renderer) type3Glyph(f *pdfFont, code byte, trm canvas.Matrix, res Dict
 	}
 	r.c.Restore()
 	r.gs, r.tm, r.tlm, r.inText = saved, tm, tlm, inText
+}
+
+// soleImage is whether glyph procedure data of code starts with d1 and
+// paints one object, an image XObject, as CPDF_Type3Char's
+// LoadBitmapFromSoleImageOfForm takes it.
+func (r *renderer) soleImage(t *type3, code byte, data []byte, res Dict) bool {
+	if v, ok := t.sole[code]; ok {
+		return v
+	}
+	xo, _ := r.d.resolve(res["XObject"]).(Dict)
+	p := parser{lexer: lexer{b: data}}
+	var args []Object
+	first, objects, image := "", 0, false
+	for n := 0; n < maxOps; n++ {
+		o, op, ok := p.object(0)
+		if !ok {
+			break
+		}
+		if op == nil {
+			args = append(args, o)
+			continue
+		}
+		if first == "" {
+			first = string(op)
+		}
+		switch string(op) {
+		case "S", "s", "f", "F", "f*", "B", "B*", "b", "b*", "Tj", "TJ", "'", "\"", "sh":
+			objects++
+		case "BI":
+			objects = 2
+		case "Do":
+			objects++
+			if len(args) > 0 {
+				name, _ := args[len(args)-1].(Name)
+				s, _ := r.d.resolve(xo[name]).(*Stream)
+				if s != nil {
+					sub, _ := r.d.resolve(s.Dict["Subtype"]).(Name)
+					image = sub == "Image"
+				}
+			}
+		}
+		args = args[:0]
+		if objects > 1 {
+			break
+		}
+	}
+	v := first == "d1" && objects == 1 && image
+	if t.sole == nil {
+		t.sole = map[byte]bool{}
+	}
+	t.sole[code] = v
+	return v
 }
 
 // type3Width is the width a Type 3 glyph procedure's d0 or d1 gives.

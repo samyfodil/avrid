@@ -62,7 +62,7 @@ func TestPasswords(t *testing.T) {
 
 func openCrypt(t *testing.T, file, password string, ok bool) *Document {
 	t.Helper()
-	b, err := os.ReadFile("testdata/pdfium-crypt/" + file)
+	b, err := os.ReadFile("testdata/pdfium/" + file)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -580,3 +580,19 @@ func TestPatterns(t *testing.T) {
 		t.Errorf("%.1f%% within 8 levels of Chrome's, %.2f%% more than 64 off: want 96%% and at most 2%%", 100*near, 100*far)
 	}
 }
+
+// TestType3SoleImagePattern draws PDFium's bug_40721524: a Type 3 glyph
+// that is only an image mask, shown with a pattern fill, which Chrome 143
+// draws as a mask in the fill color a pattern lacks, so not at all.
+func TestType3SoleImagePattern(t *testing.T) {
+	b, err := os.ReadFile("testdata/pdfium/bug_40721524.pdf")
+	if err != nil {
+		t.Fatal(err)
+	}
+	img := render(t, b, 0, 4)
+	for i := 0; i < len(img.Pix); i += 4 {
+		if img.Pix[i] != 255 || img.Pix[i+1] != 255 || img.Pix[i+2] != 255 {
+			t.Fatalf("pixel %d is %v, want white", i/4, img.Pix[i:i+4])
+		}
+	}
+}

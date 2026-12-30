@@ -45,6 +45,9 @@ type type3 struct {
 	matrix [6]float64
 	procs  map[byte]*Stream
 	res    Dict
+	// sole is whether each glyph procedure run so far is a d1 one whose
+	// only object is an image.
+	sole map[byte]bool
 }
 
 // standardFace is the built-in face that stands in for a font of base
