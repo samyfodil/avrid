@@ -333,7 +333,7 @@ func (r *renderer) decodeImage(dict Dict, s *Stream, res Dict, depth int) (pix [
 	if w <= 0 || h <= 0 || w > imgdec.MaxSide || h > imgdec.MaxSide || w*h > maxImagePixels {
 		return nil, 0, 0, false
 	}
-	data, filter, _, err := d.decodeTo(s)
+	data, filter, parms, err := d.decodeTo(s)
 	if err != nil {
 		return nil, 0, 0, false
 	}
@@ -345,6 +345,13 @@ func (r *renderer) decodeImage(dict Dict, s *Stream, res Dict, depth int) (pix [
 	pix = alloc(4 * w * h)
 	stencil, _ := d.resolve(dict["ImageMask"]).(bool)
 	decode := d.nums(dict["Decode"])
+	bilevel := filter == "CCITTFaxDecode" || filter == "CCF"
+	if bilevel {
+		if data, ok = r.bilevel(filter, parms, data, w, h, stencil, decode, alloc); !ok {
+			return nil, 0, 0, false
+		}
+		filter = ""
+	}
 	switch filter {
 	case "DCTDecode", "DCT":
 		scratch := pagemem.NewArena(a.Memory())
@@ -375,6 +382,13 @@ func (r *renderer) decodeImage(dict Dict, s *Stream, res Dict, depth int) (pix [
 			b, _ := num(d.resolve(dict["BitsPerComponent"]))
 			bpc = int(b)
 			cs = d.colorSpace(dict["ColorSpace"], res, 0)
+			if bilevel {
+				// One 1-bit component, as PDFium's ValidateDictParam has.
+				bpc = 1
+				if cs == nil || cs.n != 1 {
+					cs = csGray
+				}
+			}
 		}
 		switch bpc {
 		case 1, 2, 4, 8, 16:
@@ -449,7 +463,7 @@ func (r *renderer) decodeImage(dict Dict, s *Stream, res Dict, depth int) (pix [
 			}
 		}
 	default:
-		// JPX, CCITT and JBIG2 images are not decoded yet.
+		// JPX and JBIG2 images are not decoded yet.
 		return nil, 0, 0, false
 	}
 	// A soft mask (§11.6.5.3) or a stencil mask gives the image alpha.
