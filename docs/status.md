@@ -471,8 +471,15 @@ no `@media print` rules: a program prints by its own means, a screenshot for one
   viewer (`page.PDFViewer`, `page.PDFView`, `js/web/pdfviewer.js`), its toolbar, sidebar of
   thumbnails and pages laid out, zoomed and shadowed as Chrome's plugin draws them, its compact
   and hidden toolbar and sidebar at the widths and heights Chrome's styles give, the wheel, keys
-  and Ctrl+wheel, text selection and copying, find, links, download and print (through the
-  page's print hook). Chrome's find bar is the browser's; the viewer has one of its own, which
+  and Ctrl+wheel, text selection and copying, find, links, download and print. The print button
+  and Ctrl+P hand an embedder's printer (`browser.Options.Printer`, a desktop app's `Printer`) a
+  print job (`browser.PrintJob`): the title, the pages and their sizes, the pages the file asks
+  to print (its `PrintPageRange`) and the viewer's turn, and each page drawn when asked, at the
+  resolution and turn asked for, with the form's values and the strokes, as PDFium prints it
+  (annotations flagged to print, fields untinted), on whatever goroutine asks, from a reading of
+  the file of its own; without a printer they call the page's print hook. Whether Chrome prints
+  a page turned as its viewer turns it is not measured (print preview does not show headless):
+  the job leaves it to the printer. Chrome's find bar is the browser's; the viewer has one of its own, which
   shows the current match as a selection. The sidebar slides out and in as Chrome's does,
   remembered in the viewer's storage, with the document outline's tab when the file has one
   (Chrome 143 shows no attachments' tab), its items collapsed, going to their pages, points and

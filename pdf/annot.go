@@ -51,10 +51,13 @@ func (r *renderer) annotations(i int) {
 			}
 			flags, _ := num(d.resolve(a["F"]))
 			hide := flagHidden | flagNoView
+			if r.print {
+				hide = flagHidden
+			}
 			if widget {
 				hide |= flagInvisible
 			}
-			if int(flags)&hide != 0 {
+			if int(flags)&hide != 0 || r.print && int(flags)&flagPrint == 0 {
 				continue
 			}
 			var f *field
@@ -74,7 +77,7 @@ func (r *renderer) annotations(i int) {
 			if s != nil && ok {
 				r.appearance(s, rc)
 			}
-			if widget && form && f.shaded() {
+			if widget && form && f.shaded() && !r.print {
 				if rc, ok := d.rectOf(a["Rect"]); ok {
 					r.highlight(rc)
 				}
@@ -223,3 +226,7 @@ func (r *renderer) focused(a Dict) bool {
 	rc, ok := r.d.rectOf(a["Rect"])
 	return ok && r.focus == [4]float64{rc.x0, rc.y0, rc.x1, rc.y1}
 }
+
+// flagPrint is an annotation's Print flag (§12.5.3), which PDFium prints
+// only those with.
+const flagPrint = 4

@@ -478,7 +478,7 @@ function start() {
 	// goToPreviousPage).
 	const nextPage = p => p + (state[9] && p % 2 === 0 ? 2 : 1);
 	const prevPage = p => p - (state[9] ? (p % 2 === 0 ? 2 : 3) : 1);
-	click('print', () => pdf('print'));
+	click('print', () => changed(pdf('print', $('title').textContent)));
 	// The download button saves the file as it came, or, once the form
 	// has changes, offers it with them or without them in its menu
 	// (viewer-download-controls), the one with them written whole as the
@@ -703,7 +703,7 @@ function start() {
 			case ']': s = pdf('rotate', 1); break;
 			case '\\': s = pdf('fit'); break;
 			case 'f': case 'F': openFind(); break;
-			case 'p': case 'P': pdf('print'); break;
+			case 'p': case 'P': s = pdf('print', $('title').textContent); break;
 			case 's': case 'S': save(); break;
 			case 'z': case 'Z': if (typing) return; inkStep(e.shiftKey); break;
 			case 'y': case 'Y': if (typing) return; inkStep(true); break;

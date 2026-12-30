@@ -120,6 +120,12 @@ type Options struct {
 	// way, such as in the system's viewer, and the viewer's frame then
 	// stays empty, as browser.Options.PDF has it.
 	OnPDF func(ctx context.Context, url string, body []byte) bool
+	// Printer, if set, is handed the print job of each PDF a window's
+	// viewer prints, from its print button or Ctrl+P, in place of
+	// OnPrint being called, as browser.Options.Printer has it: the app
+	// prints its pages by its own means, such as the system's print
+	// dialog.
+	Printer browser.Printer
 	// Menu is the menu bar of the app's windows: nil gives macOS's App,
 	// Edit and Window menus there, which a Mac app has, and none
 	// elsewhere; an empty one none. On macOS its first menu is the
@@ -391,6 +397,9 @@ func (a *App) tabOptions(w *Window) browser.Options {
 	}
 	if fn := w.opt.OnPrint; fn != nil && opt.Print == nil {
 		opt.Print = func() { fn(w.ctx) }
+	}
+	if a.opt.Printer != nil && opt.Printer == nil {
+		opt.Printer = a.opt.Printer
 	}
 	if fn := a.opt.OnPDF; fn != nil && opt.PDF == nil {
 		opt.PDF = func(u string, body []byte) bool { return fn(w.ctx, u, body) }

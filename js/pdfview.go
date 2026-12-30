@@ -189,7 +189,13 @@ func (r *Runtime) pdfHost(set func(string, func(wjs.FunctionCall) (wjs.Value, er
 			}
 			return r.vm.NewArrayBuffer(b)
 		case "print":
-			// The viewer prints the PDF document it is in.
+			if fn := r.opt.PrintPDF; fn != nil {
+				if job := v.PrintJob(c.Argument(1).String()); job != nil {
+					fn(job)
+					break
+				}
+			}
+			// Else the viewer prints the PDF document it is in.
 			if p := r.parent; p != nil {
 				p.print()
 			} else {

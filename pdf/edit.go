@@ -91,3 +91,6 @@ func (d *Document) PageMatrix(i int) [6]float64 {
 	}
 	return d.pageMatrix(i, 1, 1, 0)
 }
+
+// Resolve is o, or the object it refers to.
+func (d *Document) Resolve(o Object) Object { return d.resolve(o) }

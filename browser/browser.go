@@ -142,8 +142,15 @@ type Options struct {
 	// Dialog answers the dialogs pages open, as js.Options.Dialog has it.
 	Dialog func(kind, message, text string) (string, bool)
 	// Print is called as a page prints with window.print(), as
-	// js.Options.Print has it: the program prints by its own means.
+	// js.Options.Print has it: the program prints by its own means. It is
+	// called too as avrid's PDF viewer prints its PDF, from its print
+	// button or Ctrl+P, unless Printer is set.
 	Print func()
+	// Printer, if set, is handed the print job of each PDF avrid's
+	// viewer prints, from its print button or Ctrl+P, in place of Print
+	// being called: the document with its form's values and its strokes,
+	// each page drawn as the Printer asks.
+	Printer Printer
 	// Error takes the errors of the pages' scripts that are not caught,
 	// and the tab's own; nil sends them to Console.
 	Error func(error)

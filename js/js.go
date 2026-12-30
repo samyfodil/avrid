@@ -137,6 +137,11 @@ type Options struct {
 	// and applies no @media print rules: the program prints by its own
 	// means. Nil prints nothing, the events still firing.
 	Print func()
+	// PrintPDF, if set, is handed the print job of the PDF avrid's viewer
+	// shows as its print button or Ctrl+P prints it, on the page's
+	// goroutine, in place of Print; the job draws its pages on whatever
+	// goroutine asks.
+	PrintPDF func(job *page.PDFPrintJob)
 	// Error takes the exceptions scripts throw and do not catch, and the
 	// scripts that fail to load. Nil sends them to Console as errors.
 	Error func(error)

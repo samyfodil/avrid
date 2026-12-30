@@ -53,6 +53,7 @@ type gstate struct {
 type renderer struct {
 	d     *Document
 	focus [4]float64
+	print bool
 	c     *canvas.Context
 	fc    *font.Cache
 	mem   *pagemem.Memory
@@ -116,6 +117,9 @@ type View struct {
 	// Overlays are drawn over the annotations, as the form filler draws
 	// a field's focus ring and a combo box's list over the page.
 	Overlays []Overlay
+	// Print draws the page as PDFium prints it (FPDF_PRINTING): the
+	// annotations flagged to print only, the form fields untinted.
+	Print bool
 }
 
 // An Overlay is an appearance stream drawn fitted to Rect, in default
@@ -184,7 +188,7 @@ func (d *Document) render(i int, s *canvas.Surface, fc *font.Cache, mem *pagemem
 		c.Restore()
 	}
 	if !textOnly && !v.NoAnnotations {
-		r.focus = v.Focus
+		r.focus, r.print = v.Focus, v.Print
 		r.annotations(i)
 		for _, o := range v.Overlays {
 			if o.Appearance != nil {
