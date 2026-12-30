@@ -3,9 +3,9 @@ package pdf
 import (
 	"bytes"
 	"compress/flate"
-	"compress/zlib"
 	"errors"
 	"io"
+	"sync"
 )
 
 var (
@@ -119,28 +119,46 @@ func (d *Document) decodeTo(s *Stream) (b []byte, img Name, imgParms Dict, err e
 
 // inflateData inflates zlib or raw deflate data, keeping what came before
 // an error, as PDFium's FlateUncompress keeps a truncated stream's output,
-// and failing past limit bytes.
+// and failing past limit bytes. The zlib checksum is not checked: what
+// it covers is kept either way.
 func inflateData(b []byte, limit int) ([]byte, error) {
-	var r io.Reader
-	if zr, err := zlib.NewReader(bytes.NewReader(b)); err == nil {
-		r = zr
-	} else {
-		r = flate.NewReader(bytes.NewReader(b))
-	}
 	var out bytes.Buffer
-	n, err := out.ReadFrom(io.LimitReader(r, int64(limit)+1))
-	if n > int64(limit) {
-		return nil, errBudget
+	out.Grow(min(4*len(b), limit) + bytes.MinRead)
+	src := b
+	if len(b) >= 2 && b[0]&0x0f == 8 && b[0]>>4 <= 7 && (uint(b[0])<<8|uint(b[1]))%31 == 0 && b[1]&0x20 == 0 {
+		src = b[2:]
 	}
-	if err != nil && out.Len() == 0 && len(b) > 2 {
+	err := inflateTo(&out, src, limit)
+	if err == errBudget {
+		return nil, err
+	}
+	if err != nil && out.Len() == 0 && len(b) > 2 && len(src) == len(b) {
 		// A stream with a broken zlib header may still be raw deflate.
 		out.Reset()
-		out.ReadFrom(io.LimitReader(flate.NewReader(bytes.NewReader(b[2:])), int64(limit)+1))
-		if out.Len() > limit {
+		if inflateTo(&out, b[2:], limit) == errBudget {
 			return nil, errBudget
 		}
 	}
 	return out.Bytes(), nil
+}
+
+var inflaters sync.Pool
+
+// inflateTo inflates raw deflate data b onto out, up to limit bytes.
+func inflateTo(out *bytes.Buffer, b []byte, limit int) error {
+	br := bytes.NewReader(b)
+	fr, _ := inflaters.Get().(io.ReadCloser)
+	if fr == nil {
+		fr = flate.NewReader(br)
+	} else {
+		fr.(flate.Resetter).Reset(br, nil)
+	}
+	defer inflaters.Put(fr)
+	n, err := out.ReadFrom(io.LimitReader(fr, int64(limit)+1))
+	if n > int64(limit) {
+		return errBudget
+	}
+	return err
 }
 
 // predict undoes the PNG or TIFF predictor parms names (§7.4.4.4).
