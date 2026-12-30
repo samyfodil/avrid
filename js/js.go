@@ -254,6 +254,20 @@ type Options struct {
 	// if the user cancelled, or ErrPickIntercepted. Nil cancels each at
 	// once, as headless Chrome does.
 	Pick func(p Pick, done func(paths []string, err error))
+	// Notify shows a notification a page's script made, once its
+	// origin may show them, and returns what closes it, as the page's
+	// close() does. It calls event on the page's goroutine: with "show"
+	// as it shows, or "error" if it cannot, then "click" each time the
+	// user clicks it and "close" once it closes. Nil shows them nowhere,
+	// each still firing its events as one shown does, as headless Chrome
+	// fires them.
+	Notify func(n Notification, event func(kind string)) (close func())
+	// NotifyPermission asks the user whether a page's origin may show
+	// notifications, as Notification.requestPermission does, and calls
+	// done on the page's goroutine with NotificationsGranted,
+	// NotificationsDenied or, if they decided nothing,
+	// NotificationsDefault. Nil denies each, as headless Chrome does.
+	NotifyPermission func(origin string, done func(state string))
 	// Cookies is the jar the page, its frames and its workers read and
 	// write cookies in, for document.cookie and cookieStore; nil gives the
 	// page one of its own.
@@ -693,6 +707,10 @@ type Runtime struct {
 	// opfs is the runtime's private file system, once its scripts use it.
 	opfs *opfsRuntime
 	nfs  *nativeFS
+	// notes close the notifications the page's scripts made that have
+	// not closed, by the numbers notifyShow gave them, the last noteSeq.
+	notes   map[int]func()
+	noteSeq int
 	// A worker's runtime has the one that started it, owner, its id
 	// there, self, and its name. Its script is loading until the owner
 	// has fetched it, then runs at its next Advance, if run: its source,

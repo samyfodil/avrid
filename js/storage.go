@@ -24,6 +24,9 @@ type Origins struct {
 	locks  map[string]*lockOrigin
 	shared SharedWorkers
 	sw     map[string]*swOrigin
+	// notify is the notification permission the user gave or refused
+	// each origin.
+	notify map[string]string
 }
 
 // NewOrigins makes Origins that keep nothing yet.

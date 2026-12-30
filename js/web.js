@@ -1374,8 +1374,9 @@ const connection = new NetworkInformation(made);
 // own, and its state in a secure context, those it would ask for being
 // prompt; and the reasons it gives for those it has turned off. An
 // insecure context has none but local network access, which it may still
-// ask for. The browser asks the user for none, so notifications asked for
-// are denied, as headless Chrome denies them.
+// ask for. Of those, only notifications are asked for, of the browser's
+// notifier, which denies them where there is none, as headless Chrome
+// denies them.
 const permissionStates = {
 	accelerometer: ['sensors', 'granted'], 'background-fetch': ['background_fetch', 'granted'],
 	'background-sync': ['background_sync', 'granted'], camera: ['video_capture', 'prompt'],
@@ -1398,14 +1399,30 @@ const permissionsOff = {
 };
 // granted are the permissions the page was given beyond Chrome's own.
 const granted = new Set(secure ? h.granted() ?? [] : []);
-let notifications = secure ? granted.has('notifications') ? 'granted' : 'default' : 'denied';
+// notifyPermission is Notification.permission, as Notification::permission
+// has it: denied in an insecure context, else what the page was given or
+// the user decided for its origin, and default if neither, but denied in
+// a frame of another origin than its top's, unless asking for the
+// permission's state, which the frame may not ask for.
+const notifyPermission = (asking = false) => {
+	if (!secure) return 'denied';
+	if (granted.has('notifications')) return 'granted';
+	const [decided, crossOrigin] = h.notifyState();
+	return decided || (crossOrigin && !asking ? 'denied' : 'default');
+};
+// notifyStatuses are the PermissionStatus objects of notifications, told
+// as the user decides.
+const notifyStatuses = new Set();
 const permissionState = name => {
 	const [chromeName, state] = permissionStates[name];
-	if (chromeName === 'notifications') return { default: 'prompt', denied: 'denied', granted: 'granted' }[notifications];
+	if (chromeName === 'notifications') return { default: 'prompt', denied: 'denied', granted: 'granted' }[notifyPermission(true)];
 	if (granted.has(name)) return 'granted';
 	return secure || name === 'local-network-access' ? state : 'denied';
 };
 
+// permissionChanged sets the state of a PermissionStatus, firing its
+// change event if it is another.
+let permissionChanged;
 class PermissionStatus extends EventTarget {
 	#name; #state;
 	constructor(key, name, state) {
@@ -1416,6 +1433,13 @@ class PermissionStatus extends EventTarget {
 	}
 	get name() { return this.#name; }
 	get state() { return this.#state; }
+	static {
+		permissionChanged = (s, state) => {
+			if (s.#state === state) return;
+			s.#state = state;
+			api.fireNative(s, new Event('change'));
+		};
+	}
 }
 handlers(PermissionStatus.prototype, ['change']);
 
@@ -1439,7 +1463,9 @@ class Permissions {
 			try { o = new g.URL(String(d.requestedOrigin)).origin; } catch (e) {}
 			if (o === 'null') return fail('The requested origin is invalid.');
 		}
-		return Promise.resolve(new PermissionStatus(made, permissionStates[name][0], permissionState(name)));
+		const status = new PermissionStatus(made, permissionStates[name][0], permissionState(name));
+		if (status.name === 'notifications') notifyStatuses.add(status);
+		return Promise.resolve(status);
 	}
 }
 const permissions = new Permissions(made);
@@ -2771,9 +2797,58 @@ chromeOrder('Performance', Performance, 'timeOrigin onresourcetimingbufferfull c
 
 // ── notifications ───────────────────────────────────────────────────────
 
-// Notifications the page may make, which the user has not allowed: each
-// fails as it is made, and asking for permission is denied.
+// The notifications the page makes, as Blink's Notification shows them:
+// each is loading until it shows, as PrepareShow and DidLoadResources
+// take it there, then showing, closing once close() asks for it, and
+// closed; one that may not show fires error. They show through the
+// browser's notifier, which fires their events; with none they show
+// nowhere, as on a system with no notification server, firing the
+// events such notifications fire, and a tag replaces a notification of
+// the page's alone.
 const notes = S.notes ??= new WeakMap();
+const noteStates = new WeakMap();
+const nowhere = new Map();
+const noteEvent = (n, st, kind) => {
+	switch (kind) {
+		case 'show':
+			if (st.state !== 'loading') return;
+			st.state = 'showing';
+			break;
+		case 'error':
+			st.state = 'closed';
+			break;
+		case 'close':
+			// Notification::OnClose
+			if (st.state !== 'showing' && st.state !== 'closing') return;
+			st.state = 'closed';
+			if (nowhere.get(notes.get(n).tag) === n) nowhere.delete(notes.get(n).tag);
+			break;
+		case 'click':
+			if (st.state === 'closed') return;
+	}
+	api.fireNative(n, new Event(kind));
+};
+// prepareShow shows notification n, as Notification::PrepareShow does,
+// if its origin may show notifications.
+const prepareShow = (n, st) => {
+	if (notifyPermission() !== 'granted') {
+		api.fireNative(n, new Event('error'));
+		return;
+	}
+	const d = notes.get(n);
+	if (!h.notifyState()[2]) {
+		// NotificationEventDispatcherImpl::RegisterNonPersistentNotificationListener
+		// closes the one of the tag first.
+		const old = d.tag && nowhere.get(d.tag);
+		if (old) noteEvent(old, noteStates.get(old), 'close');
+		if (d.tag) nowhere.set(d.tag, n);
+		noteEvent(n, st, 'show');
+		return;
+	}
+	st.id = h.notifyShow(JSON.stringify({ title: d.title, body: d.body, dir: d.dir, lang: d.lang, tag: d.tag, icon: d.icon,
+		badge: d.badge, image: d.image, silent: d.silent, requireInteraction: d.requireInteraction, timestamp: d.timestamp }),
+		kind => noteEvent(n, st, kind));
+};
 class Notification extends EventTarget {
 	constructor(title, options = {}) {
 		argsNeeded('Notification', 'constructor', 1, arguments.length);
@@ -2791,17 +2866,34 @@ class Notification extends EventTarget {
 			timestamp: o.timestamp === undefined ? Date.now() : Number(o.timestamp), renotify: !!o.renotify, silent: !!o.silent,
 			requireInteraction: !!o.requireInteraction, actions: Object.freeze([]),
 		});
-		if (notifications !== 'granted') task(() => api.fireNative(this, new Event('error')));
+		const st = { state: 'loading', id: 0 };
+		noteStates.set(this, st);
+		task(() => prepareShow(this, st));
 	}
-	static get permission() { return notifications; }
+	static get permission() { return notifyPermission(); }
 	static get maxActions() { return 2; }
+	// NotificationManager::RequestPermission: the user is asked while the
+	// permission is default, headless Chrome denying it, each status of it
+	// told what they decided before the promise settles.
 	static requestPermission(callback = undefined) {
-		if (notifications === 'default') notifications = 'denied';
-		const state = notifications;
-		if (typeof callback === 'function') task(() => callback(state));
-		return Promise.resolve(state);
+		const done = state => {
+			if (typeof callback === 'function') callback(state);
+			return state;
+		};
+		const state = notifyPermission();
+		if (state !== 'default') return new Promise(resolve => task(() => resolve(done(state))));
+		return new Promise(resolve => h.notifyAsk(s => {
+			for (const status of notifyStatuses) permissionChanged(status, s === 'default' ? 'prompt' : s);
+			resolve(done(s));
+		}));
 	}
-	close() {}
+	close() {
+		const st = noteStates.get(this);
+		if (st?.state !== 'showing') return;
+		st.state = 'closing';
+		if (st.id) h.notifyClose(st.id);
+		else task(() => noteEvent(this, st, 'close'));
+	}
 }
 for (const k of ['title', 'dir', 'lang', 'body', 'tag', 'icon', 'badge', 'image', 'data', 'vibrate', 'timestamp', 'renotify',
 	'silent', 'requireInteraction', 'actions'])
