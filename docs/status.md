@@ -107,7 +107,20 @@ a frame loads bypass the worker; navigation preload is never enabled; `clients.o
 `focus` and `navigate` are refused; a script unchanged for a day is not fetched past the HTTP
 cache when `updateViaCache` is `all`; and a module worker's imports are fetched as it runs, not
 checked at registration.
-Registrations have no push, notifications, background sync or background fetch.
+Registrations have no push, `showNotification` or `getNotifications`, background sync or background
+fetch.
+
+Notifications a page makes with `new Notification` show, and fire `show`, `click`, `close` and
+`error`, as Chrome 143's do, checked against Chrome run headless on a notification server of the
+test's own: through a `browser.Notifier`, else the tab's window where it shows the system's, as
+`host.Window` does, a tag's next notification taking the place of the one before across a
+context's pages, closing it first; with neither they show nowhere, firing the same events.
+`requestPermission` asks the notifier, which a `host.Window` asks with a question dialog and a
+desktop app grants its own origin; with none it denies, as headless Chrome does, and the decision
+is kept for the origin. What they lack: the persistent notifications of service workers, above,
+with their actions; `Notification` in workers; a click on one whose page is gone opens nothing,
+where Chrome opens a tab of its origin; SVG pictures are left out; and pictures are scaled with an
+area average where Chrome resamples them.
 
 Audio and video elements load and play as Chrome's do with `--mute-audio`. That covers the
 load and resource selection algorithms with `<source>` children; ready and network states;
@@ -732,6 +745,18 @@ posted to a worker or another page, or kept in IndexedDB, names nothing there, a
 Chrome would ask the user to allow is allowed to a page the user lately acted on, without a
 prompt. A program watching for file choosers fails the pickers, as DevTools' interception does;
 it cannot answer them.
+The system's notifications are, on Linux, the desktop's notification server's
+(`org.freedesktop.Notifications`), with the urgency, sound hint, timeout and body Chrome 143's
+`NotificationPlatformBridgeLinux` gives, the icon as `image-data` where Chrome writes a file, and
+no settings button; this is tested against a server of the test's own on a private bus. On Windows
+they are balloons of a notification-area icon, which Windows 10 and 11 show as toasts, one at a
+time, the next closing the one before, and timing out even when asked to stay, since a toast of
+the program's own needs an AppUserModelID and a Start menu shortcut a plain executable lacks; the
+test machines have no desktop session to show them in. On macOS they are the user notification
+center's, which only a program in an app bundle has; their pictures are attachments, and
+`requireInteraction` is the user's alert style. The center's authorization and categories are
+tested in a bundle on a machine with no one logged in, where it refuses them; a notification
+shown there and its click have not been seen.
 
 ### Memory and speed
 

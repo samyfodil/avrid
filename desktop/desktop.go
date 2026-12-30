@@ -126,6 +126,12 @@ type Options struct {
 	// prints its pages by its own means, such as the system's print
 	// dialog.
 	Printer browser.Printer
+	// Notifier shows the notifications the app's pages show, and asks
+	// whether their origins may, as browser.Options.Notifier has it: nil
+	// shows them as the system's, through package host, the app's own
+	// pages at Origin allowed without asking and others asked of the
+	// user, as host.RequestNotificationPermission asks.
+	Notifier browser.Notifier
 	// Menu is the menu bar of the app's windows: nil gives macOS's App,
 	// Edit and Window menus there, which a Mac app has, and none
 	// elsewhere; an empty one none. On macOS its first menu is the
@@ -400,6 +406,12 @@ func (a *App) tabOptions(w *Window) browser.Options {
 	}
 	if a.opt.Printer != nil && opt.Printer == nil {
 		opt.Printer = a.opt.Printer
+	}
+	if opt.Notifier == nil {
+		opt.Notifier = a.opt.Notifier
+	}
+	if a.native && opt.Notifier == nil {
+		opt.Notifier = systemNotifier{}
 	}
 	if fn := a.opt.OnPDF; fn != nil && opt.PDF == nil {
 		opt.PDF = func(u string, body []byte) bool { return fn(w.ctx, u, body) }

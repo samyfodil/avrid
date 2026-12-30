@@ -581,7 +581,13 @@ routes, extra headers and request events sit, so documents, subresources, `fetch
   with that error and leaves a `fetch` waiting.
 - `ContextOptions.Permissions` gives the pages permissions beyond those Chrome gives unasked, as
   Playwright's `permissions` does: `clipboard-read` lets their scripts read the clipboard, and
-  `navigator.permissions` and `Notification.permission` answer `granted` for each.
+  `navigator.permissions` and `Notification.permission` answer `granted` for each;
+  `notifications` lets them show notifications without asking.
+- `ContextOptions.Notifier` shows the pages' notifications and answers their
+  `requestPermission`, as `Options.Notifier` does, in a child process too. Without one,
+  notifications of a page `NewWindowPage` shows go to its window where it shows the system's,
+  and else show nowhere, firing their events as headless Chrome's do; a permission asked for is
+  denied.
 - `ContextOptions.Proxy` sends the context's requests through an HTTP or SOCKS5 proxy, loopback
   addresses too, as Playwright has Chrome do, but for the hosts its `Bypass` rules name. A proxy
   that asks for credentials in a 407 gets them, and from then on unasked; without them the

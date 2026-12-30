@@ -315,6 +315,20 @@ writing granted to a file saved or a folder picked to write in, and else to a pa
 acted on, as if they allowed Chrome's prompt; a writable stream's writes take the file's place as
 it closes, through a `.crswap` file beside it, as Chrome's do.
 
+A `browser.Options.Notifier` shows the notifications pages make with `new Notification`
+(`browser/notify.go`): its `Show` is handed a `window.Notification`, with an ID of the page's
+origin and its tag, or one of its own, its pictures loaded as an image is and scaled to fit
+Chrome's sizes, and a callback for the user's clicks and its close; `Close` closes one, and
+`RequestPermission` answers `Notification.requestPermission`. Without one, a tab whose window shows
+the system's notifications (`ShowNotification`, `CloseNotification` and
+`RequestNotificationPermission`, as `host.Window` has them) shows them there, and with neither
+they show nowhere, their events fired as headless Chrome fires them, the permission asked for
+denied. The events of a context's notifications go to the page that showed each, the one before
+of a tag closing as the next shows, as Chrome's `NotificationEventDispatcherImpl` has it. `host`
+shows them through the desktop's notification server over D-Bus on Linux, as balloons of a
+notification-area icon on Windows, and through the user notification center on macOS, for a
+program in an app bundle.
+
 ## Identity
 
 The browser identifies itself as Chrome 143 does on the platform it runs on, to servers and to
