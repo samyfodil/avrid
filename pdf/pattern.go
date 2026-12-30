@@ -109,8 +109,13 @@ func (r *renderer) paintTiling(s *Stream, full canvas.Matrix, cs *colorSpace, co
 		color = &c
 	}
 	cell := deviceBoxF(bbox, full)
-	cw, ch := ceilInt(cell.x1-cell.x0), ceilInt(cell.y1-cell.y0)
-	cw, ch = max(cw, 1), max(ch, 1)
+	cwf, chf := math.Ceil(cell.x1-cell.x0), math.Ceil(cell.y1-cell.y0)
+	// CPDF_RenderTiling::Draw draws nothing for a cell whose pixel count
+	// does not fit a 32-bit int, however small the area it fills.
+	if !(cwf < math.MaxInt32 && chf < math.MaxInt32) || max(chf, 1) > float64(math.MaxInt32/max(int(cwf), 1)) {
+		return
+	}
+	cw, ch := max(int(cwf), 1), max(int(chf), 1)
 	// The steps that reach the rectangle (in pattern space).
 	clip := deviceBoxF(rect{float64(x0), float64(y0), float64(x0 + w), float64(y0 + h)}, full.Inverse())
 	minCol, maxCol := math.Ceil((clip.x0-bbox.x1)/xs), math.Floor((clip.x1-bbox.x0)/xs)
@@ -138,6 +143,13 @@ func (r *renderer) paintTiling(s *Stream, full canvas.Matrix, cs *colorSpace, co
 		r.ops = sub.ops
 	}
 	if cw > w || ch > h || cw*ch > w*h {
+		if color != nil && cs != nil && cs.base != nil {
+			// Drawn as vectors, an uncolored cell takes the color the
+			// pattern was set with, the stroke's when stroking
+			// (CPDF_RenderStatus::CloneObjStates).
+			c := r.color(cs.base, comps, r.gs.fillA)
+			color = &c
+		}
 		for col := minCol; col <= maxCol; col++ {
 			for row := minRow; row <= maxRow; row++ {
 				if r.ops >= maxOps {
@@ -271,13 +283,6 @@ func deviceBoxF(b rect, m canvas.Matrix) rect {
 		out.x0, out.y0, out.x1, out.y1 = min(out.x0, x), min(out.y0, y), max(out.x1, x), max(out.y1, y)
 	}
 	return out
-}
-
-func ceilInt(v float64) int {
-	if !(v > 0) {
-		return 0
-	}
-	return int(math.Ceil(min(v, 1<<20)))
 }
 
 func floorDiv(a, b int) int {

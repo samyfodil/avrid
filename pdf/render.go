@@ -653,28 +653,47 @@ func (r *renderer) strokeBox(m canvas.Matrix) [4]int {
 // pattern painted through the stroke's outline, as PDFium's
 // CPDF_RenderStatus::ClipPattern clips it to the stroke.
 func (r *renderer) strokePattern(m canvas.Matrix) {
-	path := r.path
+	b, cl := r.strokeBox(m), r.gs.clip
+	bx0, by0 := max(b[0], cl[0]), max(b[1], cl[1])
+	bw, bh := min(b[2], cl[2])-bx0, min(b[3], cl[3])-by0
+	if bw <= 0 || bh <= 0 || bw*bh > maxLayerPixels {
+		return
+	}
+	s := canvas.NewSurface(r.mem, bw, bh)
+	defer s.Close()
+	c := canvas.NewContext(s, r.fc)
+	d := canvas.Matrix{1, 0, 0, 1, -float64(bx0), -float64(by0)}.Mul(m)
+	c.SetTransform(d[0], d[1], d[2], d[3], d[4], d[5])
+	r.strokeStyle(c, m)
+	c.SetStroke(canvas.Paint{Color: 0xff000000})
+	c.StrokePath(&r.path)
+	// The pattern is drawn over the stroke's own bounds, the clip box
+	// ClipPattern leaves, which decides how its cells are drawn.
+	pix, stride := s.Pix(), s.Stride()
+	tx0, ty0, tx1, ty1 := bw, bh, 0, 0
+	for y := range bh {
+		for x := range bw {
+			if pix[y*stride+4*x+3] != 0 {
+				tx0, ty0, tx1, ty1 = min(tx0, x), min(ty0, y), max(tx1, x+1), max(ty1, y+1)
+			}
+		}
+	}
+	if tx1 <= tx0 {
+		return
+	}
 	cover := func(x0, y0, w, h int) []byte {
-		s := canvas.NewSurface(r.mem, w, h)
-		defer s.Close()
-		c := canvas.NewContext(s, r.fc)
-		d := canvas.Matrix{1, 0, 0, 1, -float64(x0), -float64(y0)}.Mul(m)
-		c.SetTransform(d[0], d[1], d[2], d[3], d[4], d[5])
-		r.strokeStyle(c, m)
-		c.SetStroke(canvas.Paint{Color: 0xff000000})
-		c.StrokePath(&path)
 		ref := r.scratch.Alloc(uint32(w*h), 8)
 		out := r.scratch.Memory().Slice(ref, uint32(w*h))
-		pix, stride := s.Pix(), s.Stride()
 		for y := range h {
+			row := pix[(y0-by0+y)*stride+4*(x0-bx0):]
 			for x := range w {
-				out[y*w+x] = pix[y*stride+4*x+3]
+				out[y*w+x] = row[4*x+3]
 			}
 		}
 		return out
 	}
 	gs := r.gs
-	r.layerMask(r.strokeBox(m), nil, 1, gs.op, false, cover, func() {
+	r.layerMask([4]int{bx0 + tx0, by0 + ty0, bx0 + tx1, by0 + ty1}, nil, 1, gs.op, false, cover, func() {
 		cl := r.gs.clip
 		r.paintPattern(gs.strokePat, gs.strokeCS, gs.stroke, gs.strokeA, cl[0], cl[1], cl[2]-cl[0], cl[3]-cl[1])
 	})
