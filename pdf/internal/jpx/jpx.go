@@ -59,6 +59,9 @@ type Options struct {
 	// its palette, component mapping or channel definitions, as OpenJPEG's
 	// OPJ_DPARAMETERS_IGNORE_PCLR_CMAP_CDEF_FLAG does.
 	IgnorePalette bool
+	// Reduce drops that many of the highest resolutions, as OpenJPEG's
+	// cp_reduce: each halves the components' sizes.
+	Reduce int
 }
 
 var jp2Sig = []byte{0, 0, 0, 0x0c, 'j', 'P', ' ', ' ', 0x0d, 0x0a, 0x87, 0x0a}
@@ -76,6 +79,9 @@ func Decode(data []byte, opt Options) (img *Image, err error) {
 func decode(data []byte, opt Options) (img *Image, err error) {
 	if opt.Alloc == nil {
 		opt.Alloc = func(n int) []int32 { return make([]int32, n) }
+	}
+	if opt.Reduce < 0 || opt.Reduce > maxLevels {
+		return nil, errFormat
 	}
 	if opt.MaxSamples <= 0 {
 		opt.MaxSamples = 1 << 26

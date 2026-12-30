@@ -194,8 +194,8 @@ func (d *decoder) decode(cs []byte) ([]Component, error) {
 	}
 	d.out = make([]Component, len(d.comps))
 	for c, sc := range d.comps {
-		w := ceilDiv(d.x1, sc.dx) - ceilDiv(d.x0, sc.dx)
-		h := ceilDiv(d.y1, sc.dy) - ceilDiv(d.y0, sc.dy)
+		w := ceilDiv(ceilDiv(d.x1, sc.dx), 1<<d.opt.Reduce) - ceilDiv(ceilDiv(d.x0, sc.dx), 1<<d.opt.Reduce)
+		h := ceilDiv(ceilDiv(d.y1, sc.dy), 1<<d.opt.Reduce) - ceilDiv(ceilDiv(d.y0, sc.dy), 1<<d.opt.Reduce)
 		d.out[c] = Component{W: int(w), H: int(h), DX: int(sc.dx), DY: int(sc.dy), Prec: sc.prec, Signed: sc.signed}
 	}
 	for c := range d.out {

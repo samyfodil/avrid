@@ -12,6 +12,7 @@ import (
 type tcomp struct {
 	x0, y0, x1, y1 int64
 	cp             *compParams
+	top            int // the resolution decoded: all but Options.Reduce
 	res0           int // first of the component's resolutions in tileState.res
 }
 
@@ -126,6 +127,12 @@ func (d *decoder) setup(i int) error {
 			x1: ceilDiv(tx1, sc.dx), y1: ceilDiv(ty1, sc.dy),
 			cp: cp, res0: len(ts.res),
 		}
+		if d.opt.Reduce > cp.nl {
+			// OpenJPEG cannot drop more resolutions than a component has
+			// (opj_j2k_read_SPCod_SPCoc).
+			return errFormat
+		}
+		tc.top = cp.nl - d.opt.Reduce
 		ts.comps = append(ts.comps, tc)
 		for r := 0; r <= cp.nl; r++ {
 			if err := d.setupRes(c, r, tx0, ty0); err != nil {

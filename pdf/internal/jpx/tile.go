@@ -71,7 +71,7 @@ func (d *decoder) decodeComp(c int) error {
 	w := int(tc.x1 - tc.x0)
 	buf := ts.bufs[c]
 	ts.jobs = ts.jobs[:0]
-	for r := 0; r <= cp.nl; r++ {
+	for r := 0; r <= tc.top; r++ {
 		rs := &ts.res[tc.res0+r]
 		var lw, lh int
 		if r > 0 {
@@ -247,7 +247,9 @@ func (d *decoder) mct(tp *tileParams) {
 		return
 	}
 	c0, c1, c2 := &ts.comps[0], &ts.comps[1], &ts.comps[2]
-	if c0.x1-c0.x0 != c1.x1-c1.x0 || c0.x1-c0.x0 != c2.x1-c2.x0 || c0.y1-c0.y0 != c1.y1-c1.y0 || c0.y1-c0.y0 != c2.y1-c2.y0 {
+	r0, r1, r2 := ts.top(0), ts.top(1), ts.top(2)
+	if r0.x1-r0.x0 != r1.x1-r1.x0 || r0.x1-r0.x0 != r2.x1-r2.x0 || r0.y1-r0.y0 != r1.y1-r1.y0 || r0.y1-r0.y0 != r2.y1-r2.y0 ||
+		c0.x1-c0.x0 != c1.x1-c1.x0 || c0.x1-c0.x0 != c2.x1-c2.x0 {
 		return
 	}
 	if c0.cp.rev != c1.cp.rev || c0.cp.rev != c2.cp.rev {
@@ -281,10 +283,11 @@ func (d *decoder) output(c int) {
 	tc := &ts.comps[c]
 	sc := &d.comps[c]
 	oc := &d.out[c]
-	w := int(tc.x1 - tc.x0)
-	h := int(tc.y1 - tc.y0)
-	ox := int(tc.x0 - ceilDiv(d.x0, sc.dx))
-	oy := int(tc.y0 - ceilDiv(d.y0, sc.dy))
+	st := int(tc.x1 - tc.x0)
+	rs := ts.top(c)
+	w, h := int(rs.x1-rs.x0), int(rs.y1-rs.y0)
+	ox := int(rs.x0 - ceilDiv(ceilDiv(d.x0, sc.dx), 1<<d.opt.Reduce))
+	oy := int(rs.y0 - ceilDiv(ceilDiv(d.y0, sc.dy), 1<<d.opt.Reduce))
 	lo, hi := int32(0), int32(1)<<sc.prec-1
 	shift := int32(1) << (sc.prec - 1)
 	if sc.signed {
@@ -295,12 +298,12 @@ func (d *decoder) output(c int) {
 	for y := range h {
 		dst := oc.Data[(oy+y)*oc.W+ox : (oy+y)*oc.W+ox+w]
 		if tc.cp.rev {
-			for x, v := range buf[y*w : (y+1)*w] {
+			for x, v := range buf[y*st : y*st+w] {
 				dst[x] = max(lo, min(hi, v+shift))
 			}
 			continue
 		}
-		for x, f := range fbuf[y*w : (y+1)*w] {
+		for x, f := range fbuf[y*st : y*st+w] {
 			// Nearest, ties to even, as lrintf in opj_dc_level_shift_decode.
 			var v int32
 			switch {
@@ -314,4 +317,10 @@ func (d *decoder) output(c int) {
 			dst[x] = max(lo, min(hi, v+shift))
 		}
 	}
+}
+
+// top is the resolution of component c the tile is decoded to.
+func (ts *tileState) top(c int) *tres {
+	tc := &ts.comps[c]
+	return &ts.res[tc.res0+tc.top]
 }

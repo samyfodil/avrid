@@ -105,7 +105,7 @@ func inter97(t []float32, n, cas, g int) {
 // idwt inverts the transform of tile-component tc in buf, of stride st.
 func idwt[T sample](ts *tileState, buf []T, st int, tc *tcomp, inter func([]T, int, int, int)) {
 	var tmp []T
-	for r := 1; r <= tc.cp.nl; r++ {
+	for r := 1; r <= tc.top; r++ {
 		rs, lr := &ts.res[tc.res0+r], &ts.res[tc.res0+r-1]
 		w, h := int(rs.x1-rs.x0), int(rs.y1-rs.y0)
 		lw, lh := int(lr.x1-lr.x0), int(lr.y1-lr.y0)

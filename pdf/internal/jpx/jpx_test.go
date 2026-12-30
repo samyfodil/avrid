@@ -84,6 +84,37 @@ func TestReference(t *testing.T) {
 	}
 }
 
+// Decoded at reduced resolution, against opj_decompress -r.
+var reducedDecodes = []struct {
+	reduce    int
+	file, sum string
+}{
+	{1, "tiles_off.j2k", "946cb286e182f42b05382f42677f1b559b255b5da38282220cd891c113f8f0f8"},
+	{1, "rgb97.j2k", "7a9fd4b6b77af9791a4adb4364aa01c17be2f65a5ee8839222e3d38b3d3f5de6"},
+	{1, "sub_odd.j2k", "a8431560d8e30130faa9224c0b32adf61f6dce03d38ac741132a85597115afa6"},
+	{1, "poc.j2k", "8513e2febf94f140b62031475e678d9dd565f298236ce3627f49658a3cbd16e1"},
+	{1, "mode63_97.j2k", "7e4caeac92d575aea5e921a8789566b80b3d14e14e8a3ce1e14f126e75341a16"},
+	{2, "tiles_off.j2k", "d09be6a63075eb45c984b4dcedb97054bc6720d2b46830c89fb3b85e58f85722"},
+	{2, "rgb97.j2k", "b8e869463881d1803a4d3557e7f377cf28d93ceda8ea0ed88c5dc9a39da9d3c5"},
+}
+
+func TestReduce(t *testing.T) {
+	for _, tc := range reducedDecodes {
+		img, err := Decode(readTest(t, tc.file), Options{Reduce: tc.reduce})
+		if err != nil {
+			t.Errorf("%s: %v", tc.file, err)
+			continue
+		}
+		if got := sampleHash(img); got != tc.sum {
+			t.Errorf("%s reduced %d: samples differ from OpenJPEG's", tc.file, tc.reduce)
+		}
+	}
+	// More than the resolutions there are fails, as in OpenJPEG.
+	if _, err := Decode(readTest(t, "levels0.j2k"), Options{Reduce: 1}); err == nil {
+		t.Error("levels0.j2k decoded with a resolution dropped")
+	}
+}
+
 func readTest(t testing.TB, name string) []byte {
 	data, err := os.ReadFile(filepath.Join("testdata", name))
 	if err != nil {
