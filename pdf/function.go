@@ -2,7 +2,9 @@ package pdf
 
 import (
 	"math"
+	"slices"
 	"strconv"
+	"sync"
 )
 
 // A function maps inputs to outputs (§7.10): sampled (0), exponential
@@ -223,37 +225,53 @@ func clampTo(v, lo, hi float64) float64 {
 
 // eval applies f to in.
 func (f *function) eval(in []float64) []float64 {
+	sc := fnScratches.Get().(*fnScratch)
+	defer fnScratches.Put(sc)
+	return f.evalTo(nil, in, sc)
+}
+
+// fnScratch is working space functions are evaluated in, kept across
+// calls by a caller that evaluates many.
+type fnScratch struct {
+	x, st, in, out []float64
+}
+
+// fnScratches keeps working space for evaluations whose callers keep
+// none, such as a Separation space's colors.
+var fnScratches = sync.Pool{New: func() any { return new(fnScratch) }}
+
+// evalTo appends f's outputs for in to dst, working in sc.
+func (f *function) evalTo(dst, in []float64, sc *fnScratch) []float64 {
 	if f.kind == 'n' {
-		return []float64{1 - clamp01(in[0])}
+		return append(dst, 1-clamp01(in[0]))
 	}
 	if f.kind == 'a' {
-		out := make([]float64, 0, len(f.array))
 		for _, g := range f.array {
-			out = append(out, g.eval(in)...)
+			dst = g.evalTo(dst, in, sc)
 		}
-		return out
+		return dst
 	}
-	x := make([]float64, len(f.domain)/2)
-	for i := range x {
+	x := sc.x[:0]
+	for i := range len(f.domain) / 2 {
 		if i < len(in) {
-			x[i] = clampTo(in[i], f.domain[2*i], f.domain[2*i+1])
+			x = append(x, clampTo(in[i], f.domain[2*i], f.domain[2*i+1]))
 		} else {
-			x[i] = f.domain[2*i]
+			x = append(x, f.domain[2*i])
 		}
 	}
-	var out []float64
+	sc.x = x
+	start := len(dst)
 	switch f.kind {
 	case 0:
-		out = f.sampled(x)
+		dst = f.sampled(dst, x)
 	case 2:
-		out = make([]float64, len(f.c0))
 		p := math.Pow(x[0], f.n)
-		for i := range out {
+		for i := range f.c0 {
 			c1 := 0.0
 			if i < len(f.c1) {
 				c1 = f.c1[i]
 			}
-			out[i] = f.c0[i] + p*(c1-f.c0[i])
+			dst = append(dst, f.c0[i]+p*(c1-f.c0[i]))
 		}
 	case 3:
 		k := 0
@@ -272,25 +290,27 @@ func (f *function) eval(in []float64) []float64 {
 		if hi > lo {
 			t = e0 + (x[0]-lo)*(e1-e0)/(hi-lo)
 		}
-		out = f.fns[k].eval([]float64{t})
+		sc.in = append(sc.in[:0], t)
+		dst = f.fns[k].evalTo(dst, sc.in, sc)
 	case 4:
-		st := make([]float64, 0, 32)
-		st = append(st, x...)
+		st := append(sc.st[:0], x...)
 		st, _ = psRun(f.ops, st, 0)
-		out = st
-		if n := len(f.rng) / 2; len(out) > n && n > 0 {
-			out = out[len(out)-n:]
+		sc.st = st
+		if n := len(f.rng) / 2; len(st) > n && n > 0 {
+			st = st[len(st)-n:]
 		}
+		dst = append(dst, st...)
 	}
+	out := dst[start:]
 	for i := range out {
 		if 2*i+1 < len(f.rng) {
 			out[i] = clampTo(out[i], f.rng[2*i], f.rng[2*i+1])
 		}
 	}
-	return out
+	return dst
 }
 
-func (f *function) sampled(x []float64) []float64 {
+func (f *function) sampled(dst, x []float64) []float64 {
 	m := len(x)
 	nout := len(f.rng) / 2
 	// CPDF_SampledFunc::v_Call: the sample below each input's encoded
@@ -329,7 +349,6 @@ func (f *function) sampled(x []float64) []float64 {
 		}
 		return float32(v)
 	}
-	out := make([]float64, nout)
 	smax := float32(math.Pow(2, float64(f.bps)) - 1)
 	for j := range nout {
 		sample := at(pos, j)
@@ -343,9 +362,9 @@ func (f *function) sampled(x []float64) []float64 {
 				v += (enc[i] - float32(idx[i])) * (at(pos+block[i], j) - sample)
 			}
 		}
-		out[j] = float64(interp(v, 0, smax, float32(f.decode[2*j]), float32(f.decode[2*j+1])))
+		dst = append(dst, float64(interp(v, 0, smax, float32(f.decode[2*j]), float32(f.decode[2*j+1]))))
 	}
-	return out
+	return dst
 }
 
 // psRun runs PostScript calculator ops on stack st (§7.10.5).
@@ -482,8 +501,10 @@ func psRun(ops []psOp, st []float64, depth int) ([]float64, bool) {
 			}
 			s := st[len(st)-n:]
 			j = ((j % n) + n) % n
-			r := append(append([]float64{}, s[n-j:]...), s[:n-j]...)
-			copy(s, r)
+			// Rotated by j toward the top, in place: three reversals.
+			slices.Reverse(s)
+			slices.Reverse(s[:j])
+			slices.Reverse(s[j:])
 		case "eq":
 			st = append(st, b2f(pop() == pop()))
 		case "ne":

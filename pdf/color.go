@@ -244,7 +244,11 @@ func (cs *colorSpace) rgb(v []float64) (r, g, b float64) {
 			x := 1 - clamp01(at(0))
 			return x, x, x
 		}
-		return cs.base.rgb(cs.fn.eval(v))
+		sc := fnScratches.Get().(*fnScratch)
+		sc.out = cs.fn.evalTo(sc.out[:0], v, sc)
+		r, g, b = cs.base.rgb(sc.out)
+		fnScratches.Put(sc)
+		return r, g, b
 	}
 	return 0, 0, 0
 }

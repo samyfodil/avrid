@@ -107,13 +107,13 @@ func (d *Document) loadShading(o Object) *shading {
 }
 
 // color is the color of components (or function input) v, straight.
-func (sh *shading) color(v []float64) (r, g, b float64) {
+func (sh *shading) color(v []float64, sc *fnScratch, out *[]float64) (r, g, b float64) {
 	if len(sh.fns) > 0 {
-		var out []float64
+		o := (*out)[:0]
 		for _, f := range sh.fns {
-			out = append(out, f.eval(v)...)
+			o = f.evalTo(o, v, sc)
 		}
-		v = out
+		*out, v = o, o
 	}
 	if len(v) < sh.cs.n {
 		return 0, 0, 0
@@ -126,9 +126,12 @@ func (sh *shading) color(v []float64) (r, g, b float64) {
 // GetShadingSteps does: premultiplied, under alpha.
 func (sh *shading) steps(t0, t1, alpha float64) *[kShadingSteps][4]byte {
 	var lut [kShadingSteps][4]byte
+	var sc fnScratch
+	var in [1]float64
+	var out []float64
 	for i := range lut {
-		t := t0 + (t1-t0)*float64(i)/(kShadingSteps-1)
-		r, g, b := sh.color([]float64{t})
+		in[0] = t0 + (t1-t0)*float64(i)/(kShadingSteps-1)
+		r, g, b := sh.color(in[:], &sc, &out)
 		lut[i] = premul(r, g, b, alpha)
 	}
 	return &lut
@@ -182,11 +185,14 @@ func (r *renderer) paintShading(sh *shading, m canvas.Matrix, x0, y0, w, h int, 
 		}
 		n := max(2, min(256, int(ext)+1))
 		grid := make([][4]byte, n*n)
+		var sc fnScratch
+		var in [2]float64
+		var out []float64
 		for j := range n {
 			for i := range n {
-				x := dom[0] + (dom[1]-dom[0])*float64(i)/float64(n-1)
-				y := dom[2] + (dom[3]-dom[2])*float64(j)/float64(n-1)
-				cr, cg, cb := sh.color([]float64{x, y})
+				in[0] = dom[0] + (dom[1]-dom[0])*float64(i)/float64(n-1)
+				in[1] = dom[2] + (dom[3]-dom[2])*float64(j)/float64(n-1)
+				cr, cg, cb := sh.color(in[:], &sc, &out)
 				grid[j*n+i] = premul(cr, cg, cb, alpha)
 			}
 		}
