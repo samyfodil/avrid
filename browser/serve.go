@@ -97,6 +97,9 @@ type server struct {
 	// number, socket the last number given.
 	sockets map[uint64]*mockSocket
 	socket  uint64
+	// notes shows the pages' notifications through the parent's
+	// Notifier, if it has one.
+	notes *askedNotifier
 
 	net serverNet
 
@@ -237,6 +240,10 @@ func (s *server) Open(ctx context.Context, req *connect.Request[browserv1.OpenRe
 	}
 	if m.Drag {
 		opt.Drag = askedDrag{s}
+	}
+	if m.Notifier {
+		s.notes = &askedNotifier{s: s}
+		opt.Notifier = s.notes
 	}
 	if m.Fetch {
 		opt.Fetch = func(r *Request) ([]byte, error) {

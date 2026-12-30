@@ -138,7 +138,7 @@ func (ch *child) open() error {
 	req := &browserv1.OpenRequest{Width: int32(o.Width), Height: int32(o.Height), UserAgent: o.UserAgent, Languages: o.Languages,
 		Dark: o.Dark, MaxMemory: int64(o.MaxMemory), ScriptTimeout: int64(o.ScriptTimeout), Files: int32(o.Files),
 		CjkRegular: o.CJKFonts[0], CjkBold: o.CJKFonts[1], EmojiFont: o.EmojiFont, Navigation: o.Navigation != nil, Fetch: o.Fetch != nil,
-		Drag: o.Drag != nil, NavigationTimeout: int64(o.NavigationTimeout), ActionTimeout: int64(o.ActionTimeout), HangMargin: int64(hangMargin),
+		Drag: o.Drag != nil, Notifier: o.Notifier != nil, NavigationTimeout: int64(o.NavigationTimeout), ActionTimeout: int64(o.ActionTimeout), HangMargin: int64(hangMargin),
 		TestIdAttribute: o.TestIDAttribute, StorageState: stateWire(o.StorageState), Permissions: o.Permissions}
 	if c := o.HTTPCredentials; c != nil {
 		req.HttpCredentials = &browserv1.HTTPCredentials{Username: c.Username, Password: c.Password, Origin: c.Origin}
@@ -268,6 +268,8 @@ func (ch *child) handle(p *Page, ev *browserv1.EventsResponse) {
 			}
 			ch.answer(&browserv1.EventsRequest{QuestionId: ev.QuestionId, Answer: &browserv1.EventsRequest_DragOut{DragOut: a}})
 		}()
+	case *browserv1.EventsResponse_NotificationShow, *browserv1.EventsResponse_NotificationClose, *browserv1.EventsResponse_NotificationPermission:
+		go ch.notification(ev)
 	case *browserv1.EventsResponse_Route:
 		go ch.routed(p, ev, e.Route)
 	case *browserv1.EventsResponse_Net:

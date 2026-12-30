@@ -145,6 +145,9 @@ const (
 	ContextServiceCancelDownloadProcedure = "/avrid.browser.v1.ContextService/CancelDownload"
 	// ContextServiceClockProcedure is the fully-qualified name of the ContextService's Clock RPC.
 	ContextServiceClockProcedure = "/avrid.browser.v1.ContextService/Clock"
+	// ContextServiceNotificationEventProcedure is the fully-qualified name of the ContextService's
+	// NotificationEvent RPC.
+	ContextServiceNotificationEventProcedure = "/avrid.browser.v1.ContextService/NotificationEvent"
 )
 
 // ContextServiceClient is a client for the avrid.browser.v1.ContextService service.
@@ -214,6 +217,9 @@ type ContextServiceClient interface {
 	CancelDownload(context.Context, *connect.Request[v1.CancelDownloadRequest]) (*connect.Response[v1.CancelDownloadResponse], error)
 	// Clock makes a call on the context's clock.
 	Clock(context.Context, *connect.Request[v1.ClockRequest]) (*connect.Response[v1.ClockResponse], error)
+	// NotificationEvent reports what the user did with the notification
+	// a NotificationShow question showed.
+	NotificationEvent(context.Context, *connect.Request[v1.NotificationEventRequest]) (*connect.Response[v1.NotificationEventResponse], error)
 }
 
 // NewContextServiceClient constructs a client for the avrid.browser.v1.ContextService service. By
@@ -497,6 +503,12 @@ func NewContextServiceClient(httpClient connect.HTTPClient, baseURL string, opts
 			connect.WithSchema(contextServiceMethods.ByName("Clock")),
 			connect.WithClientOptions(opts...),
 		),
+		notificationEvent: connect.NewClient[v1.NotificationEventRequest, v1.NotificationEventResponse](
+			httpClient,
+			baseURL+ContextServiceNotificationEventProcedure,
+			connect.WithSchema(contextServiceMethods.ByName("NotificationEvent")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
@@ -547,6 +559,7 @@ type contextServiceClient struct {
 	watchDownloads      *connect.Client[v1.WatchDownloadsRequest, v1.WatchDownloadsResponse]
 	cancelDownload      *connect.Client[v1.CancelDownloadRequest, v1.CancelDownloadResponse]
 	clock               *connect.Client[v1.ClockRequest, v1.ClockResponse]
+	notificationEvent   *connect.Client[v1.NotificationEventRequest, v1.NotificationEventResponse]
 }
 
 // Open calls avrid.browser.v1.ContextService.Open.
@@ -774,6 +787,11 @@ func (c *contextServiceClient) Clock(ctx context.Context, req *connect.Request[v
 	return c.clock.CallUnary(ctx, req)
 }
 
+// NotificationEvent calls avrid.browser.v1.ContextService.NotificationEvent.
+func (c *contextServiceClient) NotificationEvent(ctx context.Context, req *connect.Request[v1.NotificationEventRequest]) (*connect.Response[v1.NotificationEventResponse], error) {
+	return c.notificationEvent.CallUnary(ctx, req)
+}
+
 // ContextServiceHandler is an implementation of the avrid.browser.v1.ContextService service.
 type ContextServiceHandler interface {
 	// Open sets the context up. The parent calls it first, once.
@@ -841,6 +859,9 @@ type ContextServiceHandler interface {
 	CancelDownload(context.Context, *connect.Request[v1.CancelDownloadRequest]) (*connect.Response[v1.CancelDownloadResponse], error)
 	// Clock makes a call on the context's clock.
 	Clock(context.Context, *connect.Request[v1.ClockRequest]) (*connect.Response[v1.ClockResponse], error)
+	// NotificationEvent reports what the user did with the notification
+	// a NotificationShow question showed.
+	NotificationEvent(context.Context, *connect.Request[v1.NotificationEventRequest]) (*connect.Response[v1.NotificationEventResponse], error)
 }
 
 // NewContextServiceHandler builds an HTTP handler from the service implementation. It returns the
@@ -1120,6 +1141,12 @@ func NewContextServiceHandler(svc ContextServiceHandler, opts ...connect.Handler
 		connect.WithSchema(contextServiceMethods.ByName("Clock")),
 		connect.WithHandlerOptions(opts...),
 	)
+	contextServiceNotificationEventHandler := connect.NewUnaryHandler(
+		ContextServiceNotificationEventProcedure,
+		svc.NotificationEvent,
+		connect.WithSchema(contextServiceMethods.ByName("NotificationEvent")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/avrid.browser.v1.ContextService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case ContextServiceOpenProcedure:
@@ -1212,6 +1239,8 @@ func NewContextServiceHandler(svc ContextServiceHandler, opts ...connect.Handler
 			contextServiceCancelDownloadHandler.ServeHTTP(w, r)
 		case ContextServiceClockProcedure:
 			contextServiceClockHandler.ServeHTTP(w, r)
+		case ContextServiceNotificationEventProcedure:
+			contextServiceNotificationEventHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -1399,4 +1428,8 @@ func (UnimplementedContextServiceHandler) CancelDownload(context.Context, *conne
 
 func (UnimplementedContextServiceHandler) Clock(context.Context, *connect.Request[v1.ClockRequest]) (*connect.Response[v1.ClockResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("avrid.browser.v1.ContextService.Clock is not implemented"))
+}
+
+func (UnimplementedContextServiceHandler) NotificationEvent(context.Context, *connect.Request[v1.NotificationEventRequest]) (*connect.Response[v1.NotificationEventResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("avrid.browser.v1.ContextService.NotificationEvent is not implemented"))
 }

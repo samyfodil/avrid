@@ -124,6 +124,12 @@ type Options struct {
 	// host.Window does, and leaves file inputs without files where it
 	// does not.
 	Picker FilePicker
+	// Notifier shows the notifications pages show, and asks the user
+	// whether their origins may; nil has the tab's window show them where
+	// it shows the system's, as host.Window does, and where it does not
+	// shows them nowhere, firing their events as headless Chrome does,
+	// those asked for being denied.
+	Notifier Notifier
 	// Drag takes the drags the mouse takes out of the page, as a window
 	// system takes them to other programs; nil hands them to the window,
 	// where it takes them, as host.Window does, and keeps them in the
@@ -164,7 +170,8 @@ type Options struct {
 	// the one the environment names.
 	Proxy *Proxy
 	// Permissions are the permissions pages have, as js.Options has them:
-	// "clipboard-read" lets their scripts read the clipboard.
+	// "clipboard-read" lets their scripts read the clipboard, and
+	// "notifications" show notifications without asking.
 	Permissions []string
 	// SecureOrigins are origins whose pages are secure contexts though
 	// they are not on https or the local host, as js.Options has them.
@@ -222,6 +229,9 @@ type Options struct {
 	// missingIcons are the favicons the tab shares with the other pages of
 	// its browser that there are none of; nil gives it its own.
 	missingIcons *missingIcons
+	// notices are the notifications the tab's pages show, which it
+	// shares with the other pages of its context; nil gives it its own.
+	notices *notices
 	// blankEntry is set for a page whose about:blank is an entry of its
 	// session history, as Playwright has Chrome open a page; otherwise
 	// the first page takes the blank one's place.
@@ -374,6 +384,9 @@ type Tab struct {
 	// them on picked.
 	picking bool
 	picked  chan picked
+	// noteOrder is closed once the last notification the tab's pages
+	// made is shown, or failed to be.
+	noteOrder chan struct{}
 	// dragPaths are the paths of the files dragged over the window, as
 	// dragFiles shows them to the page.
 	dragPaths []string
@@ -438,7 +451,7 @@ func New(win Window, opt Options) (*Tab, error) {
 // preflights, as a browser's windows share them, and opt's other options.
 // Windows runs several on one goroutine.
 func (b *Tab) NewTab(win Window, opt Options) (*Tab, error) {
-	opt.Clipboard, opt.httpCache, opt.preflights = b.opt.Clipboard, b.opt.httpCache, b.gate.preflights
+	opt.Clipboard, opt.httpCache, opt.preflights, opt.notices = b.opt.Clipboard, b.opt.httpCache, b.gate.preflights, b.notices()
 	return newTab(win, opt, b.cookies, b.origins)
 }
 

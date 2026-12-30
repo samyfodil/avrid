@@ -560,6 +560,9 @@ func (b *Tab) start(to navigation, from string) {
 			}
 		},
 		Pick: b.fsPick}
+	if nf := b.notifier(); nf != nil {
+		opt.Notify, opt.NotifyPermission = b.notify(nf), b.notifyPermission(nf)
+	}
 	mocked := b.opt.socketsRouted != nil && b.opt.socketsRouted()
 	opt.Socket = func(ctx context.Context, req *js.SocketRequest) (js.Socket, error) {
 		if own := b.opt.Socket; own != nil {

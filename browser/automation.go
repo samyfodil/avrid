@@ -76,7 +76,7 @@ func (b *Browser) NewContext(opt ContextOptions) (*Context, error) {
 	}
 	c := &Context{b: b, opt: opt, pages: map[*Page]bool{}}
 	if !b.opt.Process {
-		c.jar, c.origins, c.cache, c.clip, c.preflights = cookies.New(), js.NewOrigins(), newHTTPCache(), js.NewClipboard(), &preflights{}
+		c.jar, c.origins, c.cache, c.clip, c.preflights, c.notes = cookies.New(), js.NewOrigins(), newHTTPCache(), js.NewClipboard(), &preflights{}, &notices{}
 		if err := c.restore(opt.StorageState); err != nil {
 			return nil, err
 		}
@@ -136,6 +136,11 @@ type ContextOptions struct {
 	// Drag takes the drags the mouse takes out of the pages, as
 	// Options.Drag does: nil keeps them in the page.
 	Drag Dragger
+	// Notifier shows the pages' notifications and asks whether their
+	// origins may, as Options.Notifier does: nil shows them in the window
+	// of a page NewWindowPage made, where it shows them, and else
+	// nowhere, those asked for being denied.
+	Notifier Notifier
 	// Fetch, if not nil, answers the pages' requests in place of the
 	// network, as Options.Fetch does.
 	Fetch func(*Request) ([]byte, error)
@@ -169,6 +174,8 @@ type Context struct {
 	// preflights are the answers to CORS preflights the context's pages
 	// share, as Chrome's profile network context does.
 	preflights *preflights
+	// notes are the notifications the context's pages show.
+	notes *notices
 	// child is the process the context runs in, if it runs in one.
 	child *child
 
@@ -277,7 +284,7 @@ func (c *Context) tabOptions(p *Page) Options {
 		ScriptTimeout: o.ScriptTimeout, Files: o.Files, CJKFonts: o.CJKFonts, EmojiFont: o.EmojiFont, Navigation: o.Navigation,
 		Drag: o.Drag, Console: p.consoled, Error: p.failed, Dialog: p.asked, InitScripts: slices.Clone(c.inits),
 		HTTPCredentials: o.HTTPCredentials, Proxy: o.Proxy, intercept: p.intercept, routed: p.routed, socketsRouted: p.socketsRouted, socketRoute: p.socketRoute, observe: p.observe, watched: p.watched, chooser: p.fileChooser, chooserOn: p.choosers.active, download: p.downloaded, clock: c.startClock,
-		httpCache: c.cache, preflights: c.preflights, missingIcons: c.b.icons, Clipboard: c.clip, Permissions: o.Permissions, blankEntry: true}
+		httpCache: c.cache, preflights: c.preflights, missingIcons: c.b.icons, Clipboard: c.clip, Permissions: o.Permissions, Notifier: o.Notifier, notices: c.notes, blankEntry: true}
 }
 
 // AddInitScript adds src to the scripts run first in each document each

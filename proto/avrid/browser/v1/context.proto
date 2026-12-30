@@ -75,6 +75,9 @@ service ContextService {
   rpc CancelDownload(CancelDownloadRequest) returns (CancelDownloadResponse);
   // Clock makes a call on the context's clock.
   rpc Clock(ClockRequest) returns (ClockResponse);
+  // NotificationEvent reports what the user did with the notification
+  // a NotificationShow question showed.
+  rpc NotificationEvent(NotificationEventRequest) returns (NotificationEventResponse);
 }
 
 // OpenRequest is browser.ContextOptions. Durations are in nanoseconds.
@@ -110,6 +113,10 @@ message OpenRequest {
   // drag has the drags the mouse takes out of the pages asked of the
   // parent, as DragOut questions.
   bool drag = 22;
+  // notifier has the pages' notifications shown by the parent's
+  // Notifier, as NotificationShow, NotificationClose and
+  // NotificationPermission events.
+  bool notifier = 23;
 }
 
 message HTTPCredentials {
@@ -137,8 +144,72 @@ message EventsRequest {
     FetchAnswer fetch = 4;
     RouteAnswer route = 5;
     DragOutAnswer drag_out = 6;
+    NotificationShowAnswer notification_show = 7;
+    NotificationPermissionAnswer notification_permission = 8;
   }
 }
+
+// NotificationShow asks the parent's Notifier to show a notification, as
+// window.Notification has it, the time in ms since the Unix epoch; the
+// parent reports what happens to it with NotificationEvent calls naming
+// key.
+message NotificationShow {
+  uint64 key = 1;
+  string id = 2;
+  string title = 3;
+  string body = 4;
+  string dir = 5;
+  string lang = 6;
+  string origin = 7;
+  Picture icon = 8;
+  Picture badge = 9;
+  Picture image = 10;
+  bool silent = 11;
+  bool require_interaction = 12;
+  int64 timestamp = 13;
+}
+
+// Picture is an image of width×height non-premultiplied RGBA pixels, row
+// after row.
+message Picture {
+  int32 width = 1;
+  int32 height = 2;
+  bytes pix = 3;
+}
+
+// NotificationShowAnswer is the error showing a notification failed with,
+// empty if it showed.
+message NotificationShowAnswer {
+  string error = 1;
+}
+
+// NotificationClose has the parent's Notifier close the notification of
+// id.
+message NotificationClose {
+  string id = 1;
+}
+
+// NotificationPermission asks the parent's Notifier whether origin may
+// show notifications.
+message NotificationPermission {
+  string origin = 1;
+}
+
+// NotificationPermissionAnswer is what the user decided, "granted",
+// "denied" or "default", and the error asking failed with, if it did.
+message NotificationPermissionAnswer {
+  string state = 1;
+  string error = 2;
+}
+
+// NotificationEventRequest is the user clicking, kind 1, or the closing,
+// kind 2, of the notification NotificationShow showed with key.
+message NotificationEventRequest {
+  uint64 key = 1;
+  int32 kind = 2;
+}
+
+message NotificationEventResponse {}
 
 // DragOut is a drag the mouse took out of a page: what it carries and
 // the operations its source allows, as effectAllowed names them.
@@ -212,6 +283,9 @@ message EventsResponse {
     PageClosed page_closed = 21;
     Download download = 22;
     DragOut drag_out = 23;
+    NotificationShow notification_show = 24;
+    NotificationClose notification_close = 25;
+    NotificationPermission notification_permission = 26;
   }
 }
 
