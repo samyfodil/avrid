@@ -503,8 +503,14 @@ no `@media print` rules: a program prints by its own means, a screenshot for one
   knockout groups are drawn as other groups, as PDFium draws them; not yet JPEG 2000, CCITT or
   JBIG2 images. Upright rectangles are filled and clipped in whole pixels as PDFium snaps them.
   Annotations are drawn from their normal appearances, form fields tinted as
-  Chrome's viewer tints them; an annotation without an appearance stream is not drawn, where
-  PDFium makes one for some kinds, and fields are not editable. A page's text (`Text`) comes
+  Chrome's viewer tints them. An annotation without an appearance stream gets the one PDFium
+  makes: squares, circles, text markup, ink, notes and free text as CPDF_GenerateAP draws
+  them, and form fields (text, comb, check box, radio button, combo box, list box and push
+  button, with their borders and backgrounds) as Chrome's form filler draws them, also when the
+  form asks for all of them to be remade. Their text is laid out by avrid's own, simpler layout:
+  no bidirectional text, Latin line breaking, and a character the field's font lacks drawn in
+  Helvetica or dropped, where PDFium picks a system font; a push button's icon is not drawn.
+  Fields are not editable. A page's text (`Text`) comes
   from ToUnicode CMaps, glyph names and Unicode-coded CMaps, with each character's box; the
   predefined CJK CMaps other than the Unicode ones are not read (PDFium has their tables), so
   their codes are read as two-byte CIDs, and a font's CIDs are not turned into text by its

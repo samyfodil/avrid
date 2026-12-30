@@ -337,14 +337,7 @@ func (t *vtext) layout(text []rune) {
 	case 1:
 		dy = (t.plate.y1 - t.plate.y0 - t.contentH) / 2
 	}
-	// The edit box scrolls to show the first line's start (CPWL_EditImpl::
-	// ScrollToCaret, the caret at the text's start).
-	dx := 0.0
-	if len(t.lines) > 0 && t.lines[0].x < t.plate.x0 {
-		dx = t.plate.x0 - t.lines[0].x
-	}
 	for i := range t.lines {
-		t.lines[i].x += dx
 		t.lines[i].y -= dy
 	}
 }

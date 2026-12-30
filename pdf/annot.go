@@ -22,7 +22,8 @@ const (
 // Chrome's viewer has PDFium draw them: FPDF_RenderPageBitmap draws the
 // normal appearances of all but form fields (CPDF_AnnotList, which skips
 // the file's popups and makes markup ones that have none, see markup),
-// then FPDF_FFLDraw the form fields', each tinted after it.
+// then FPDF_FFLDraw the form fields', made for those that need it (see
+// widget), each that can be filled in tinted after it.
 func (r *renderer) annotations(i int) {
 	d := r.d
 	annots, _ := d.resolve(d.pages[i]["Annots"]).(Array)
@@ -56,6 +57,12 @@ func (r *renderer) annotations(i int) {
 			if int(flags)&hide != 0 {
 				continue
 			}
+			var f *field
+			if widget {
+				if f = d.control(a); f == nil {
+					continue
+				}
+			}
 			var s *Stream
 			var rc rect
 			if g := gen.ap[k]; g != nil {
@@ -67,7 +74,7 @@ func (r *renderer) annotations(i int) {
 			if s != nil && ok {
 				r.appearance(s, rc)
 			}
-			if widget && form {
+			if widget && form && f.shaded() {
 				if rc, ok := d.rectOf(a["Rect"]); ok {
 					r.highlight(rc)
 				}
@@ -187,8 +194,13 @@ func (d *Document) generated(i int, fc *font.Cache) *pageAP {
 		if !ok {
 			continue
 		}
-		sub, _ := d.resolve(a["Subtype"]).(Name)
-		if ap := g.markup(a, sub); ap != nil {
+		var ap *genAP
+		if sub, _ := d.resolve(a["Subtype"]).(Name); sub == "Widget" {
+			ap = g.widget(a, o)
+		} else {
+			ap = g.markup(a, sub)
+		}
+		if ap != nil {
 			p.ap[k] = ap
 			p.size += len(ap.s.Raw)
 		}

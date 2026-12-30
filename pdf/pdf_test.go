@@ -228,6 +228,27 @@ func TestMarkupAppearances(t *testing.T) {
 	}
 }
 
+// TestFieldAppearances draws form fields that have no appearance stream
+// as Chrome's form filler makes them: text fields on one line, wrapped,
+// in comb cells, hidden and turned; check boxes and radio buttons in
+// each style; a combo box, a list box and a push button; and no field
+// for a widget without a name.
+func TestFieldAppearances(t *testing.T) {
+	b, err := os.ReadFile("testdata/formgen.pdf")
+	if err != nil {
+		t.Fatal(err)
+	}
+	img := render(t, b, 0, 96.0/72)
+	if out := os.Getenv("ZZ_OUT"); out != "" {
+		writePNG(out+"formgen.pdf.png", img)
+	}
+	near, far := chromeDiff(t, img, "chrome-formgen.png")
+	t.Logf("%.1f%% within 8 levels of Chrome's, %.2f%% more than 64 off", 100*near, 100*far)
+	if near < 0.96 || far > 0.003 {
+		t.Errorf("%.1f%% within 8 levels of Chrome's, %.2f%% more than 64 off: want 96%% and at most 0.3%%", 100*near, 100*far)
+	}
+}
+
 // TestText reads pages' text: from glyph names (built-in, custom and
 // Differences encodings, Greek and the Symbol font's), from ToUnicode
 // CMaps (bfchar, bfrange with array, ligature and surrogate targets)
@@ -291,7 +312,7 @@ func TestText(t *testing.T) {
 // FuzzOpen opens and draws what it is given, which must not panic, hang
 // or use memory past its limits.
 func FuzzOpen(f *testing.F) {
-	for _, name := range []string{"hello.pdf", "objstm.pdf", "sample.pdf", "encrypted.pdf", "t1.pdf", "type1c.pdf", "cidcff.pdf", "cmap.pdf", "shade.pdf", "annot.pdf"} {
+	for _, name := range []string{"hello.pdf", "objstm.pdf", "sample.pdf", "encrypted.pdf", "t1.pdf", "type1c.pdf", "cidcff.pdf", "cmap.pdf", "shade.pdf", "annot.pdf", "annotgen.pdf", "formgen.pdf"} {
 		b, err := os.ReadFile("testdata/" + name)
 		if err != nil {
 			f.Fatal(err)
