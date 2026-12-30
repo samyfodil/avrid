@@ -65,7 +65,7 @@ func (r *renderer) annotations(i int) {
 			}
 			var s *Stream
 			var rc rect
-			if g := gen.ap[k]; g != nil {
+			if g := gen.ap[k]; g != nil && !(widget && r.focused(a)) {
 				s, rc, ok = g.s, g.rect, true
 			} else {
 				s = d.normalAppearance(a)
@@ -215,4 +215,11 @@ func (d *Document) generated(i int, fc *font.Cache) *pageAP {
 	d.genAP[i] = p
 	d.genSize += p.size
 	return p
+}
+
+// focused reports whether widget a is the one the form filler is
+// editing, which is drawn from the appearance it is given.
+func (r *renderer) focused(a Dict) bool {
+	rc, ok := r.d.rectOf(a["Rect"])
+	return ok && r.focus == [4]float64{rc.x0, rc.y0, rc.x1, rc.y1}
 }

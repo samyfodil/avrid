@@ -51,6 +51,10 @@ type pdfPatch struct {
 	num   int
 	obj   pdf.Object
 	reset bool
+	// over sets page's overlays.
+	over     bool
+	page     int
+	overlays []pdf.Overlay
 }
 
 // pdfDone is a job drawn: its pixels, w×h rows of RGBA.
@@ -180,6 +184,7 @@ func (r *pdfRenderer) run() {
 		return
 	}
 	defer mem.Close()
+	over := map[int][]pdf.Overlay{}
 	doc, err := openPDF(r.file, r.pw)
 	var s *canvas.Surface
 	for {
@@ -207,6 +212,10 @@ func (r *pdfRenderer) run() {
 
 		if doc != nil {
 			for _, p := range patches {
+				if p.over {
+					over[p.page] = p.overlays
+					continue
+				}
 				if p.reset {
 					doc.ResetObject(p.num)
 				} else {
@@ -222,7 +231,7 @@ func (r *pdfRenderer) run() {
 				s.Resize(j.w, j.h)
 			}
 			if s.W == j.w && s.H == j.h {
-				v := pdf.View{Rotate: j.rot, X: float64(j.x), Y: float64(j.y), W: j.pw, H: j.ph, NoAnnotations: j.noAnnots, Focus: j.focus}
+				v := pdf.View{Rotate: j.rot, X: float64(j.x), Y: float64(j.y), W: j.pw, H: j.ph, NoAnnotations: j.noAnnots, Focus: j.focus, Overlays: over[j.page]}
 				if j.thumb {
 					v = pdf.View{Scale: j.scale, Rotate: j.rot, NoAnnotations: j.noAnnots}
 				}

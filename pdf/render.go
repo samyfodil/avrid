@@ -109,8 +109,20 @@ type View struct {
 	NoAnnotations bool
 	// Focus is the rectangle, in default user space, of the form field
 	// widget that has the focus, which is drawn without the tint the
-	// others have, as CFFL_InteractiveFormFiller::OnDraw leaves it out.
+	// others have, as CFFL_InteractiveFormFiller::OnDraw leaves it out,
+	// and from its own appearance where the form asks for all of them to
+	// be made, the form filler drawing the field being edited.
 	Focus [4]float64
+	// Overlays are drawn over the annotations, as the form filler draws
+	// a field's focus ring and a combo box's list over the page.
+	Overlays []Overlay
+}
+
+// An Overlay is an appearance stream drawn fitted to Rect, in default
+// user space.
+type Overlay struct {
+	Appearance *Stream
+	Rect       [4]float64
 }
 
 // RenderView is Render, the page shown as v has it: the part of it a
@@ -174,6 +186,11 @@ func (d *Document) render(i int, s *canvas.Surface, fc *font.Cache, mem *pagemem
 	if !textOnly && !v.NoAnnotations {
 		r.focus = v.Focus
 		r.annotations(i)
+		for _, o := range v.Overlays {
+			if o.Appearance != nil {
+				r.appearance(o.Appearance, rect{o.Rect[0], o.Rect[1], o.Rect[2], o.Rect[3]})
+			}
+		}
 	}
 	c.Restore()
 	return nil

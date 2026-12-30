@@ -58,6 +58,7 @@ type pdfForm struct {
 	// changed the objects the view's has changed; gen counts the changes
 	// sent, and pageGen is when each page last changed.
 	live    map[int]pdf.Object
+	over    map[int][]pdf.Overlay
 	rects   map[int][][4]float64
 	edited  map[int]bool
 	gen     uint64
@@ -387,7 +388,7 @@ func (v *PDFView) formChanged(fld *pdf.Field, ch pdf.FieldChange) {
 		w := &f.ff.Form.Widgets[wi]
 		rects = append(rects, [2]any{w.Page, w.Rect})
 	}
-	v.formSend(ch.Objects, rects)
+	v.formSend(ch.Objects, rects, nil)
 }
 
 func (v *PDFView) formLive() { v.sendLive(nil) }
@@ -422,7 +423,7 @@ func (v *PDFView) sendLive(extra [][2]any) {
 		f.live[next] = o
 		return next
 	}
-	var overlays []pdf.Object
+	var overlays []pdf.Overlay
 	if fld != nil {
 		var ap *pdf.Stream
 		switch fld.Kind {
@@ -438,8 +439,8 @@ func (v *PDFView) sendLive(extra [][2]any) {
 			var b bytes.Buffer
 			b.WriteString("q 0 G 1 w [1] 0 d 0.5 0.5 ")
 			b.WriteString(pdfNum(r[2]-r[0]+3) + " " + pdfNum(r[3]-r[1]+3) + " re S Q")
-			overlays = append(overlays, pdfOverlay(&pdf.Stream{Dict: pdf.Dict{"Type": pdf.Name("XObject"), "Subtype": pdf.Name("Form"),
-				"BBox": pdf.Array{0.0, 0.0, r[2] - r[0] + 4, r[3] - r[1] + 4}}, Raw: b.Bytes()}, [4]float64{r[0] - 2, r[1] - 2, r[2] + 2, r[3] + 2}, add))
+			overlays = append(overlays, pdf.Overlay{Appearance: &pdf.Stream{Dict: pdf.Dict{"Type": pdf.Name("XObject"), "Subtype": pdf.Name("Form"),
+				"BBox": pdf.Array{0.0, 0.0, r[2] - r[0] + 4, r[3] - r[1] + 4}}, Raw: b.Bytes()}, Rect: [4]float64{r[0] - 2, r[1] - 2, r[2] + 2, r[3] + 2}})
 		}
 		if ap != nil {
 			a, _ := v.doc.Object(w.Ref.Num).(pdf.Dict)
@@ -463,7 +464,7 @@ func (v *PDFView) sendLive(extra [][2]any) {
 		if f.popup && fld.Kind == pdf.FieldCombo {
 			rows := len(fld.Options)
 			if s, r := f.ff.PopupAppearance(fld, f.focus, f.row, f.top, rows); s != nil {
-				overlays = append(overlays, pdfOverlay(s, r, add))
+				overlays = append(overlays, pdf.Overlay{Appearance: s, Rect: r})
 			}
 		}
 		f.rects[w.Page] = append(f.rects[w.Page], [4]float64{w.Rect[0] - 3, w.Rect[1] - 3, w.Rect[2] + 3, w.Rect[3] + 3})
@@ -478,26 +479,17 @@ func (v *PDFView) sendLive(extra [][2]any) {
 		pages[i] = pg
 		return pg
 	}
+	for _, o := range overlays {
+		r := o.Rect
+		f.rects[w.Page] = append(f.rects[w.Page], [4]float64{r[0] - 1, r[1] - 1, r[2] + 1, r[3] + 1})
+	}
+	over := map[int][]pdf.Overlay{}
+	for p := range f.over {
+		over[p] = nil
+	}
+	f.over = map[int][]pdf.Overlay{}
 	if len(overlays) > 0 {
-		if pg := page(w.Page); pg != nil {
-			var annots pdf.Array
-			switch a := pg["Annots"].(type) {
-			case pdf.Array:
-				annots = slices.Clone(a)
-			case pdf.Ref:
-				annots, _ = v.doc.Object(a.Num).(pdf.Array)
-				annots = slices.Clone(annots)
-			}
-			for _, o := range overlays {
-				annots = append(annots, o)
-				if d, ok := f.live[o.(pdf.Ref).Num].(pdf.Dict); ok {
-					if rc, ok := d["Rect"].(pdf.Array); ok && len(rc) == 4 {
-						f.rects[w.Page] = append(f.rects[w.Page], [4]float64{rc[0].(float64) - 1, rc[1].(float64) - 1, rc[2].(float64) + 1, rc[3].(float64) + 1})
-					}
-				}
-			}
-			pg["Annots"] = annots
-		}
+		over[w.Page], f.over[w.Page] = overlays, overlays
 	}
 	for _, s := range v.ink.strokes {
 		if !s.gone {
@@ -529,15 +521,7 @@ func (v *PDFView) sendLive(extra [][2]any) {
 			nums = append(nums, n)
 		}
 	}
-	v.formSend(nums, rects)
-}
-
-// pdfOverlay adds an annotation drawn from stream s in rectangle r, for
-// the renderer's document only.
-func pdfOverlay(s *pdf.Stream, r [4]float64, add func(pdf.Object) int) pdf.Object {
-	ap := add(s)
-	return pdf.Ref{Num: add(pdf.Dict{"Type": pdf.Name("Annot"), "Subtype": pdf.Name("Square"), "F": int64(4),
-		"Rect": pdf.Array{r[0], r[1], r[2], r[3]}, "AP": pdf.Dict{"N": pdf.Ref{Num: ap}}})}
+	v.formSend(nums, rects, over)
 }
 
 func pdfNum(f float64) string {
@@ -547,10 +531,13 @@ func pdfNum(f float64) string {
 // formSend sends the renderer objects nums as the view has them, and
 // has the parts of pages in rects, [page, box in default user space],
 // drawn again.
-func (v *PDFView) formSend(nums []int, rects [][2]any) {
+func (v *PDFView) formSend(nums []int, rects [][2]any, over map[int][]pdf.Overlay) {
 	f := v.liveState()
 	f.gen++
-	ps := make([]pdfPatch, 0, len(nums))
+	ps := make([]pdfPatch, 0, len(nums)+len(over))
+	for p, o := range over {
+		ps = append(ps, pdfPatch{over: true, page: p, overlays: o})
+	}
 	for _, n := range nums {
 		switch o, ok := f.live[n]; {
 		case ok:

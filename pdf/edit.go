@@ -7,13 +7,15 @@ package pdf
 func (d *Document) Object(n int) Object { return d.get(n) }
 
 // SetObject puts o in place of object n, or adds it as object n; nil
-// takes the object away. A page's object changes the page. The document
-// keeps o, which is not to be changed after.
+// takes the object away. A page's object changes the page, and the
+// appearances made for annotations that lack one are made again. The
+// document keeps o, which is not to be changed after.
 func (d *Document) SetObject(n int, o Object) {
 	if n <= 0 {
 		return
 	}
 	d.cache[n] = o
+	d.genAP, d.genSize = nil, 0
 	if _, ok := d.pageOf[n]; ok {
 		d.collectPages()
 	}
@@ -22,6 +24,7 @@ func (d *Document) SetObject(n int, o Object) {
 // ResetObject has object n as the file has it again.
 func (d *Document) ResetObject(n int) {
 	delete(d.cache, n)
+	d.genAP, d.genSize = nil, 0
 	if _, ok := d.pageOf[n]; ok {
 		d.collectPages()
 	}
