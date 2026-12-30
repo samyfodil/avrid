@@ -12,8 +12,10 @@ type colorSpace struct {
 	fn    *function
 	wp    [3]float64 // Lab or CalRGB white point
 	rng   [4]float64 // Lab a*, b* ranges
-	// CalRGB's Gamma and Matrix, nil when absent.
+	// CalRGB's Gamma and Matrix, nil when absent, and the matrix from
+	// XYZ to linear sRGB for its white point.
 	gamma, calMatrix []float64
+	toLinear         mat3
 }
 
 var (
@@ -99,6 +101,7 @@ func (d *Document) colorSpace(o Object, res Dict, depth int) *colorSpace {
 			return v
 		}
 		cs.gamma, cs.calMatrix = fill("Gamma", 3), fill("Matrix", 9)
+		cs.toLinear = linearFromXYZ(cs.wp)
 		return cs
 	case "DeviceCMYK", "CMYK":
 		return csCMYK
@@ -224,21 +227,7 @@ func (cs *colorSpace) rgb(v []float64) (r, g, b float64) {
 	case 'c':
 		return cs.calRGB([3]float64{at(0), at(1), at(2)})
 	case 'i':
-		i := max(0, min(cs.hival, int(at(0))))
-		n := cs.base.n
-		if (i+1)*n > len(cs.table) {
-			return 0, 0, 0
-		}
-		comp := make([]float64, n)
-		for k := range n {
-			comp[k] = float64(cs.table[i*n+k]) / 255
-		}
-		if cs.base.kind == 'l' {
-			comp[0] *= 100
-			comp[1] = cs.base.rng[0] + comp[1]*(cs.base.rng[1]-cs.base.rng[0])
-			comp[2] = cs.base.rng[2] + comp[2]*(cs.base.rng[3]-cs.base.rng[2])
-		}
-		return cs.base.rgb(comp)
+		return cs.indexRGB(max(0, min(cs.hival, int(at(0)))))
 	case 's':
 		if cs.fn == nil || cs.base == nil {
 			x := 1 - clamp01(at(0))
@@ -251,6 +240,26 @@ func (cs *colorSpace) rgb(v []float64) (r, g, b float64) {
 		return r, g, b
 	}
 	return 0, 0, 0
+}
+
+// indexRGB is the color of an Indexed space's entry i, black past its
+// table.
+func (cs *colorSpace) indexRGB(i int) (r, g, b float64) {
+	n := cs.base.n
+	var buf [32]float64
+	if (i+1)*n > len(cs.table) || n > len(buf) {
+		return 0, 0, 0
+	}
+	comp := buf[:n]
+	for k := range n {
+		comp[k] = float64(cs.table[i*n+k]) / 255
+	}
+	if cs.base.kind == 'l' {
+		comp[0] *= 100
+		comp[1] = cs.base.rng[0] + comp[1]*(cs.base.rng[1]-cs.base.rng[0])
+		comp[2] = cs.base.rng[2] + comp[2]*(cs.base.rng[3]-cs.base.rng[2])
+	}
+	return cs.base.rgb(comp)
 }
 
 // rgba packs r, g, b and alpha a, 0 to 1, as canvas colors are: red in the

@@ -84,17 +84,22 @@ func (cs *colorSpace) calRGB(v [3]float64) (r, g, b float64) {
 			xyz[i] = float32(m[i])*abc[0] + float32(m[3+i])*abc[1] + float32(m[6+i])*abc[2]
 		}
 	}
-	// The sRGB primaries' chromaticities, each column scaled so that
-	// the three sum to the white point, take linear RGB to XYZ.
+	lin := cs.toLinear.apply([3]float64{float64(xyz[0]), float64(xyz[1]), float64(xyz[2])})
+	return srgbEncode(float32(lin[0])), srgbEncode(float32(lin[1])), srgbEncode(float32(lin[2]))
+}
+
+// linearFromXYZ takes XYZ to linear sRGB for white point wp: the inverse
+// of the sRGB primaries' chromaticities, each column scaled so that the
+// three sum to the white point.
+func linearFromXYZ(wp [3]float64) mat3 {
 	p := mat3{{0.64, 0.30, 0.15}, {0.33, 0.60, 0.06}, {1 - 0.64 - 0.33, 1 - 0.30 - 0.60, 1 - 0.15 - 0.06}}
-	sum := p.inverse().apply(cs.wp)
+	sum := p.inverse().apply(wp)
 	for i := range 3 {
 		for j := range 3 {
 			p[i][j] *= sum[j]
 		}
 	}
-	lin := p.inverse().apply([3]float64{float64(xyz[0]), float64(xyz[1]), float64(xyz[2])})
-	return srgbEncode(float32(lin[0])), srgbEncode(float32(lin[1])), srgbEncode(float32(lin[2]))
+	return p.inverse()
 }
 
 type mat3 [3][3]float64

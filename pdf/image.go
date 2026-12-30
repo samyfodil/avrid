@@ -477,6 +477,18 @@ func (r *renderer) decodeImage(dict Dict, s *Stream, res Dict, depth int) (pix [
 			}
 		}
 		fast := !stencil && key == nil && bpc == 8 && len(decode) == 0 && (cs.kind == 'g' || cs.kind == 'r' || cs.kind == 'k')
+		// One component of at most 8 bits has few enough values to
+		// convert each once.
+		var lut [][3]byte
+		if !stencil && !fast && n == 1 && bpc <= 8 {
+			lut = make([][3]byte, 1<<bpc)
+			lo, hi := dmin(0)
+			for v := range lut {
+				comp[0] = lo + float64(v)*(hi-lo)/maxv
+				rr, g, b := cs.rgb(comp)
+				lut[v] = [3]byte{byte(rr*255 + 0.5), byte(g*255 + 0.5), byte(b*255 + 0.5)}
+			}
+		}
 		for y := range h {
 			line := data[y*row:]
 			for x := range w {
@@ -496,6 +508,17 @@ func (r *renderer) decodeImage(dict Dict, s *Stream, res Dict, depth int) (pix [
 					continue
 				}
 				keyed := key != nil
+				if lut != nil {
+					bit := x * bpc
+					v := int(line[bit/8]>>(8-bpc-bit%8)) & (1<<bpc - 1)
+					if keyed && v >= key[0] && v <= key[1] {
+						pix[o], pix[o+1], pix[o+2], pix[o+3] = 0, 0, 0, 0
+						continue
+					}
+					c := lut[v]
+					pix[o], pix[o+1], pix[o+2], pix[o+3] = c[0], c[1], c[2], 255
+					continue
+				}
 				for k := range n {
 					bit := (x*n + k) * bpc
 					var v int
