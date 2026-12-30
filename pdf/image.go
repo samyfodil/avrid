@@ -206,20 +206,33 @@ func (r *renderer) inlineImage(p *parser, res Dict) {
 			}
 		}
 	}
-	if end < 0 {
-		end = len(p.b)
-		for i := pos; i+2 <= len(p.b); i++ {
+	ei := func(from int) int {
+		for i := from; i+2 <= len(p.b); i++ {
 			if p.b[i] == 'E' && p.b[i+1] == 'I' && (i == 0 || isSpace(p.b[i-1])) && (i+2 == len(p.b) || isSpace(p.b[i+2])) {
-				end = i
-				break
+				return i
 			}
 		}
+		return -1
+	}
+	if end < 0 {
+		end = ei(pos)
+	}
+	// Without an EI after its data the image and the rest of the content
+	// are dropped, as CPDF_StreamContentParser::Handle_BeginImage drops
+	// them.
+	at := -1
+	if end >= 0 {
+		at = ei(end)
+		if i := bytes.Index(p.b[end:min(len(p.b), end+64)], []byte("EI")); i >= 0 {
+			at = end + i
+		}
+	}
+	if at < 0 {
+		p.pos = len(p.b)
+		return
 	}
 	data := p.b[pos:end]
-	p.pos = end
-	if i := bytes.Index(p.b[end:min(len(p.b), end+64)], []byte("EI")); i >= 0 {
-		p.pos = end + i + 2
-	}
+	p.pos = at + 2
 	if !r.textOnly {
 		r.image(dict, &Stream{Dict: dict, Raw: data}, nil, res)
 	}
@@ -453,13 +466,25 @@ func (r *renderer) decodeImage(dict Dict, s *Stream, res Dict, depth int) (pix [
 		return nil, 0, 0, false
 	}
 	// A soft mask (§11.6.5.3) or a stencil mask gives the image alpha.
-	if sm, ok := d.resolve(dict["SMask"]).(*Stream); ok && depth == 0 {
+	sm, soft := d.resolve(dict["SMask"]).(*Stream)
+	if !soft {
+		sm, _ = d.resolve(dict["Mask"]).(*Stream)
+	}
+	if sm != nil && depth == 0 {
 		if mp, mw, mh, ok := r.decodeImage(sm.Dict, sm, res, depth+1); ok {
-			applyMask(pix, w, h, mp, mw, mh, false)
-		}
-	} else if mk, ok := d.resolve(dict["Mask"]).(*Stream); ok && depth == 0 {
-		if mp, mw, mh, ok := r.decodeImage(mk.Dict, mk, res, depth+1); ok {
-			applyMask(pix, w, h, mp, mw, mh, true)
+			// PDFium scales an image and its mask to the page each on its
+			// own: a mask finer than its image keeps its detail.
+			if nw, nh := max(w, mw), max(h, mh); (nw != w || nh != h) && nw*nh <= maxImagePixels {
+				big := alloc(4 * nw * nh)
+				for y := range nh {
+					sy := y * h / nh
+					for x := range nw {
+						copy(big[4*(y*nw+x):4*(y*nw+x)+4], pix[4*(sy*w+x*w/nw):])
+					}
+				}
+				pix, w, h = big, nw, nh
+			}
+			applyMask(pix, w, h, mp, mw, mh, !soft)
 		}
 	}
 	return pix, w, h, true
