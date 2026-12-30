@@ -27,13 +27,15 @@ type gstate struct {
 	// keeps drawing with the last color set until the next sc, rg and
 	// the like.
 	fillRef, strokeRef *colorRef
-	fillA, strokeA     float64
-	lineWidth          float64
-	cap                scan.Cap
-	join               scan.Join
-	miter              float64
-	dash               []float64
-	dashPhase          float64
+	// tr is the transfer function's table, nil for the identity.
+	tr             *[3][256]byte
+	fillA, strokeA float64
+	lineWidth      float64
+	cap            scan.Cap
+	join           scan.Join
+	miter          float64
+	dash           []float64
+	dashPhase      float64
 	// Text state.
 	font                                        *pdfFont
 	size, charSp, wordSp, hScale, leading, rise float64
@@ -226,6 +228,11 @@ func (r *renderer) color(cs *colorSpace, v []float64, a float64) uint32 {
 		return rgba(0.5, 0.5, 0.5, a)
 	}
 	rr, g, b := cs.rgb(v)
+	if t := r.gs.tr; t != nil {
+		// CPDF_TransferFunc::TranslateColor, on the color's bytes.
+		by := func(x float64) int { return int(min(max(x*255+0.5, 0), 255)) }
+		rr, g, b = float64(t[0][by(rr)])/255, float64(t[1][by(g)])/255, float64(t[2][by(b)])/255
+	}
 	return rgba(rr, g, b, a)
 }
 
@@ -478,7 +485,12 @@ func (r *renderer) op(op string, a []Object, res Dict) {
 				case String:
 					r.show(v, res)
 				default:
-					if adj, ok := num(v); ok {
+					if adj, ok := num(v); ok && gs.font != nil && gs.font.vert != nil {
+						r.tm = r.tm.Mul(canvas.Matrix{1, 0, 0, 1, 0, -adj / 1000 * gs.size})
+						if r.text != nil {
+							r.text.kern = -adj / 1000 * gs.size
+						}
+					} else if ok {
 						r.advance(-adj / 1000 * gs.size * gs.hScale)
 					}
 				}
@@ -760,6 +772,11 @@ func (r *renderer) extGState(eg Dict) {
 				gs.font = r.font(a[0])
 				gs.size, _ = num(r.d.resolve(a[1]))
 			}
+		case "TR", "TR2":
+			// TR2 wins over TR (CPDF_AllStates::ProcessExtGS).
+			if _, ok := eg["TR2"]; k == "TR2" || !ok {
+				gs.tr = r.d.transfer(v)
+			}
 		case "SMask":
 			gs.smask = nil
 			if sm, ok := v.(Dict); ok {
@@ -864,6 +881,10 @@ func (r *renderer) textBox(a []Object) [4]int {
 				}
 			}
 			i += step
+			if f.vert != nil {
+				w1, _, _ := f.vert.vertical(int(f.enc.cid(code, step)), w)
+				w = w1
+			}
 			x += (w/1000*gs.size + gs.charSp) * gs.hScale
 			if step == 1 && code == ' ' {
 				x += gs.wordSp * gs.hScale
@@ -877,6 +898,9 @@ func (r *renderer) textBox(a []Object) [4]int {
 		sz *= 4
 	}
 	b := rect{lo - sz, gs.rise - sz, hi + sz, gs.rise + 1.5*sz}
+	if f.vert != nil {
+		b = rect{-1.5 * sz, lo - 2*sz, 1.5 * sz, hi + sz}
+	}
 	return deviceBox(b, r.mat().Mul(r.tm))
 }
 
@@ -905,6 +929,13 @@ func (r *renderer) show(s String, res Dict) {
 		i += step
 		// Glyph space to user space: the text rendering matrix (§9.4.4).
 		trm := r.tm.Mul(canvas.Matrix{gs.size * gs.hScale, 0, 0, gs.size, 0, gs.rise})
+		var w1, vy float64
+		if f.vert != nil {
+			// Vertical writing: the glyph's vertical origin is on the line.
+			var vx float64
+			w1, vx, vy = f.vert.vertical(int(f.enc.cid(code, step)), w)
+			trm = r.tm.Mul(canvas.Matrix{gs.size * gs.hScale, 0, 0, gs.size, -vx / 1000 * gs.size * gs.hScale, gs.rise - vy/1000*gs.size})
+		}
 		if f.type3 != nil {
 			if !r.textOnly {
 				r.type3Glyph(f, byte(code), trm, res)
@@ -915,10 +946,22 @@ func (r *renderer) show(s String, res Dict) {
 				w = r.type3Width(p) * m[0] * 1000
 			}
 		} else if gs.render != 3 && gs.render != 7 && !r.textOnly {
-			r.glyph(f, g, trm)
+			if f.spaced {
+				r.glyph(f, g, f.fit(g, w, trm))
+			} else {
+				r.glyph(f, g, trm)
+			}
 		}
 		if r.text != nil {
-			r.addText(f, code, w, trm)
+			r.addText(f, code, w, trm, w1, vy)
+		}
+		if f.vert != nil {
+			ty := w1/1000*gs.size + gs.charSp
+			if step == 1 && code == ' ' {
+				ty += gs.wordSp
+			}
+			r.tm = r.tm.Mul(canvas.Matrix{1, 0, 0, 1, 0, ty})
+			continue
 		}
 		tx := (w/1000*gs.size + gs.charSp) * gs.hScale
 		if step == 1 && code == ' ' {

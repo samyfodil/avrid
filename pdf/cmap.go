@@ -15,11 +15,17 @@ type cmap struct {
 	uni      []uniRange
 	text     []rune // the targets of uni's arrays and multi-character ranges
 	vertical bool
-	// identity is set for Identity-H and -V, whose two-byte codes are
-	// CIDs; utf16 for the Uni…-UCS2 and -UTF16 CMaps, whose codes are
-	// UTF-16 (PDFium's CPDF_CMap charset CIDSET_UNICODE).
-	identity, utf16 bool
-	uniHi, cidHi    []uint32 // see index
+	// predef is set for a predefined CMap, whose codes are read as
+	// PDFium's CPDF_CMap reads them, two bytes long or, if leading is
+	// set, two bytes long for the bytes it marks and one for others; its
+	// CIDs are table's, the codes themselves for Identity-H and -V and
+	// for names PDFium has no table for.
+	predef       bool
+	leading      *[256]bool
+	table        *cidTable
+	coding       coding
+	cs           charset  // the collection its CIDs are of, if known
+	uniHi, cidHi []uint32 // see index
 }
 
 // A codeRange is the codes of n bytes from lo to hi, bytewise (§9.7.6.2).
@@ -45,37 +51,47 @@ type uniRange struct {
 	array   bool
 }
 
-const (
-	maxCMapRanges = 1 << 16
-	maxCMapDepth  = 4
-)
+const maxCMapRanges = 1 << 16
 
-// predefinedCMap is the predefined CMap named name, or nil: Identity-H
-// and -V, and the Unicode-coded ones, whose CIDs avrid does not have.
+// predefinedCMap is the predefined CMap named name, as PDFium's
+// CPDF_CMap reads one: Identity-H and -V, whose codes are CIDs, the CJK
+// ones whose tables avrid has (cmaps.bin), and, for other names, one
+// whose two-byte codes are taken as CIDs.
 func predefinedCMap(name string) *cmap {
-	c := &cmap{vertical: strings.HasSuffix(name, "-V")}
-	switch {
-	case name == "Identity-H" || name == "Identity-V":
-		c.identity = true
-		c.space = []codeRange{{lo: [4]byte{0, 0}, hi: [4]byte{0xff, 0xff}, n: 2}}
-	case strings.HasPrefix(name, "Uni") && (strings.Contains(name, "UCS2") || strings.Contains(name, "UTF16")):
-		c.utf16 = true
-		c.space = []codeRange{{lo: [4]byte{0, 0}, hi: [4]byte{0xff, 0xff}, n: 2}}
-	default:
-		return nil
+	c := &cmap{predef: true, vertical: strings.HasSuffix(name, "V")}
+	if name == "Identity-H" || name == "Identity-V" {
+		c.coding = codingCID
+		return c
 	}
+	p := lookupPredefined(name)
+	if p == nil {
+		return c
+	}
+	c.cs, c.coding = p.cs, p.coding
+	if p.leading[0][0] != 0 {
+		c.leading = new([256]bool)
+		for _, r := range p.leading {
+			for b := int(r[0]); r[0] != 0 && b <= int(r[1]); b++ {
+				c.leading[b] = true
+			}
+		}
+	}
+	c.table = predefinedTable(name)
 	return c
 }
 
+// unicodeCoded reports whether c's codes are UTF-16 (PDFium's
+// CIDCoding::kUCS2 and kUTF16).
+func (c *cmap) unicodeCoded() bool { return c.coding == codingUCS2 || c.coding == codingUTF16 }
+
 // loadCMap reads the CMap o names or is: a predefined name, or a stream.
-func (d *Document) loadCMap(o Object, depth int) *cmap {
+// As PDFium's CPDF_CMap does, a stream's usecmap and UseCMap are not
+// followed.
+func (d *Document) loadCMap(o Object) *cmap {
 	switch v := d.resolve(o).(type) {
 	case Name:
 		return predefinedCMap(string(v))
 	case *Stream:
-		if depth > maxCMapDepth {
-			return nil
-		}
 		b, err := d.decode(v)
 		if err != nil {
 			return nil
@@ -84,37 +100,14 @@ func (d *Document) loadCMap(o Object, depth int) *cmap {
 		if wm, ok := num(d.resolve(v.Dict["WMode"])); ok && wm == 1 {
 			c.vertical = true
 		}
-		if p := v.Dict["UseCMap"]; p != nil {
-			c.use(d.loadCMap(p, depth+1))
-		}
-		c.parse(b, d, depth)
+		c.parse(b, d)
 		return c
 	}
 	return nil
 }
 
-// use takes parent CMap p's mappings.
-func (c *cmap) use(p *cmap) {
-	if p == nil {
-		return
-	}
-	c.space = append(c.space, p.space...)
-	c.cids = append(c.cids, p.cids...)
-	base := int32(len(c.text))
-	c.text = append(c.text, p.text...)
-	for _, u := range p.uni {
-		if u.len > 0 {
-			u.at += base
-		}
-		c.uni = append(c.uni, u)
-	}
-	c.identity = c.identity || p.identity
-	c.utf16 = c.utf16 || p.utf16
-	c.index()
-}
-
 // parse reads a CMap program's operators.
-func (c *cmap) parse(b []byte, d *Document, depth int) {
+func (c *cmap) parse(b []byte, d *Document) {
 	p := parser{lexer: lexer{b: b}}
 	var args []Object
 	section := ""
@@ -210,16 +203,35 @@ func (c *cmap) parse(b []byte, d *Document, depth int) {
 				}
 				c.uni = append(c.uni, u)
 			}
-		case "usecmap":
-			if len(args) > 0 {
-				if n, ok := args[len(args)-1].(Name); ok && depth < maxCMapDepth {
-					c.use(predefinedCMap(string(n)))
-				}
-			}
+		default:
+			c.info(args)
 		}
 		section, args = "", args[:0]
 	}
 	c.index()
+}
+
+// info reads what PDFium's CPDF_CMapParser takes from a CMap's
+// definitions: the collection its CIDSystemInfo's Ordering names, and
+// its WMode.
+func (c *cmap) info(args []Object) {
+	for i, a := range args {
+		switch v := a.(type) {
+		case Dict:
+			if o, ok := v["Ordering"].(String); ok {
+				c.cs = charsetOf(string(o))
+			}
+		case Name:
+			if o, ok := args[min(i+1, len(args)-1)].(String); ok && v == "Ordering" {
+				c.cs = charsetOf(string(o))
+			}
+			if v == "WMode" && i+1 < len(args) {
+				if wm, ok := num(args[i+1]); ok {
+					c.vertical = wm != 0
+				}
+			}
+		}
+	}
 }
 
 // index sorts the ranges by their first code and notes the highest last
@@ -264,10 +276,21 @@ func utf16Runes(s String) []rune {
 // next is the code s starts with and its length in bytes, as PDFium's
 // CPDF_CMap::GetNextChar reads codes: the first code space range its
 // first n bytes fall in, shortest first; else one byte, or as many as the
-// shortest range whose first byte matches.
+// shortest range whose first byte matches. A predefined CMap's are
+// read by its coding scheme, a lone last byte of a two-byte code as its
+// high byte.
 func (c *cmap) next(s []byte) (uint32, int) {
 	if len(s) == 0 {
 		return 0, 0
+	}
+	if c.predef {
+		if c.leading != nil && !c.leading[s[0]] || len(s) == 1 {
+			if c.leading == nil {
+				return uint32(s[0]) << 8, 1
+			}
+			return uint32(s[0]), 1
+		}
+		return uint32(s[0])<<8 | uint32(s[1]), 2
 	}
 	for n := 1; n <= 4 && n <= len(s); n++ {
 		for _, r := range c.space {
@@ -298,15 +321,18 @@ func (c *cmap) next(s []byte) (uint32, int) {
 
 // cid is the CID of code, n bytes long; 0 if the CMap has none.
 func (c *cmap) cid(code uint32, n int) uint32 {
+	if c.predef {
+		if c.table != nil && c.coding != codingCID {
+			return c.table.cid(code)
+		}
+		return code & 0xffff
+	}
 	i, _ := slices.BinarySearchFunc(c.cids, code+1, func(r cidRange, v uint32) int { return int(int64(r.lo) - int64(v)) })
 	for i--; i >= 0 && c.cidHi[i] >= code; i-- {
 		r := &c.cids[i]
 		if r.n == n && code <= r.hi {
 			return r.cid + code - r.lo
 		}
-	}
-	if c.identity {
-		return code
 	}
 	return 0
 }

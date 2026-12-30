@@ -1,0 +1,117 @@
+%PDF-1.7
+%‚„œ”
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [5 0 R 6 0 R 7 0 R 8 0 R 9 0 R 10 0 R 11 0 R 12 0 R 13 0 R 14 0 R 15 0 R 16 0 R 17 0 R 18 0 R 19 0 R 20 0 R 21 0 R 22 0 R 23 0 R 24 0 R 25 0 R] /DR << /Font << /Helv 26 0 R >> >> /DA (/Helv 0 Tf 0 g) >> >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [3 0 R] /Count 1 >>
+endobj
+3 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 500 400] /Contents 4 0 R /Annots [5 0 R 6 0 R 7 0 R 8 0 R 9 0 R 10 0 R 11 0 R 12 0 R 13 0 R 14 0 R 15 0 R 16 0 R 17 0 R 18 0 R 19 0 R 20 0 R 21 0 R 22 0 R 23 0 R 24 0 R 25 0 R] >>
+endobj
+4 0 obj
+<<  /Length 0 >>
+stream
+
+endstream
+endobj
+5 0 obj
+<< /Type /Annot /Subtype /Widget /F 4 /P 3 0 R /FT /Tx /T (name) /Rect [30 340 230 362] /V (Single line value) /DA (/Helv 12 Tf 0 g) /MK << /BC [0 0 0] /BG [0.9 0.9 1] >> >>
+endobj
+6 0 obj
+<< /Type /Annot /Subtype /Widget /F 4 /P 3 0 R /FT /Tx /T (right) /Rect [250 340 470 362] /V (Right aligned) /Q 2 /DA (/Helv 0 Tf 0 0 0.6 rg) /MK << /BC [0.8 0 0] >> /BS << /S /D /W 1 >> >>
+endobj
+7 0 obj
+<< /Type /Annot /Subtype /Widget /F 4 /P 3 0 R /FT /Tx /T (multi) /Ff 4096 /Rect [30 250 230 320] /V (A multiline field whose value wraps onto several lines of text.) /DA (/Helv 10 Tf 0 g) /MK << /BC [0 0.5 0] /BG [1 1 0.9] >> /BS << /S /B /W 1 >> >>
+endobj
+8 0 obj
+<< /Type /Annot /Subtype /Widget /F 4 /P 3 0 R /FT /Tx /T (comb) /Ff 16777216 /MaxLen 6 /Rect [250 290 400 320] /V (A1B2C3) /DA (/Helv 14 Tf 0 g) /MK << /BC [0 0 0] >> >>
+endobj
+9 0 obj
+<< /Type /Annot /Subtype /Widget /F 4 /P 3 0 R /FT /Tx /T (pass) /Ff 8192 /Rect [250 250 400 275] /V (secret) /DA (/Helv 12 Tf 0 g) /MK << /BC [0.5 0.5 0.5] >> /BS << /S /I /W 1 >> >>
+endobj
+10 0 obj
+<< /Type /Annot /Subtype /Widget /F 4 /P 3 0 R /FT /Tx /T (under) /Rect [410 250 480 275] /V (Under) /Q 1 /DA (/Helv 0 Tf 0 g) /MK << /BC [0 0 1] >> /BS << /S /U /W 2 >> >>
+endobj
+11 0 obj
+<< /Type /Annot /Subtype /Widget /F 4 /P 3 0 R /FT /Btn /T (c1) /Rect [30 200 50 220] /AS /Yes /V /Yes /MK << /BC [0 0 0] /BG [0.9 0.9 1] >> >>
+endobj
+12 0 obj
+<< /Type /Annot /Subtype /Widget /F 4 /P 3 0 R /FT /Btn /T (c2) /Rect [60 200 80 220] /AS /Off /MK << /BC [0 0 0] /BG [0.9 0.9 1] >> >>
+endobj
+13 0 obj
+<< /Type /Annot /Subtype /Widget /F 4 /P 3 0 R /FT /Btn /T (c3) /Rect [90 200 110 220] /AS /Yes /MK << /CA (8) /BC [0 0 1] >> /DA (/ZaDb 0 Tf 0 0 1 rg) >>
+endobj
+14 0 obj
+<< /Type /Annot /Subtype /Widget /F 4 /P 3 0 R /FT /Btn /T (c4) /Rect [120 200 140 220] /AS /Yes /MK << /CA (H) /BC [0 0 0] /BG [1 1 0.8] >> /DA (/ZaDb 0 Tf 0.8 0 0 rg) >>
+endobj
+15 0 obj
+<< /Type /Annot /Subtype /Widget /F 4 /P 3 0 R /FT /Btn /T (c5) /Rect [150 200 170 220] /AS /Yes /MK << /CA (u) /BC [0 0 0] >> >>
+endobj
+16 0 obj
+<< /Type /Annot /Subtype /Widget /F 4 /P 3 0 R /FT /Btn /T (c6) /Rect [180 200 200 220] /AS /Yes /MK << /CA (n) /BC [0 0 0] >> /BS << /S /B /W 1 >> >>
+endobj
+17 0 obj
+<< /Type /Annot /Subtype /Widget /F 4 /P 3 0 R /FT /Btn /Ff 32768 /T (r1) /Rect [230 200 250 220] /AS /Yes /MK << /BC [0 0 0] /BG [1 1 1] >> >>
+endobj
+18 0 obj
+<< /Type /Annot /Subtype /Widget /F 4 /P 3 0 R /FT /Btn /Ff 32768 /T (r2) /Rect [260 200 280 220] /AS /Off /MK << /BC [0 0 0] /BG [1 1 1] >> >>
+endobj
+19 0 obj
+<< /Type /Annot /Subtype /Widget /F 4 /P 3 0 R /FT /Btn /Ff 32768 /T (r3) /Rect [290 200 310 220] /AS /Yes /MK << /BC [0 0 0] /BG [0.8 0.8 0.8] >> /BS << /S /B /W 1 >> >>
+endobj
+20 0 obj
+<< /Type /Annot /Subtype /Widget /F 4 /P 3 0 R /FT /Ch /Ff 131072 /T (combo) /Rect [30 150 200 172] /Opt [(one) (two) (three)] /V (two) /DA (/Helv 12 Tf 0 g) /MK << /BC [0 0 0] /BG [0.9 0.9 1] >> >>
+endobj
+21 0 obj
+<< /Type /Annot /Subtype /Widget /F 4 /P 3 0 R /FT /Ch /T (list) /Rect [230 110 400 172] /Opt [[(a) (Apple)] [(b) (Banana)] [(c) (Cherry)] [(d) (Date)]] /V (b) /DA (/Helv 12 Tf 0 g) /MK << /BC [0 0 0] >> >>
+endobj
+22 0 obj
+<< /Type /Annot /Subtype /Widget /F 4 /P 3 0 R /FT /Btn /Ff 65536 /T (push) /Rect [30 100 130 125] /MK << /CA (Push me) /BC [0 0 0] /BG [0.75 0.75 0.75] >> /BS << /S /B /W 1 >> /DA (/Helv 12 Tf 0 g) >>
+endobj
+23 0 obj
+<< /Type /Annot /Subtype /Widget /F 4 /P 3 0 R /FT /Tx /T (turned) /Rect [430 30 460 200] /V (Turned text) /DA (/Helv 12 Tf 0 g) /MK << /R 90 /BC [0 0 0] >> >>
+endobj
+24 0 obj
+<< /Type /Annot /Subtype /Widget /F 4 /P 3 0 R /FT /Tx /T (ro) /Ff 1 /Rect [30 40 200 62] /V (Read only) /DA (/Helv 12 Tf 0 g) /MK << /BC [0 0 0] >> >>
+endobj
+25 0 obj
+<< /Type /Annot /Subtype /Widget /F 4 /P 3 0 R /FT /Tx /Rect [230 40 400 62] /V (No name, not drawn) /DA (/Helv 12 Tf 0 g) /MK << /BC [0 0 0] >> >>
+endobj
+26 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>
+endobj
+xref
+0 27
+0000000000 65535 f 
+0000000015 00000 n 
+0000000288 00000 n 
+0000000345 00000 n 
+0000000584 00000 n 
+0000000634 00000 n 
+0000000823 00000 n 
+0000001028 00000 n 
+0000001294 00000 n 
+0000001480 00000 n 
+0000001679 00000 n 
+0000001868 00000 n 
+0000002028 00000 n 
+0000002180 00000 n 
+0000002351 00000 n 
+0000002539 00000 n 
+0000002685 00000 n 
+0000002852 00000 n 
+0000003012 00000 n 
+0000003172 00000 n 
+0000003359 00000 n 
+0000003574 00000 n 
+0000003797 00000 n 
+0000004015 00000 n 
+0000004191 00000 n 
+0000004359 00000 n 
+0000004523 00000 n 
+trailer
+<< /Size 27 /Root 1 0 R >>
+startxref
+4621
+%%EOF

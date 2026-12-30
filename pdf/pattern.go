@@ -38,6 +38,22 @@ func (r *renderer) fillPattern(p *canvas.Path, rule scan.FillRule, m canvas.Matr
 	r.paintPattern(r.gs.fillPat, r.gs.fillCS, r.gs.fill, r.gs.fillA, x0, y0, w, h)
 }
 
+// stencilPattern paints the fill pattern where stencil mask pix, of w×h
+// pixels over the unit square, paints (§8.9.6.2).
+func (r *renderer) stencilPattern(dict Dict, pix []byte, w, h int) {
+	r.layer(deviceBox(rect{0, 0, 1, 1}, r.mat()), nil, 1, r.gs.op, false, func() {
+		var p canvas.Path
+		p.Rect(0, 0, 1, 1)
+		r.fillPattern(&p, scan.NonZero, r.mat())
+		m := r.mat().Mul(canvas.Matrix{1, 0, 0, -1, 0, 1})
+		r.setMatrix(m)
+		r.c.SetOp(canvas.OpDestinationIn)
+		r.c.SetSmoothing(smoothImage(dict, r.d, m, w, h))
+		r.c.DrawImage(pix, w, h, 4*w, 0, 0, float64(w), float64(h), 0, 0, 1, 1)
+		r.c.SetOp(canvas.OpSourceOver)
+	})
+}
+
 // paintPattern paints pattern o over device rectangle x0, y0, w, h, under
 // the clip. comps are the components of an uncolored pattern's color in
 // cs's base color space.
@@ -127,9 +143,9 @@ func (r *renderer) paintTiling(s *Stream, full canvas.Matrix, cs *colorSpace, co
 	run := func(c *canvas.Context, dev canvas.Matrix) {
 		sub := r.sub(c, dev)
 		sub.uncolored = color
-		// The cell starts from the object's alphas and blend mode
+		// The cell starts from the object's alphas, blend mode and transfer
 		// (CPDF_TilingPattern::Load).
-		sub.gs.fillA, sub.gs.strokeA, sub.gs.op = gs.fillA, gs.strokeA, gs.op
+		sub.gs.fillA, sub.gs.strokeA, sub.gs.op, sub.gs.tr = gs.fillA, gs.strokeA, gs.op, gs.tr
 		sub.c.Save()
 		var cp canvas.Path
 		cp.Rect(bbox.x0, bbox.y0, bbox.x1-bbox.x0, bbox.y1-bbox.y0)

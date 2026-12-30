@@ -116,6 +116,7 @@ func TestCorpus(t *testing.T) {
 			if err != nil {
 				panic(err)
 			}
+			addCJKFonts(t, fc)
 			for f := range work {
 				b, err := os.ReadFile(filepath.Join(root, f))
 				var out []result

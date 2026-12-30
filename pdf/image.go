@@ -309,6 +309,13 @@ func (r *renderer) image(dict Dict, s *Stream, _ []byte, res Dict) {
 	if !ok {
 		return
 	}
+	if stencil, _ := r.d.resolve(dict["ImageMask"]).(bool); stencil && r.gs.fillCS.kind == 'p' && r.gs.fillPat != nil && r.uncolored == nil {
+		r.stencilPattern(dict, pix, w, h)
+		return
+	}
+	if t := r.gs.tr; t != nil {
+		transferPix(pix, t)
+	}
 	// Image space has its first row at the top of the unit square.
 	m := r.mat().Mul(canvas.Matrix{1, 0, 0, -1, 0, 1})
 	r.setMatrix(m)
@@ -346,7 +353,7 @@ func (r *renderer) decodeImage(dict Dict, s *Stream, res Dict, depth int) (pix [
 	if w <= 0 || h <= 0 || w > imgdec.MaxSide || h > imgdec.MaxSide || w*h > maxImagePixels {
 		return nil, 0, 0, false
 	}
-	data, filter, _, err := d.decodeTo(s)
+	data, filter, parms, err := d.decodeTo(s)
 	if err != nil {
 		return nil, 0, 0, false
 	}
@@ -360,6 +367,13 @@ func (r *renderer) decodeImage(dict Dict, s *Stream, res Dict, depth int) (pix [
 	}
 	stencil, _ := d.resolve(dict["ImageMask"]).(bool)
 	decode := d.nums(dict["Decode"])
+	bilevel := filter == "CCITTFaxDecode" || filter == "CCF" || filter == "JBIG2Decode"
+	if bilevel {
+		if data, ok = r.bilevel(filter, parms, data, w, h, stencil, decode, alloc); !ok {
+			return nil, 0, 0, false
+		}
+		filter = ""
+	}
 	switch filter {
 	case "DCTDecode", "DCT":
 		scratch := pagemem.NewArena(a.Memory())
@@ -401,6 +415,13 @@ func (r *renderer) decodeImage(dict Dict, s *Stream, res Dict, depth int) (pix [
 			b, _ := num(d.resolve(dict["BitsPerComponent"]))
 			bpc = int(b)
 			cs = d.colorSpace(dict["ColorSpace"], res, 0)
+			if bilevel {
+				// One 1-bit component, as PDFium's ValidateDictParam has.
+				bpc = 1
+				if cs == nil || cs.n != 1 {
+					cs = csGray
+				}
+			}
 		}
 		switch bpc {
 		case 1, 2, 4, 8, 16:
@@ -493,7 +514,7 @@ func (r *renderer) decodeImage(dict Dict, s *Stream, res Dict, depth int) (pix [
 			return pix, w, h, true
 		}
 	default:
-		// CCITT and JBIG2 images are not decoded yet.
+		// Other filters are not decoded.
 		return nil, 0, 0, false
 	}
 	// A soft mask (§11.6.5.3) or a stencil mask gives the image alpha.
@@ -531,13 +552,32 @@ func applyMask(pix []byte, w, h int, mask []byte, mw, mh int, stencil bool) {
 			mo := 4 * (my*mw + mx)
 			a := int(mask[mo])
 			if stencil {
-				// The stencil painted where the sample was 0: there the
-				// image does not show.
-				a = 255 - int(mask[mo+3])
+				// The image shows where the mask, drawn as a stencil, would
+				// paint (§8.9.6.3).
+				a = int(mask[mo+3])
 			}
 			o := 4 * (y*w + x)
 			for k := range 4 {
 				pix[o+k] = byte((int(pix[o+k])*a + 127) / 255)
+			}
+		}
+	}
+}
+
+// transferPix maps premultiplied pixels' colors through transfer table t,
+// as CPDF_TransferFunc::TranslateImage maps an image's.
+func transferPix(pix []byte, t *[3][256]byte) {
+	for i := 0; i+3 < len(pix); i += 4 {
+		p := pix[i : i+4 : i+4]
+		a := int(p[3])
+		switch a {
+		case 0:
+		case 255:
+			p[0], p[1], p[2] = t[0][p[0]], t[1][p[1]], t[2][p[2]]
+		default:
+			for c := range 3 {
+				v := min(255, (int(p[c])*255+a/2)/a)
+				p[c] = byte((int(t[c][v])*a + 127) / 255)
 			}
 		}
 	}

@@ -493,28 +493,40 @@ no `@media print` rules: a program prints by its own means, a screenshot for one
   and draws their pages: paths, clipping, text in the standard fonts and in the font programs
   files embed (Type 1, bare CFF and CID-keyed CFF, OpenType, TrueType with or without a `cmap`,
   glyphs picked by code, name or built-in encoding as PDFium picks them; composite fonts through
-  Identity, embedded and Unicode-coded CMaps), Type 3 fonts, images
-  (raw, Flate, LZW, run-length, ASCII, JPEG and JPEG 2000, the last decoded as OpenJPEG decodes
-  it, at the resolution PDFium asks for, and converted as PDFium converts it; sampled at the nearest pixel or bilinearly as
+  Identity and embedded CMaps and the predefined CJK CMaps PDFium has tables for, written
+  horizontally or vertically, with W2 and DW2 and the faces' vertical forms; a CJK font a file
+  does not embed drawn, as Chrome on Linux draws it, in the embedder's Noto Sans CJK, in the face
+  of the font's character collection, and without one in a built-in face that lacks its glyphs),
+  Type 3 fonts, images
+  (raw, Flate, LZW, run-length, ASCII, JPEG, CCITT fax, JBIG2 and JPEG 2000, the last decoded
+  as OpenJPEG decodes it, at the resolution PDFium asks for, and converted as PDFium converts it;
+  sampled at the nearest pixel or bilinearly as
   PDFium's Skia path picks), form XObjects, blend modes, soft masks (luminosity and alpha, with
   backdrop colors and transfer functions) and transparency groups (a group's alpha and blend mode
   applying to it as a whole, isolated groups), each drawn in a layer as PDFium draws it, the
   seven shading types and shading and tiling patterns, filling and stroking (a tiling pattern's
   cell drawn once at its device size and put down at rounded steps, as PDFium tiles it);
-  knockout groups are drawn as other groups, as PDFium draws them; not yet CCITT or
-  JBIG2 images. Upright rectangles are filled and clipped in whole pixels as PDFium snaps them.
+  knockout groups are drawn as other groups, as PDFium draws them.
+  Upright rectangles are filled and clipped in whole pixels as PDFium snaps them.
   Annotations are drawn from their normal appearances, form fields tinted as
-  Chrome's viewer tints them; an annotation without an appearance stream is not drawn, where
-  PDFium makes one for some kinds, and fields are not editable. A page's text (`Text`) comes
-  from ToUnicode CMaps, glyph names and Unicode-coded CMaps, with each character's box; the
-  predefined CJK CMaps other than the Unicode ones are not read (PDFium has their tables), so
-  their codes are read as two-byte CIDs, and a font's CIDs are not turned into text by its
-  character collection. The Symbol font, when not embedded, is drawn in Liberation Serif's
+  Chrome's viewer tints them. An annotation without an appearance stream gets the one PDFium
+  makes: squares, circles, text markup, ink, notes and free text as CPDF_GenerateAP draws
+  them, and form fields (text, comb, check box, radio button, combo box, list box and push
+  button, with their borders and backgrounds) as Chrome's form filler draws them, also when the
+  form asks for all of them to be remade. Their text is laid out by avrid's own, simpler layout:
+  no bidirectional text, Latin line breaking, and a character the field's font lacks drawn in
+  Helvetica or dropped, where PDFium picks a system font; a push button's icon is not drawn.
+  Fields are not editable. A page's text (`Text`) comes
+  from ToUnicode CMaps, glyph names, Unicode-coded CMaps and the characters of CIDs in the Adobe
+  CJK collections, else, as PDFium gives it, the code itself, with each character's box; the
+  characters come from Adobe's current tables, which differ from PDFium's older ones for a few
+  percent of the Japan1 and CNS1 CIDs, mostly rare ones, and vertical lines come in content
+  order, where PDFium's text orders them right to left. The Symbol font, when not embedded, is drawn in Liberation Serif's
   Greek, and ZapfDingbats in no face that has its glyphs. It draws text with grayscale
   antialiasing and unhinted, where
   Chrome's viewer draws it with subpixel antialiasing, the standard fonts in Liberation, where
-  PDFium has Foxit's, and converts CMYK with the naive formula, not with Adobe's tables as PDFium
-  does.
+  PDFium has Foxit's. CMYK is converted with PDFium's table, and ICC profiles are not applied:
+  an ICCBased space draws as its alternate.
   `navigator.pdfViewerEnabled`, `navigator.plugins` and `navigator.mimeTypes` are Chrome's, its
   five PDF viewer plugins and their two types. The embed's `postMessage` does nothing and is
   listed among its own properties, which Chrome's plugin's is not. An object or embed whose

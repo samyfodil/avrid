@@ -26,6 +26,9 @@ type pdfFont struct {
 	cidToGID []byte
 	cidWidth map[int]float64
 	dw       float64
+	cs       charset      // the collection of its CIDs
+	vert     *vertMetrics // a vertical font's
+	spaced   bool         // see fitsWidths
 	// embedded is set when the face is the file's own program.
 	embedded bool
 	// enc is a composite font's encoding CMap, toUnicode the font's
@@ -502,8 +505,10 @@ func (d *Document) embeddedFace(desc Dict, f *pdfFont) {
 // ascent and descent of its glyphs' boxes, the descriptor's, else the
 // face's, as PDFium's CPDF_Font::GetTypeAscent gives them.
 func (d *Document) fontText(f *pdfFont, fd, desc Dict) {
-	f.toUnicode = d.loadCMap(fd["ToUnicode"], 0)
-	if f.toUnicode != nil && len(f.toUnicode.uni) == 0 && !f.toUnicode.utf16 {
+	if s, ok := d.resolve(fd["ToUnicode"]).(*Stream); ok {
+		f.toUnicode = d.loadCMap(s)
+	}
+	if f.toUnicode != nil && len(f.toUnicode.uni) == 0 {
 		f.toUnicode = nil
 	}
 	f.ascent, f.descent = 800, -200
@@ -522,7 +527,7 @@ func (d *Document) fontText(f *pdfFont, fd, desc Dict) {
 // or embedded, and its CIDFont.
 func (d *Document) loadComposite(fd Dict, f *pdfFont, fc *font.Cache, base string) *pdfFont {
 	f.composite = true
-	f.enc = d.loadCMap(fd["Encoding"], 0)
+	f.enc = d.loadCMap(fd["Encoding"])
 	if f.enc == nil {
 		f.enc = predefinedCMap("Identity-H")
 	}
@@ -535,10 +540,22 @@ func (d *Document) loadComposite(fd Dict, f *pdfFont, fc *font.Cache, base strin
 	desc, _ := d.resolve(cid["FontDescriptor"]).(Dict)
 	defer d.fontText(f, fd, desc)
 	flags, _ := num(d.resolve(desc["Flags"]))
+	if f.cs = f.enc.cs; f.cs == csUnknown {
+		info, _ := d.resolve(cid["CIDSystemInfo"]).(Dict)
+		o, _ := d.resolve(info["Ordering"]).(String)
+		f.cs = charsetOf(string(o))
+	}
+	if f.vertical {
+		f.vert = d.loadVertical(cid)
+	}
 	d.embeddedFace(desc, f)
 	if f.t1 != nil {
 		f.t1, f.embedded = nil, false
 	}
+	if f.face == nil {
+		f.face = cjkFace(fc, f.cs, base, int(flags))
+	}
+	f.spaced = f.fitsWidths(base)
 	if f.face == nil {
 		f.face = standardFace(fc, base, int(flags))
 	}
@@ -577,45 +594,4 @@ func (d *Document) loadComposite(fd Dict, f *pdfFont, fc *font.Cache, base strin
 		i += 3
 	}
 	return f
-}
-
-// codeGlyph is the glyph and width of a composite font's code of n
-// bytes: through its CID, or, for a Unicode-coded CMap, the font's
-// Unicode cmap, as PDFium's CPDF_CIDFont::GlyphFromCharCode finds it;
-// for a font the file does not embed, the character its ToUnicode
-// gives.
-func (f *pdfFont) codeGlyph(code uint32, n int) (uint16, float64) {
-	cid := int(f.enc.cid(code, n))
-	w := f.dw
-	if v, ok := f.cidWidth[cid]; ok {
-		w = v
-	}
-	if f.enc.utf16 && f.face != nil && f.cidToGID == nil {
-		if g := f.face.Index(rune(code)); g != 0 {
-			return g, w
-		}
-	}
-	if !f.embedded && f.toUnicode != nil {
-		if t, ok := f.toUnicode.unicode(nil, code); ok && len(t) > 0 {
-			return f.face.Index(t[0]), w
-		}
-	}
-	return f.cidGlyph(cid), w
-}
-
-// cidGlyph is the glyph of CID c.
-func (f *pdfFont) cidGlyph(c int) uint16 {
-	if f.cidToGID != nil {
-		if 2*c+1 < len(f.cidToGID) {
-			return uint16(f.cidToGID[2*c])<<8 | uint16(f.cidToGID[2*c+1])
-		}
-		return 0
-	}
-	if !f.embedded {
-		return f.face.Index(rune(c))
-	}
-	if f.face.CIDKeyed() {
-		return f.face.CIDGlyph(c)
-	}
-	return uint16(c)
 }

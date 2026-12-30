@@ -208,6 +208,47 @@ func TestAnnotations(t *testing.T) {
 	}
 }
 
+// TestMarkupAppearances draws markup annotations that have no appearance
+// stream as PDFium makes them: squares and circles with interior colors,
+// dashes and opacity, highlights multiplied, underlines, squiggles, strike
+// outs, ink, a note icon and free text in a fixed and a fitted size.
+func TestMarkupAppearances(t *testing.T) {
+	b, err := os.ReadFile("testdata/annotgen.pdf")
+	if err != nil {
+		t.Fatal(err)
+	}
+	img := render(t, b, 0, 96.0/72)
+	if out := os.Getenv("ZZ_OUT"); out != "" {
+		writePNG(out+"annotgen.pdf.png", img)
+	}
+	near, far := chromeDiff(t, img, "chrome-annotgen.png")
+	t.Logf("%.1f%% within 8 levels of Chrome's, %.2f%% more than 64 off", 100*near, 100*far)
+	if near < 0.97 || far > 0.004 {
+		t.Errorf("%.1f%% within 8 levels of Chrome's, %.2f%% more than 64 off: want 97%% and at most 0.4%%", 100*near, 100*far)
+	}
+}
+
+// TestFieldAppearances draws form fields that have no appearance stream
+// as Chrome's form filler makes them: text fields on one line, wrapped,
+// in comb cells, hidden and turned; check boxes and radio buttons in
+// each style; a combo box, a list box and a push button; and no field
+// for a widget without a name.
+func TestFieldAppearances(t *testing.T) {
+	b, err := os.ReadFile("testdata/formgen.pdf")
+	if err != nil {
+		t.Fatal(err)
+	}
+	img := render(t, b, 0, 96.0/72)
+	if out := os.Getenv("ZZ_OUT"); out != "" {
+		writePNG(out+"formgen.pdf.png", img)
+	}
+	near, far := chromeDiff(t, img, "chrome-formgen.png")
+	t.Logf("%.1f%% within 8 levels of Chrome's, %.2f%% more than 64 off", 100*near, 100*far)
+	if near < 0.96 || far > 0.003 {
+		t.Errorf("%.1f%% within 8 levels of Chrome's, %.2f%% more than 64 off: want 96%% and at most 0.3%%", 100*near, 100*far)
+	}
+}
+
 // TestText reads pages' text: from glyph names (built-in, custom and
 // Differences encodings, Greek and the Symbol font's), from ToUnicode
 // CMaps (bfchar, bfrange with array, ligature and surrogate targets)
@@ -227,7 +268,8 @@ func TestText(t *testing.T) {
 		{"t1.pdf", "Hamburgefonstiv fiÁ\nHamburgefonstiv fiÁ\nαβγδ ∑", 42},
 		{"type1c.pdf", "Hamburgefonstiv fi\nÉlŁve Quick 123\nαβγδπ∞√", 40},
 		{"cmap.pdf", "HamXfi\U0001d400burg\nαβγδ ∑", 16},
-		{"cidcff.pdf", "", 15},
+		// Its CIDs have no characters: PDFium gives the codes.
+		{"cidcff.pdf", "v\x7f\u0091\u0082ym\u008b\u0085\u0088jgps\u008e|", 15},
 		// Chrome's has no line of U+E000 (a gap).
 		{"lo.pdf", "日本語のテキスト 漢字\nNimbus Sans OTF text\n∑√\n\ue000\nDejaVu TrueType", 49},
 		{"multi.pdf", "Page 1 of five\nThe quick brown fox jumps over the lazy dog 1.1\nquick brown fox jumps over the lazy dog while 1.2\nbrown fox jumps over the lazy dog while five 1.3\nfox jumps over the lazy dog while five boxing 1.4\njumps over the lazy dog while five boxing wizards 1.5\nover the lazy dog while five boxing wizards jump 1.6\nthe lazy dog while five boxing wizards jump quickly 1.7\nlazy dog while five boxing wizards jump quickly The 1.8\ndog while five boxing wizards jump quickly The quick 1.9\nwhile five boxing wizards jump quickly The quick brown 1.10\nfive boxing wizards jump quickly The quick brown fox 1.11\nboxing wizards jump quickly The quick brown fox jumps 1.12\nwizards jump quickly The quick brown fox jumps over 1.13\njump quickly The quick brown fox jumps over the 1.14\nquickly The quick brown fox jumps over the lazy 1.15\nThe quick brown fox jumps over the lazy dog 1.16\nquick brown fox jumps over the lazy dog while 1.17\nbrown fox jumps over the lazy dog while five 1.18\nfox jumps over the lazy dog while five boxing 1.19\njumps over the lazy dog while five boxing wizards 1.20\nA link to example.com\nA link to page three", 0},
@@ -271,7 +313,7 @@ func TestText(t *testing.T) {
 // FuzzOpen opens and draws what it is given, which must not panic, hang
 // or use memory past its limits.
 func FuzzOpen(f *testing.F) {
-	for _, name := range []string{"hello.pdf", "objstm.pdf", "sample.pdf", "encrypted.pdf", "t1.pdf", "type1c.pdf", "cidcff.pdf", "cmap.pdf", "shade.pdf", "annot.pdf", "jpx.pdf"} {
+	for _, name := range []string{"hello.pdf", "objstm.pdf", "sample.pdf", "encrypted.pdf", "t1.pdf", "type1c.pdf", "cidcff.pdf", "cmap.pdf", "shade.pdf", "annot.pdf", "cjk.pdf", "cjkv.pdf", "annotgen.pdf", "formgen.pdf", "jpx.pdf"} {
 		b, err := os.ReadFile("testdata/" + name)
 		if err != nil {
 			f.Fatal(err)
@@ -292,6 +334,7 @@ func FuzzOpen(f *testing.F) {
 			s := canvas.NewSurface(mem, 64, 64)
 			d.Render(i, s, fc, mem, 0.25)
 			s.Close()
+			d.Text(i, fc, mem)
 		}
 	})
 }
