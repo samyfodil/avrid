@@ -313,7 +313,7 @@ func TestText(t *testing.T) {
 // FuzzOpen opens and draws what it is given, which must not panic, hang
 // or use memory past its limits.
 func FuzzOpen(f *testing.F) {
-	for _, name := range []string{"hello.pdf", "objstm.pdf", "sample.pdf", "encrypted.pdf", "t1.pdf", "type1c.pdf", "cidcff.pdf", "cmap.pdf", "shade.pdf", "annot.pdf", "cjk.pdf", "cjkv.pdf", "annotgen.pdf", "formgen.pdf"} {
+	for _, name := range []string{"hello.pdf", "objstm.pdf", "sample.pdf", "encrypted.pdf", "t1.pdf", "type1c.pdf", "cidcff.pdf", "cmap.pdf", "shade.pdf", "annot.pdf", "cjk.pdf", "cjkv.pdf", "annotgen.pdf", "formgen.pdf", "jpx.pdf"} {
 		b, err := os.ReadFile("testdata/" + name)
 		if err != nil {
 			f.Fatal(err)

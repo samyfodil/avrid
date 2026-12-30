@@ -362,7 +362,9 @@ func (r *renderer) decodeImage(dict Dict, s *Stream, res Dict, depth int) (pix [
 		ref := a.Alloc(uint32(n), 8)
 		return a.Memory().Slice(ref, uint32(n))
 	}
-	pix = alloc(4 * w * h)
+	if filter != "JPXDecode" {
+		pix = alloc(4 * w * h)
+	}
 	stencil, _ := d.resolve(dict["ImageMask"]).(bool)
 	decode := d.nums(dict["Decode"])
 	bilevel := filter == "CCITTFaxDecode" || filter == "CCF" || filter == "JBIG2Decode"
@@ -506,8 +508,17 @@ func (r *renderer) decodeImage(dict Dict, s *Stream, res Dict, depth int) (pix [
 				pix[o], pix[o+1], pix[o+2], pix[o+3] = byte(rr*255+0.5), byte(g*255+0.5), byte(b*255+0.5), 255
 			}
 		}
+	case "JPXDecode":
+		var inData bool
+		pix, w, h, inData, ok = r.decodeJPX(dict, data, res, w, h, depth)
+		if !ok {
+			return nil, 0, 0, false
+		}
+		if inData {
+			return pix, w, h, true
+		}
 	default:
-		// JPX images are not decoded yet.
+		// Other filters are not decoded.
 		return nil, 0, 0, false
 	}
 	// A soft mask (§11.6.5.3) or a stencil mask gives the image alpha.
