@@ -479,6 +479,123 @@ func TestPDFSidebarChrome(t *testing.T) {
 	}
 }
 
+// TestPDFMoreMenuChrome checks the viewer's more actions menu against
+// Chrome 143's (pdf-notes/v2/A/facts.md): its items, the two-page view's
+// layout and fitting, the document properties, presenting a page at a
+// time, and the main area drawn again at its new size once the sidebar
+// closes.
+func TestPDFMoreMenuChrome(t *testing.T) {
+	srv := pdfServer(t)
+	defer srv.Close()
+	ctx := context.Background()
+	open := func(file string) (*Page, func(string) string) {
+		t.Helper()
+		p := newAutomatedOn(t, ContextOptions{Width: 800, Height: 600}, srv)
+		if _, err := p.Goto(ctx, srv.URL+file, GotoOptions{}); err != nil {
+			t.Fatal(err)
+		}
+		viewer := p.Locator("embed").ContentFrame()
+		return p, func(expr string) string {
+			t.Helper()
+			v, err := viewer.Evaluate(ctx, expr, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return string(v)
+		}
+	}
+	p, eval := open("/multi.pdf")
+	m, k := p.Mouse(), p.Keyboard()
+	click := func(x, y float64) {
+		t.Helper()
+		if err := m.Click(ctx, x, y); err != nil {
+			t.Fatal(err)
+		}
+	}
+	shot := func(want string) {
+		t.Helper()
+		time.Sleep(300 * time.Millisecond)
+		b, err := p.Screenshot(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		pdfShotLike(t, b, want)
+	}
+	click(768, 28)
+	if got, want := eval(`[...document.querySelectorAll('#menu .dropdown-item, #menu hr')].map(e => e.tagName === 'HR' ? '-' : e.textContent + ':' + e.getAttribute('role') + ':' + e.getAttribute('aria-checked') + ':' + e.disabled).join('|') + ' ' + document.activeElement.id + ' ' + (menu.getBoundingClientRect().right === more.getBoundingClientRect().right) + ' ' + menu.getBoundingClientRect().top`),
+		`"Two page view:checkbox:false:false|Annotations:checkbox:true:false|-|Present:menuitem:null:false|Document properties:menuitem:null:false two-page-view-button true 44"`; got != want {
+		t.Errorf("menu %s, want %s", got, want)
+	}
+	if err := k.Press(ctx, "Escape"); err != nil {
+		t.Fatal(err)
+	}
+	if got := eval(`menu.hidden`); got != "true" {
+		t.Errorf("menu hidden %s after Escape", got)
+	}
+	// The two-page view keeps the zoom, its pages two a row against the
+	// middle; fitting fits the whole width, 499/2124.
+	click(768, 28)
+	click(690, 70)
+	if got := eval(`zoom.value + ' ' + document.getElementById('two-page-view-button').getAttribute('aria-checked')`); got != `"47% true"` {
+		t.Errorf("two-page view: %s", got)
+	}
+	shot("testdata/pdf/chrome-twoup.png")
+	click(427, 28)
+	if got := eval(`zoom.value`); got != `"23%"` {
+		t.Errorf("two-page view fitted to %s, want Chrome's 23%%", got)
+	}
+	// The properties, as Chrome lists them.
+	click(768, 28)
+	click(690, 192)
+	if got, want := eval(`[...document.querySelectorAll('#props tr')].map(r => r.textContent).join('|') + ' ' + document.activeElement.id`),
+		`"File name:multi.pdf|File size:`; !strings.HasPrefix(got, want) || !strings.Contains(got, "|Page count:5|Page size:Varies|Fast web view:No props-title") {
+		t.Errorf("properties %s", got)
+	}
+	click(520, 502)
+	if got := eval(`document.getElementById('props-backdrop').hidden`); got != "true" {
+		t.Errorf("properties still shown after Close")
+	}
+	p.Close()
+
+	// Presenting: the page alone, fullscreen, the arrows a page at a time.
+	p, eval = open("/multi.pdf")
+	m, k = p.Mouse(), p.Keyboard()
+	click(768, 28)
+	click(690, 156)
+	time.Sleep(300 * time.Millisecond)
+	for _, key := range []string{"ArrowRight", "ArrowDown", "PageDown", "Space", "ArrowLeft"} {
+		if err := k.Press(ctx, key); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := eval(`document.fullscreenElement.id + ' ' + pageSelector.value`); got != `"main 2"` {
+		t.Errorf("presenting: %s, want main 2", got)
+	}
+	shot("testdata/pdf/chrome-present.png")
+	p.Close()
+
+	// Present is off in an embedded viewer.
+	p = newAutomatedOn(t, ContextOptions{Width: 800, Height: 600}, srv)
+	if _, err := p.Goto(ctx, srv.URL+"/frame-multi.html", GotoOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	v, err := p.FrameLocator("#f").FrameLocator("embed").Evaluate(ctx, `document.getElementById('present-button').disabled`, nil)
+	if err != nil || string(v) != "true" {
+		t.Errorf("embedded viewer's Present disabled: %s %v", v, err)
+	}
+	p.Close()
+
+	// With the sidebar closed, the main area is drawn again at its new
+	// width.
+	p, _ = open("/multi.pdf")
+	m = p.Mouse()
+	click(32, 28)
+	if err := m.Move(ctx, 400, 300); err != nil {
+		t.Fatal(err)
+	}
+	shot("testdata/pdf/chrome-sidenav-closed.png")
+}
+
 // pdfShotLike compares screenshot b with Chrome's, file want, in
 // luminance: few pixels far apart, which text drawn with another
 // rasterizer's antialiasing gives, and the backgrounds, shadows and

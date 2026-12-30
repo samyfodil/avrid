@@ -39,7 +39,7 @@ func (r *Runtime) pdfHost(set func(string, func(wjs.FunctionCall) (wjs.Value, er
 		state := func() (wjs.Value, error) {
 			x, y := v.Position()
 			sx, sy := v.Scrolls()
-			return r.vm.ToValue([]any{v.Page(), v.Zoom(), v.Fit(), x, y, sx, sy, v.Paged(), v.Pending()})
+			return r.vm.ToValue([]any{v.Page(), v.Zoom(), v.Fit(), x, y, sx, sy, v.Paged(), v.Pending(), v.TwoUp()})
 		}
 		switch c.Argument(0).String() {
 		case "info":
@@ -48,7 +48,9 @@ func (r *Runtime) pdfHost(set func(string, func(wjs.FunctionCall) (wjs.Value, er
 				w, h := v.ThumbSize(i)
 				thumbs[i] = []any{w, h}
 			}
-			return r.vm.ToValue([]any{v.Pages(), thumbs, v.Err() != nil, v.Title()})
+			// The viewer is embedded unless its PDF document is a tab's.
+			embedded := r.parent != nil && r.parent.parent != nil
+			return r.vm.ToValue([]any{v.Pages(), thumbs, v.Err() != nil, v.Title(), embedded})
 		case "state":
 			return state()
 		case "resize":
@@ -74,6 +76,17 @@ func (r *Runtime) pdfHost(set func(string, func(wjs.FunctionCall) (wjs.Value, er
 			v.FitToggle()
 		case "rotate":
 			v.Rotate(int(num(1)))
+		case "twoUp":
+			v.SetTwoUp(c.Argument(1).ToBoolean())
+		case "annotations":
+			v.SetAnnotations(c.Argument(1).ToBoolean())
+		case "properties":
+			rows := v.Properties(c.Argument(1).String())
+			out := make([]any, len(rows))
+			for k, row := range rows {
+				out[k] = []any{row[0], row[1]}
+			}
+			return r.vm.ToValue(out)
 		case "outline":
 			var items func([]pdf.Bookmark) []any
 			items = func(bs []pdf.Bookmark) []any {

@@ -1,7 +1,11 @@
 package page
 
 import (
+	"fmt"
+	"math"
 	"os"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -118,5 +122,73 @@ func TestPDFViewAsync(t *testing.T) {
 	paintSettled(t, v, s)
 	if ink() == 0 {
 		t.Error("the page drawn is blank")
+	}
+}
+
+// TestPDFProperties formats the values of the properties dialog as
+// Chrome 143's (pdf-notes/v2/A/facts.md, its time zone America/Chicago).
+func TestPDFProperties(t *testing.T) {
+	for _, c := range []struct {
+		n    int
+		want string
+	}{{579, "579 B"}, {1221, "1,221 B"}, {1879, "1,879 B"}, {3955, "3.9 KB"}, {24063, "23.5 KB"}, {1300975, "1,270 KB"}} {
+		if got := formatBytes(c.n); got != c.want {
+			t.Errorf("formatBytes(%d) = %q, want %q", c.n, got, c.want)
+		}
+	}
+	chicago, err := time.LoadLocation("America/Chicago")
+	if err != nil {
+		t.Skip(err)
+	}
+	for _, c := range []struct{ in, want string }{
+		{"D:20240315143005+02'00'", "3/15/24, 7:30:05\u202fAM"},
+		{"D:19990101000000Z", "12/31/98, 6:00:00\u202fPM"},
+		{"D:20251201090807Z", "12/1/25, 3:08:07\u202fAM"},
+	} {
+		d, ok := pdfDate(c.in)
+		if got := d.In(chicago).Format("1/2/06, 3:04:05\u202fPM"); !ok || got != c.want {
+			t.Errorf("%s: %q, want %q", c.in, got, c.want)
+		}
+	}
+	_, v := pdfViewOf(t, "../pdf/testdata/outline.pdf")
+	got := fmt.Sprint(v.Properties("outline.pdf"))
+	for _, want := range []string{"[File name: outline.pdf]", "[File size: 3.9 KB]", "[Title: Outline Test Doc]", "[PDF version: 1.7]",
+		"[Page count: 6]", "[Page size: 8.50 × 11.00 in (portrait)]", "[Fast web view: No]", "[Application: mkpdfs.py creator]"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("properties %s lack %s", got, want)
+		}
+	}
+}
+
+// TestPDFViewTwoUp lays multi.pdf out two pages a row, as Chrome 143's
+// plugin reports its page boxes (pdf-notes/v2/A/facts.md), and draws a
+// page without its annotations once they are turned off.
+func TestPDFViewTwoUp(t *testing.T) {
+	_, v := pdfViewOf(t, "../pdf/testdata/multi.pdf")
+	v.Resize(499, 544, 1)
+	v.SetTwoUp(true)
+	got := fmt.Sprint(v.rect, " ", v.docW, "x", v.docH)
+	want := "[{240 0 822 1066 5 1} {1062 0 822 1066 1 5} {240 1066 822 1066 5 1} {1062 1066 1062 826 1 5} {236 2132 826 1066 5 5}] 2124x3198"
+	if got != want {
+		t.Errorf("two-up boxes %s, want Chrome's %s", got, want)
+	}
+	if x, _ := v.Position(); math.Round(x) != 112 {
+		t.Errorf("scrolled to x %v, want Chrome's 112", x)
+	}
+	v.SetTwoUp(false)
+	if got := fmt.Sprint(v.rect[1], " ", v.docW, "x", v.docH); got != "{120 1070 826 1066 5 5} 1066x5106" {
+		t.Errorf("one-up again: %s", got)
+	}
+
+	p, v := pdfViewOf(t, "../pdf/testdata/annot.pdf")
+	v.Resize(499, 544, 1)
+	s := canvas.NewSurface(p.mem, 499, 544)
+	defer s.Close()
+	paintSettled(t, v, s)
+	with := slices.Clone(s.Pix())
+	v.SetAnnotations(false)
+	paintSettled(t, v, s)
+	if slices.Equal(with, s.Pix()) {
+		t.Error("the page is drawn the same without its annotations")
 	}
 }

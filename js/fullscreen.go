@@ -321,6 +321,11 @@ func (r *Runtime) policyAllows(feature, legacy string) bool {
 	if !p.policyAllows(feature, legacy) {
 		return false
 	}
+	// The PDF viewer has what its PDF document has, as Chrome's viewer,
+	// of another origin, may present its document fullscreen.
+	if p.page.PDFEmbed(el) {
+		return true
+	}
 	self, own := p.origin(), r.origin()
 	allow, _ := el.Attr("allow")
 	if list, ok := allowlist(allow, feature); ok {

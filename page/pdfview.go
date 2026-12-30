@@ -62,8 +62,11 @@ type PDFView struct {
 	zoom float64
 	rot  int
 	fit  int
-	x, y float64
-	w, h int
+	// twoUp is whether the view shows pages side by side, two a row,
+	// and noAnnots whether it leaves the annotations out.
+	twoUp, noAnnots bool
+	x, y            float64
+	w, h            int
 	// dpr is the device pixel ratio, which the view is drawn at: its
 	// position and size are in CSS pixels, what it draws in device ones.
 	dpr float64
@@ -92,7 +95,9 @@ type PDFView struct {
 	}
 }
 
-type pdfRect struct{ x, y, w, h int }
+// pdfRect is a box in the view; a page's box at zoom 1 also has its left
+// and right insets, which the two-page view makes unequal.
+type pdfRect struct{ x, y, w, h, il, ir int }
 
 // pdfTile is a drawn part of a page: its box in the page's pixels at the
 // zoom and rotation it was drawn at.
@@ -166,19 +171,84 @@ func (v *PDFView) pageSize(i int) (int, int) {
 // width, the gap between them.
 func (v *PDFView) layout() {
 	v.rect, v.docW, v.docH = v.rect[:0], 0, 0
+	if v.twoUp {
+		v.layoutTwoUp()
+		return
+	}
 	for i := range v.pt {
 		w, h := v.pageSize(i)
 		v.docW = max(v.docW, w+pdfInsetL+pdfInsetR)
 		if i > 0 {
 			v.docH += pdfSeparator
 		}
-		v.rect = append(v.rect, pdfRect{0, v.docH, w + pdfInsetL + pdfInsetR, h + pdfInsetT + pdfInsetB})
+		v.rect = append(v.rect, pdfRect{0, v.docH, w + pdfInsetL + pdfInsetR, h + pdfInsetT + pdfInsetB, pdfInsetL, pdfInsetR})
 		v.docH += h + pdfInsetT + pdfInsetB
 	}
 	for i := range v.rect {
 		v.rect[i].x = (v.docW - v.rect[i].w) / 2
 	}
 }
+
+// layoutTwoUp lays the pages out two a row, as PDFium's two-up layout
+// does (DocumentLayout::ComputeTwoUpViewLayout): each column as wide as
+// the widest page with its insets, a left page against the middle with a
+// 1px inset there, a right page likewise, a lone last page in the left
+// column with its usual insets, each row as tall as its taller page.
+func (v *PDFView) layoutTwoUp() {
+	half := 0
+	for i := range v.pt {
+		w, _ := v.pageSize(i)
+		in := pdfInsetL + 1
+		if i == len(v.pt)-1 && i%2 == 0 {
+			in = pdfInsetL + pdfInsetR
+		}
+		half = max(half, w+in)
+	}
+	for i := 0; i < len(v.pt); i += 2 {
+		w, h := v.pageSize(i)
+		if i+1 == len(v.pt) {
+			v.rect = append(v.rect, pdfRect{half - w - pdfInsetL - pdfInsetR, v.docH, w + pdfInsetL + pdfInsetR, h + pdfInsetT + pdfInsetB, pdfInsetL, pdfInsetR})
+			v.docH += h + pdfInsetT + pdfInsetB
+			break
+		}
+		w2, h2 := v.pageSize(i + 1)
+		v.rect = append(v.rect, pdfRect{half - w - pdfInsetL - 1, v.docH, w + pdfInsetL + 1, h + pdfInsetT + pdfInsetB, pdfInsetL, 1},
+			pdfRect{half, v.docH, w2 + 1 + pdfInsetR, h2 + pdfInsetT + pdfInsetB, 1, pdfInsetR})
+		v.docH += max(h, h2) + pdfInsetT + pdfInsetB
+	}
+	v.docW = 2 * half
+}
+
+// SetTwoUp shows the pages two a row, or one, keeping the zoom and the
+// page shown, scrolled to its box, as the viewer's two-page view does.
+func (v *PDFView) SetTwoUp(on bool) {
+	if on == v.twoUp {
+		return
+	}
+	i := v.Page()
+	v.twoUp = on
+	v.layout()
+	if v.fit != pdfFitNone {
+		v.FitTo(v.fit)
+	}
+	if len(v.rect) > 0 {
+		r := v.rect[i]
+		v.ScrollTo(float64(r.x)*v.zoom, float64(r.y)*v.zoom)
+	}
+}
+
+// SetAnnotations shows the annotations, or leaves them out, as the
+// viewer's Annotations item does.
+func (v *PDFView) SetAnnotations(on bool) {
+	if on != v.noAnnots {
+		return
+	}
+	v.noAnnots = !on
+	v.dropTiles()
+}
+
+// TwoUp reports whether the view shows pages two a row.
+func (v *PDFView) TwoUp() bool { return v.twoUp }
 
 // Resize gives the view the size of the area it draws in. The first
 // gives it its default zoom, Chrome's: the document's width fitted to
@@ -208,8 +278,12 @@ func (v *PDFView) Resize(w, h int, dpr float64) {
 	v.clamp()
 }
 
+// fitWidth and fitPage are the zooms that fit the document's width and
+// page i in the view, which may be below the least zoom the controls go
+// to, as Chrome's viewport sets a fitting zoom without clamping it
+// (viewport.ts's computeFittingZoom_; 23% for a wide two-page view).
 func (v *PDFView) fitWidth() float64 {
-	return clampZoom(float64(v.w) / float64(max(v.docW, 1)))
+	return fitZoom(float64(v.w) / float64(max(v.docW, 1)))
 }
 
 func (v *PDFView) fitPage(i int) float64 {
@@ -217,7 +291,14 @@ func (v *PDFView) fitPage(i int) float64 {
 	if i < len(v.rect) {
 		z = math.Min(z, float64(v.h)/float64(max(v.rect[i].h, 1)))
 	}
-	return clampZoom(z)
+	return fitZoom(z)
+}
+
+func fitZoom(z float64) float64 {
+	if math.IsNaN(z) || z <= 0 {
+		return pdfMinZoom
+	}
+	return math.Min(pdfMaxZoom, z)
 }
 
 func clampZoom(z float64) float64 {
@@ -400,7 +481,7 @@ func (v *PDFView) GoTo(i int, x, y float64) {
 	}
 	nx := math.NaN()
 	if !math.IsNaN(x) {
-		nx = float64(r.x+pdfInsetL) + x
+		nx = float64(r.x+r.il) + x
 		nx *= v.zoom
 	}
 	v.ScrollTo(nx, float64(r.y)*v.zoom+y*v.zoom)
@@ -432,18 +513,18 @@ func (v *PDFView) pageBox(i int) (page, shadow, show pdfRect) {
 	enclosing := func(x, y, w, h int) pdfRect {
 		x0, y0 := int(math.Floor(float64(x)*z)), int(math.Floor(float64(y)*z))
 		x1, y1 := int(math.Ceil(float64(x+w)*z)), int(math.Ceil(float64(y+h)*z))
-		return pdfRect{x0 + dx, y0 + dy, x1 - x0, y1 - y0}
+		return pdfRect{x: x0 + dx, y: y0 + dy, w: x1 - x0, h: y1 - y0}
 	}
-	page = enclosing(r.x+pdfInsetL, r.y+pdfInsetT, w, h)
+	page = enclosing(r.x+r.il, r.y+pdfInsetT, w, h)
 	shadow = enclosing(r.x, r.y, r.w, r.h)
 	in := func(n int) int { return int(math.Ceil(float64(n) * z)) }
 	show = shadow
-	show.x, show.y = show.x+in(pdfInsetL), show.y+in(pdfInsetT)
-	show.w -= in(pdfInsetL) + in(pdfInsetR)
+	show.x, show.y = show.x+in(r.il), show.y+in(pdfInsetT)
+	show.w -= in(r.il) + in(r.ir)
 	show.h -= in(pdfInsetT) + in(pdfInsetB)
 	x0, y0 := max(show.x, page.x), max(show.y, page.y)
 	x1, y1 := min(show.x+show.w, page.x+page.w), min(show.y+show.h, page.y+page.h)
-	show = pdfRect{x0, y0, max(0, x1-x0), max(0, y1-y0)}
+	show = pdfRect{x: x0, y: y0, w: max(0, x1-x0), h: max(0, y1-y0)}
 	return page, shadow, show
 }
 
@@ -552,7 +633,7 @@ func (v *PDFView) ask() {
 		}
 		w, h := v.thumbPixels(i)
 		pw, _ := v.pageSize(i)
-		jobs = append(jobs, pdfJob{page: i, rot: v.rot, w: w, h: h, thumb: true, scale: float64(w) / float64(pw) * 96 / 72})
+		jobs = append(jobs, pdfJob{page: i, rot: v.rot, w: w, h: h, thumb: true, scale: float64(w) / float64(pw) * 96 / 72, noAnnots: v.noAnnots})
 	}
 	v.r.want(jobs)
 	v.jobs = jobs[:len(v.jobs)]
@@ -593,7 +674,7 @@ func (v *PDFView) adopt() {
 			}
 			return
 		}
-		if j.rot != v.rot || j.zoom != v.scale() {
+		if j.rot != v.rot || j.zoom != v.scale() || j.noAnnots != v.noAnnots {
 			return
 		}
 		v.keep(j, d.pix)
@@ -656,7 +737,7 @@ func (v *PDFView) findTile(i, x0, y0, x1, y1 int) *pdfTile {
 // y0 to x1, y1: the whole page if it is small enough, else that part and
 // a margin around it.
 func (v *PDFView) job(i, pw, ph, x0, y0, x1, y1 int) pdfJob {
-	j := pdfJob{page: i, rot: v.rot, zoom: v.scale(), w: pw, h: ph, pw: pw, ph: ph}
+	j := pdfJob{page: i, rot: v.rot, zoom: v.scale(), w: pw, h: ph, pw: pw, ph: ph, noAnnots: v.noAnnots}
 	if 4*pw*ph > pdfWholePage {
 		j.x, j.y = max(0, x0-pdfTileMargin), max(0, y0-pdfTileMargin)
 		j.w, j.h = min(pw, x1+pdfTileMargin)-j.x, min(ph, y1+pdfTileMargin)-j.y
@@ -1131,8 +1212,8 @@ func (v *PDFView) lineRects(i int, t *pdf.PageText, a, z int) []pdfRect {
 		if have {
 			x0, y0 := v.toView(i, cur[0], cur[1])
 			x1, y1 := v.toView(i, cur[2], cur[3])
-			out = append(out, pdfRect{int(math.Floor(math.Min(x0, x1))), int(math.Floor(math.Min(y0, y1))),
-				int(math.Ceil(math.Abs(x1-x0))) + 1, int(math.Ceil(math.Abs(y1-y0))) + 1})
+			out = append(out, pdfRect{x: int(math.Floor(math.Min(x0, x1))), y: int(math.Floor(math.Min(y0, y1))),
+				w: int(math.Ceil(math.Abs(x1-x0))) + 1, h: int(math.Ceil(math.Abs(y1-y0))) + 1})
 		}
 		have = false
 	}

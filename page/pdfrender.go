@@ -34,6 +34,7 @@ type pdfJob struct {
 	x, y, w, h int
 	pw, ph     int
 	thumb      bool
+	noAnnots   bool
 	scale      float64
 	gen        uint64
 }
@@ -187,9 +188,9 @@ func (r *pdfRenderer) run() {
 				s.Resize(j.w, j.h)
 			}
 			if s.W == j.w && s.H == j.h {
-				v := pdf.View{Rotate: j.rot, X: float64(j.x), Y: float64(j.y), W: j.pw, H: j.ph}
+				v := pdf.View{Rotate: j.rot, X: float64(j.x), Y: float64(j.y), W: j.pw, H: j.ph, NoAnnotations: j.noAnnots}
 				if j.thumb {
-					v = pdf.View{Scale: j.scale, Rotate: j.rot}
+					v = pdf.View{Scale: j.scale, Rotate: j.rot, NoAnnotations: j.noAnnots}
 				}
 				d.err = doc.RenderView(j.page, s, r.fc, mem, v)
 				src, stride := s.Pix(), s.Stride()

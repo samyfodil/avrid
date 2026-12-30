@@ -85,12 +85,15 @@ func (d *Document) Render(i int, s *canvas.Surface, fc *font.Cache, mem *pagemem
 // turned Rotate more quarter turns clockwise, the device pixel X, Y of
 // the page so turned at the surface's top left. With W and H, the page so
 // turned is stretched to W×H device pixels instead, as PDFium's
-// FPDF_RenderPageBitmap fits it to the size it is given.
+// FPDF_RenderPageBitmap fits it to the size it is given. NoAnnotations
+// leaves the page's annotations out, as FPDF_RenderPageBitmap does
+// without FPDF_ANNOT.
 type View struct {
-	Scale  float64
-	Rotate int
-	X, Y   float64
-	W, H   int
+	Scale         float64
+	Rotate        int
+	X, Y          float64
+	W, H          int
+	NoAnnotations bool
 }
 
 // RenderView is Render, the page shown as v has it: the part of it a
@@ -150,7 +153,7 @@ func (d *Document) render(i int, s *canvas.Surface, fc *font.Cache, mem *pagemem
 		r.stack = r.stack[:len(r.stack)-1]
 		c.Restore()
 	}
-	if !textOnly {
+	if !textOnly && !v.NoAnnotations {
 		r.annotations(i)
 	}
 	c.Restore()

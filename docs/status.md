@@ -476,9 +476,11 @@ no `@media print` rules: a program prints by its own means, a screenshot for one
   shows the current match as a selection. The sidebar slides out and in as Chrome's does,
   remembered in the viewer's storage, with the document outline's tab when the file has one
   (Chrome 143 shows no attachments' tab), its items collapsed, going to their pages, points and
-  zooms; the toolbar shows the document's own title. Not yet: the annotation (ink) mode, the more
-  menu (two-page view, presentation, document properties), passwords, Roboto (the toolbar is in
-  Noto Sans). Pages and thumbnails are drawn on a goroutine of their own, from
+  zooms; the toolbar shows the document's own title. The more actions menu has Chrome 143's items:
+  the two-page view (its pages two a row against the middle, fitting the whole width), the
+  annotations shown or not, presenting the document fullscreen a page at a time (off in an
+  embedded viewer), and the document properties, formatted as Chrome formats them. Not yet: the
+  annotation (ink) mode, passwords, Roboto (the toolbar is in Noto Sans). Pages and thumbnails are drawn on a goroutine of their own, from
   a second reading of the file into memory of its own, and copied into page memory as the view
   next paints, which waits about a frame for them and else shows them white, as Chrome's plugin
   shows a page until it has drawn it; the view keeps at most 48 MB of them. The view draws at the

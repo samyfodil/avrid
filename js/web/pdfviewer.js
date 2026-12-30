@@ -11,7 +11,8 @@ const ref = el => api.ref(el);
 
 function start() {
 	const main = $('main'), plugin = $('plugin'), thumbs = $('thumbnails'), side = $('sidenav-container');
-	const [pages, sizes, , title] = pdf('info');
+	const [pages, sizes, , title, embedded] = pdf('info');
+	const fileName = $('title').textContent;
 	// The document's own title, if it has one, in place of its file's
 	// name (pdf_viewer.ts's setDocumentMetadata_).
 	if (title) {
@@ -226,6 +227,112 @@ function start() {
 	click('fit', () => changed(pdf('fit')));
 	click('rotate', () => changed(pdf('rotate', -1)));
 	click('save', save);
+
+	// The more actions menu (viewer-toolbar's cr-action-menu), under its
+	// button's end, its first item focused; arrows move between its items,
+	// Escape, a click outside it or an item chosen closes it.
+	const menu = $('menu'), more = $('more');
+	const menuItems = [...menu.querySelectorAll('.dropdown-item')];
+	$('show-annotations-button').setAttribute('aria-checked', 'true');
+	$('present-button').disabled = !!embedded;
+	function openMenu() {
+		menu.hidden = false;
+		const r = more.getBoundingClientRect();
+		menu.style.left = Math.max(0, r.right - menu.getBoundingClientRect().width) + 'px';
+		menu.style.top = r.bottom + 'px';
+		menuItems[0].focus();
+	}
+	function closeMenu() {
+		if (menu.hidden) return;
+		menu.hidden = true;
+		more.focus();
+	}
+	click('more', () => menu.hidden ? openMenu() : closeMenu());
+	doc.addEventListener('mousedown', e => {
+		if (!menu.hidden && !menu.contains(e.target) && !more.contains(e.target)) closeMenu();
+	}, true);
+	menu.addEventListener('keydown', e => {
+		const on = menuItems.filter(b => !b.disabled);
+		const k = on.indexOf(doc.activeElement);
+		switch (e.key) {
+		case 'ArrowDown': on[(k + 1) % on.length].focus(); break;
+		case 'ArrowUp': on[(k + on.length - 1) % on.length].focus(); break;
+		case 'Home': on[0].focus(); break;
+		case 'End': on[on.length - 1].focus(); break;
+		case 'Escape': case 'Tab': closeMenu(); break;
+		default: return;
+		}
+		e.preventDefault();
+		e.stopPropagation();
+	});
+	menuItems.forEach(b => b.addEventListener('mouseenter', () => { if (!b.disabled) b.focus(); }));
+	const choose = (id, fn) => click(id, () => { closeMenu(); fn($(id)); });
+	const toggleCheck = b => {
+		const on = b.getAttribute('aria-checked') !== 'true';
+		b.setAttribute('aria-checked', String(on));
+		return on;
+	};
+	choose('two-page-view-button', b => changed(pdf('twoUp', toggleCheck(b))));
+	choose('show-annotations-button', b => changed(pdf('annotations', toggleCheck(b))));
+	choose('present-button', present);
+	choose('properties-button', openProperties);
+
+	// Document properties (viewer-properties-dialog), with a break after
+	// the file's size, the application and the page size.
+	const props = $('props-backdrop');
+	function openProperties() {
+		const rows = $('props-rows');
+		rows.textContent = '';
+		for (const [name, value] of pdf('properties', fileName)) {
+			const tr = doc.createElement('tr'), n = doc.createElement('td'), v = doc.createElement('td');
+			n.className = 'name';
+			n.textContent = name;
+			v.className = 'value' + (name === 'Keywords:' ? ' wrap' : '');
+			v.textContent = value;
+			if (name === 'File size:' || name === 'Application:' || name === 'Page size:') tr.className = 'break';
+			tr.append(n, v);
+			rows.append(tr);
+		}
+		props.hidden = false;
+		$('props-title').focus();
+	}
+	function closeProperties() {
+		props.hidden = true;
+		more.focus();
+	}
+	click('props-close', closeProperties);
+	props.addEventListener('keydown', e => {
+		if (e.key !== 'Escape') return;
+		e.preventDefault();
+		e.stopPropagation();
+		closeProperties();
+	});
+
+	// Presenting shows the main area fullscreen, the zoom kept, the
+	// arrows and the wheel going a page at a time (pdf_viewer.ts's
+	// enterPresentationMode_).
+	let presenting = false;
+	function present() {
+		if (embedded || !main.requestFullscreen) return;
+		main.requestFullscreen().then(() => { presenting = true; changed(pdf('goTo', state[0])); }, () => {});
+	}
+	doc.addEventListener('fullscreenchange', () => {
+		if (doc.fullscreenElement !== main && presenting) {
+			presenting = false;
+			changed(pdf('goTo', state[0]));
+		}
+	});
+	main.addEventListener('wheel', e => {
+		if (!presenting || e.ctrlKey) return;
+		e.preventDefault();
+		e.stopImmediatePropagation();
+		if (e.deltaY) changed(pdf('goTo', state[0] + (e.deltaY > 0 ? 1 : -1)));
+	}, { capture: true, passive: false });
+	// nextPage and prevPage are the pages after and before the current,
+	// a row's in the two-page view (viewport.ts's goToNextPage and
+	// goToPreviousPage).
+	const nextPage = p => p + (state[9] && p % 2 === 0 ? 2 : 1);
+	const prevPage = p => p - (state[9] ? (p % 2 === 0 ? 2 : 3) : 1);
 	click('print', () => pdf('print'));
 	function save() { $('saveLink').click(); }
 	const field = (id, fn) => {
@@ -356,18 +463,29 @@ function start() {
 			return;
 		}
 		if (typing || e.altKey) return;
+		if (presenting) {
+			switch (e.key) {
+			case 'ArrowRight': case 'ArrowDown': s = pdf('goTo', state[0] + 1); break;
+			case 'ArrowLeft': case 'ArrowUp': s = pdf('goTo', state[0] - 1); break;
+			case 'Escape': doc.exitFullscreen(); break;
+			default: return;
+			}
+			e.preventDefault();
+			if (s) changed(s);
+			return;
+		}
 		const h0 = main.clientHeight;
 		switch (e.key) {
 		case ' ': case 'PageDown': case 'PageUp': {
 			if (e.key !== ' ' && e.shiftKey) return;
 			const down = e.key === 'PageDown' || e.key === ' ' && !e.shiftKey;
-			s = paged ? pdf('goTo', page + (down ? 1 : -1)) : pdf('scroll', 0, (down ? 1 : -1) * h0 * 0.875);
+			s = paged ? pdf('goTo', down ? nextPage(page) : prevPage(page)) : pdf('scroll', 0, (down ? 1 : -1) * h0 * 0.875);
 			break;
 		}
 		case 'ArrowLeft': case 'ArrowRight': {
 			if (e.shiftKey) return;
 			const right = e.key === 'ArrowRight';
-			s = sx ? pdf('scroll', (right ? 1 : -1) * SCROLL_INCREMENT, 0) : pdf('goTo', page + (right ? 1 : -1));
+			s = sx ? pdf('scroll', (right ? 1 : -1) * SCROLL_INCREMENT, 0) : pdf('goTo', right ? nextPage(page) : prevPage(page));
 			break;
 		}
 		case 'ArrowUp': case 'ArrowDown':

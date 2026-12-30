@@ -146,6 +146,33 @@ button.icon svg { display: block; height: 20px; width: 20px; }
 #find.open { display: flex; }
 #find input { background: transparent; margin: 0; text-align: start; width: 180px; }
 #findCount { color: rgb(154, 160, 166); min-width: 40px; text-align: end; }
+#menu { background-color: rgb(32, 33, 36); border-radius: 4px; box-shadow: rgba(0, 0, 0, 0.3) 0 1px 2px, rgba(0, 0, 0, 0.15) 0 3px 6px 2px;
+  min-width: 128px; padding: 8px 0; position: absolute; z-index: 3; }
+#menu[hidden], #props-backdrop[hidden] { display: none; }
+.dropdown-item { align-items: center; background: none; border: 0; box-sizing: border-box; color: rgb(232, 234, 237); cursor: pointer; display: flex;
+  font: inherit; min-height: 32px; outline: none; padding: 8px 16px 8px 12px; text-align: start; white-space: nowrap; width: 100%; }
+.dropdown-item:hover, .dropdown-item:focus { background-color: rgb(95, 99, 104); }
+.dropdown-item:disabled { cursor: default; opacity: 0.38; background: none; }
+.check-container { display: inline-flex; margin-inline-end: 12px; width: 16px; }
+.check-container svg { fill: currentColor; height: 20px; width: 20px; }
+.dropdown-item[aria-checked="false"] svg { display: none; }
+#menu hr { border: 0; border-top: 1px solid rgba(255, 255, 255, 0.1); margin: 6.5px 0; }
+#props-backdrop { align-items: center; background-color: rgba(0, 0, 0, 0.6); display: flex; inset: 0; justify-content: center; position: absolute; z-index: 4; }
+#props { background-color: rgb(32, 33, 36); border-radius: 8px; box-shadow: rgba(0, 0, 0, 0.12) 0 0 16px, rgba(0, 0, 0, 0.24) 0 16px 16px;
+  color: rgb(227, 227, 227); width: fit-content; }
+#props h2 { font-size: 15px; font-weight: 400; line-height: 15px; margin: 0; outline: none; padding: 20px 20px 16px; }
+#props table { border-collapse: collapse; margin: 0 20px; }
+#props td { line-height: 20px; padding: 1px 0; vertical-align: top; }
+#props td.name { padding-inline-end: 12px; white-space: nowrap; }
+#props td.value { color: rgb(196, 199, 197); max-width: 300px; min-width: 200px; padding: 1px; width: 200px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#props td.value.wrap { white-space: normal; }
+#props tr.break { border-bottom: 1px solid rgb(218, 220, 224); }
+#props tr.break td { padding-bottom: 8px; }
+#props tr.break + tr td { padding-top: 8px; }
+#props .buttons { display: flex; justify-content: flex-end; padding: 16px; }
+#props-close { background-color: rgb(168, 199, 250); border: 0; border-radius: 100px; color: rgb(6, 46, 111); cursor: pointer; font: inherit;
+  font-weight: 500; height: 36px; padding: 0 16px; }
+#main:fullscreen { background-color: rgb(40, 40, 40); }
 </style></head><body><div id="viewer"><div id="toolbar">`
 
 // pdfViewerParts are the toolbar's parts, then the sidebar, the
@@ -167,7 +194,22 @@ var pdfViewerParts = map[string]string{
 		`<div id="content"><div id="thumbnails" role="tabpanel"></div><div id="outline" role="tree" hidden></div></div></div></div><div id="main"><canvas id="plugin" width="0" height="0"></canvas>` +
 		`<div id="find"><input id="findInput" aria-label="Find in document"><span id="findCount"></span>` +
 		icon("findPrev", "Previous", iconUp, false) + icon("findNext", "Next", iconDown, false) + icon("findClose", "Close", iconClose, false) +
-		`</div></div></div><a id="saveLink" href="{save}" download="{name}" hidden></a>`,
+		`</div></div></div><a id="saveLink" href="{save}" download="{name}" hidden></a>` +
+		`<div id="menu" role="menu" hidden>` + menuItem("two-page-view-button", "Two page view", "checkbox") + menuItem("show-annotations-button", "Annotations", "checkbox") +
+		`<hr>` + menuItem("present-button", "Present", "menuitem") + menuItem("properties-button", "Document properties", "menuitem") + `</div>` +
+		`<div id="props-backdrop" hidden><div id="props" role="dialog" aria-labelledby="props-title"><h2 id="props-title" tabindex="-1">Document properties</h2>` +
+		`<table><tbody id="props-rows"></tbody></table><div class="buttons"><button id="props-close">Close</button></div></div></div>`,
+}
+
+// menuItem is an item of the viewer's more actions menu
+// (viewer_toolbar.html.ts), a checkbox's with its check.
+func menuItem(id, text, role string) string {
+	check := ""
+	if role == "checkbox" {
+		check = ` aria-checked="false"`
+	}
+	return `<button id="` + id + `" class="dropdown-item" role="` + role + `"` + check + ` tabindex="-1"><span class="check-container">` +
+		`<svg viewBox="0 -960 960 960"><path d="M389-267 195-460l51-52 143 143 325-324 51 51-376 375Z"/></svg></span>` + text + `</button>`
 }
 
 const pdfViewerTail = `</div></body></html>`
