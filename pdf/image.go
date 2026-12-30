@@ -462,7 +462,21 @@ func (r *renderer) decodeImage(dict Dict, s *Stream, res Dict, depth int) (pix [
 		}
 		// Gray and RGB 8-bit images without a Decode are copied as they
 		// are, the common case.
-		fast := !stencil && bpc == 8 && len(decode) == 0 && (cs.kind == 'g' || cs.kind == 'r' || cs.kind == 'k')
+		// A Mask array is a color key: a pixel whose every sample lies in
+		// its range does not show (CPDF_DIB::LoadColorInfo; a short array
+		// leaves the ranges at zero).
+		var key []int
+		if ka, ok := d.resolve(dict["Mask"]).(Array); ok && !stencil && bpc <= 8 {
+			key = make([]int, 2*n)
+			if len(ka) >= 2*n {
+				for i := range n {
+					lo, _ := num(d.resolve(ka[2*i]))
+					hi, _ := num(d.resolve(ka[2*i+1]))
+					key[2*i], key[2*i+1] = max(int(lo), 0), min(max(int(hi), 0), int(maxv))
+				}
+			}
+		}
+		fast := !stencil && key == nil && bpc == 8 && len(decode) == 0 && (cs.kind == 'g' || cs.kind == 'r' || cs.kind == 'k')
 		for y := range h {
 			line := data[y*row:]
 			for x := range w {
@@ -481,6 +495,7 @@ func (r *renderer) decodeImage(dict Dict, s *Stream, res Dict, depth int) (pix [
 					}
 					continue
 				}
+				keyed := key != nil
 				for k := range n {
 					bit := (x*n + k) * bpc
 					var v int
@@ -494,6 +509,11 @@ func (r *renderer) decodeImage(dict Dict, s *Stream, res Dict, depth int) (pix [
 					}
 					lo, hi := dmin(k)
 					comp[k] = lo + float64(v)*(hi-lo)/maxv
+					keyed = keyed && v >= key[2*k] && v <= key[2*k+1]
+				}
+				if keyed {
+					pix[o], pix[o+1], pix[o+2], pix[o+3] = 0, 0, 0, 0
+					continue
 				}
 				if stencil {
 					// Sample 0 paints, unless Decode is [1 0] (§8.9.6.2).
