@@ -317,16 +317,5 @@ func (r *renderer) shade(o Object) {
 	}
 	cl := r.gs.clip
 	x0, y0, w, h := cl[0], cl[1], cl[2]-cl[0], cl[3]-cl[1]
-	m := r.mat()
-	if sh.bbox != nil {
-		var p canvas.Path
-		b := sh.bbox
-		p.Rect(b.x0, b.y0, b.x1-b.x0, b.y1-b.y0)
-		x0, y0, w, h = r.deviceRect(&p, m)
-		r.c.Save()
-		defer r.c.Restore()
-		r.setMatrix(m)
-		r.c.Clip(&p, scan.NonZero)
-	}
-	r.paintShading(sh, m, x0, y0, w, h, r.gs.fillA)
+	r.paintShading(sh, r.mat(), x0, y0, w, h, r.gs.fillA)
 }
