@@ -147,6 +147,9 @@ var formHighlight = rgba(0xdd/255.0, 0xe4/255.0, 1, 100/255.0)
 // does over the field's appearance: its device box, truncated to whole
 // pixels.
 func (r *renderer) highlight(rc rect) {
+	if r.focus == [4]float64{rc.x0, rc.y0, rc.x1, rc.y1} {
+		return
+	}
 	x0, y0 := r.dev.Apply(rc.x0, rc.y0)
 	x1, y1 := r.dev.Apply(rc.x1, rc.y1)
 	x0, x1 = math.Trunc(min(x0, x1)), math.Trunc(max(x0, x1))

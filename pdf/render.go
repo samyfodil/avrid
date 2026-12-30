@@ -52,6 +52,7 @@ type gstate struct {
 // renderer draws one page.
 type renderer struct {
 	d     *Document
+	focus [4]float64
 	c     *canvas.Context
 	fc    *font.Cache
 	mem   *pagemem.Memory
@@ -106,6 +107,10 @@ type View struct {
 	X, Y          float64
 	W, H          int
 	NoAnnotations bool
+	// Focus is the rectangle, in default user space, of the form field
+	// widget that has the focus, which is drawn without the tint the
+	// others have, as CFFL_InteractiveFormFiller::OnDraw leaves it out.
+	Focus [4]float64
 }
 
 // RenderView is Render, the page shown as v has it: the part of it a
@@ -167,6 +172,7 @@ func (d *Document) render(i int, s *canvas.Surface, fc *font.Cache, mem *pagemem
 		c.Restore()
 	}
 	if !textOnly && !v.NoAnnotations {
+		r.focus = v.Focus
 		r.annotations(i)
 	}
 	c.Restore()
