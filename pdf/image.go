@@ -427,7 +427,11 @@ func (r *renderer) decodeImage(dict Dict, s *Stream, res Dict, depth int) (pix [
 		comp := make([]float64, n)
 		var fillR, fillG, fillB float64
 		if stencil {
-			fillR, fillG, fillB = r.gs.fillCS.rgb(r.gs.fill)
+			if k := r.gs.fillRef; k != nil {
+				fillR, fillG, fillB = k.cs.rgb(k.comps)
+			} else {
+				fillR, fillG, fillB = r.gs.fillCS.rgb(r.gs.fill)
+			}
 		}
 		// Gray and RGB 8-bit images without a Decode are copied as they
 		// are, the common case.

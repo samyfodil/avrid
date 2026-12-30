@@ -22,13 +22,18 @@ type gstate struct {
 	ctm              canvas.Matrix
 	fillCS, strokeCS *colorSpace
 	fill, stroke     []float64
-	fillA, strokeA   float64
-	lineWidth        float64
-	cap              scan.Cap
-	join             scan.Join
-	miter            float64
-	dash             []float64
-	dashPhase        float64
+	// fillRef and strokeRef, when set, are the colors drawn with after
+	// a cs or CS: Chrome 143's PDFium sets the space's initial color but
+	// keeps drawing with the last color set until the next sc, rg and
+	// the like.
+	fillRef, strokeRef *colorRef
+	fillA, strokeA     float64
+	lineWidth          float64
+	cap                scan.Cap
+	join               scan.Join
+	miter              float64
+	dash               []float64
+	dashPhase          float64
 	// Text state.
 	font                                        *pdfFont
 	size, charSp, wordSp, hScale, leading, rise float64
@@ -186,6 +191,27 @@ func (d *Document) contents(o Object) []byte {
 	return nil
 }
 
+type colorRef struct {
+	cs    *colorSpace
+	comps []float64
+}
+
+// fillColor is the color fills are drawn with.
+func (r *renderer) fillColor() uint32 {
+	if k := r.gs.fillRef; k != nil {
+		return r.color(k.cs, k.comps, r.gs.fillA)
+	}
+	return r.color(r.gs.fillCS, r.gs.fill, r.gs.fillA)
+}
+
+// strokeColor is the color strokes are drawn with.
+func (r *renderer) strokeColor() uint32 {
+	if k := r.gs.strokeRef; k != nil {
+		return r.color(k.cs, k.comps, r.gs.strokeA)
+	}
+	return r.color(r.gs.strokeCS, r.gs.stroke, r.gs.strokeA)
+}
+
 // mat is the transform from user space to device pixels.
 func (r *renderer) mat() canvas.Matrix { return r.dev.Mul(r.gs.ctm) }
 
@@ -326,8 +352,14 @@ func (r *renderer) op(op string, a []Object, res Dict) {
 		}
 		cs := r.d.colorSpace(a[0], res, 0)
 		if op == "CS" {
+			if gs.strokeRef == nil {
+				gs.strokeRef = &colorRef{gs.strokeCS, gs.stroke}
+			}
 			gs.strokeCS, gs.stroke = cs, cs.initial()
 		} else {
+			if gs.fillRef == nil {
+				gs.fillRef = &colorRef{gs.fillCS, gs.fill}
+			}
 			gs.fillCS, gs.fill = cs, cs.initial()
 		}
 	case "SC", "SCN", "sc", "scn":
@@ -344,22 +376,22 @@ func (r *renderer) op(op string, a []Object, res Dict) {
 			}
 		}
 		if op[0] == 'S' {
-			gs.stroke, gs.strokePat = v, pat
+			gs.stroke, gs.strokePat, gs.strokeRef = v, pat, nil
 		} else {
-			gs.fill, gs.fillPat = v, pat
+			gs.fill, gs.fillPat, gs.fillRef = v, pat, nil
 		}
 	case "G":
-		gs.strokeCS, gs.stroke = csGray, []float64{f(0)}
+		gs.strokeCS, gs.stroke, gs.strokeRef = csGray, []float64{f(0)}, nil
 	case "g":
-		gs.fillCS, gs.fill = csGray, []float64{f(0)}
+		gs.fillCS, gs.fill, gs.fillRef = csGray, []float64{f(0)}, nil
 	case "RG":
-		gs.strokeCS, gs.stroke = csRGB, []float64{f(0), f(1), f(2)}
+		gs.strokeCS, gs.stroke, gs.strokeRef = csRGB, []float64{f(0), f(1), f(2)}, nil
 	case "rg":
-		gs.fillCS, gs.fill = csRGB, []float64{f(0), f(1), f(2)}
+		gs.fillCS, gs.fill, gs.fillRef = csRGB, []float64{f(0), f(1), f(2)}, nil
 	case "K":
-		gs.strokeCS, gs.stroke = csCMYK, []float64{f(0), f(1), f(2), f(3)}
+		gs.strokeCS, gs.stroke, gs.strokeRef = csCMYK, []float64{f(0), f(1), f(2), f(3)}, nil
 	case "k":
-		gs.fillCS, gs.fill = csCMYK, []float64{f(0), f(1), f(2), f(3)}
+		gs.fillCS, gs.fill, gs.fillRef = csCMYK, []float64{f(0), f(1), f(2), f(3)}, nil
 	case "sh":
 		if n >= 1 {
 			name, _ := a[0].(Name)
@@ -568,7 +600,7 @@ func (r *renderer) fillPath(rule scan.FillRule) {
 	}
 	m := r.mat()
 	r.c.SetOp(r.gs.op)
-	r.c.SetFill(canvas.Paint{Color: r.color(r.gs.fillCS, r.gs.fill, r.gs.fillA)})
+	r.c.SetFill(canvas.Paint{Color: r.fillColor()})
 	// A rectangle upright on the device fills whole pixels, unantialiased,
 	// as PDFium's CFX_RenderDevice::DrawPath fills it: its outer integer
 	// box, cut to its size rounded up (at least one) on the side it covers
@@ -619,7 +651,7 @@ func (r *renderer) strokePath() {
 	r.setMatrix(m)
 	r.strokeStyle(r.c, m)
 	r.c.SetOp(r.gs.op)
-	r.c.SetStroke(canvas.Paint{Color: r.color(r.gs.strokeCS, r.gs.stroke, r.gs.strokeA)})
+	r.c.SetStroke(canvas.Paint{Color: r.strokeColor()})
 	r.c.StrokePath(&r.path)
 }
 
@@ -944,7 +976,7 @@ func (r *renderer) glyph(f *pdfFont, g uint16, trm canvas.Matrix) {
 	if (mode == 0 || mode == 2) && r.gs.fillCS.kind == 'p' && r.gs.fillPat != nil && r.uncolored == nil {
 		r.fillPattern(&p, scan.NonZero, m)
 	} else if mode == 0 || mode == 2 {
-		r.c.SetFill(canvas.Paint{Color: r.color(r.gs.fillCS, r.gs.fill, r.gs.fillA)})
+		r.c.SetFill(canvas.Paint{Color: r.fillColor()})
 		r.c.FillPath(&p, scan.NonZero)
 	}
 	if mode == 1 || mode == 2 {
