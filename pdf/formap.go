@@ -153,16 +153,16 @@ func (ff *FormFiller) style(a Dict) *fmStyle {
 		acro, _ := d.resolve(d.catalog()["AcroForm"]).(Dict)
 		da, _ = d.resolve(acro["DA"]).(String)
 	}
-	s.fname, s.size, s.color = parseDA(da)
+	s.fname, s.size, s.color = fmParseDA(da)
 	acro, _ := d.resolve(d.catalog()["AcroForm"]).(Dict)
 	s.res = acro["DR"]
 	s.font = ff.font(s.fname)
 	return s
 }
 
-// parseDA reads a default appearance string (§12.7.3.3): its font, size
+// fmParseDA reads a default appearance string (§12.7.3.3): its font, size
 // and fill color.
-func parseDA(da []byte) (Name, float64, []float64) {
+func fmParseDA(da []byte) (Name, float64, []float64) {
 	p := parser{lexer: lexer{b: da}}
 	var args []Object
 	var name Name
@@ -438,11 +438,11 @@ func (ff *FormFiller) shown(f *Field, text string) []rune {
 	return r
 }
 
-// apWriter writes an appearance's content, numbers as PDFium's WriteFloat
+// fmWriter writes an appearance's content, numbers as PDFium's WriteFloat
 // and colors as GetColorAppStream write them.
-type apWriter struct{ bytes.Buffer }
+type fmWriter struct{ bytes.Buffer }
 
-func (w *apWriter) num(v float64) *apWriter {
+func (w *fmWriter) num(v float64) *fmWriter {
 	f := float64(float32(v))
 	if math.Abs(f) < 1e-5 {
 		w.WriteByte('0')
@@ -460,7 +460,7 @@ func (w *apWriter) num(v float64) *apWriter {
 	return w
 }
 
-func (w *apWriter) nums(op string, v ...float64) {
+func (w *fmWriter) nums(op string, v ...float64) {
 	for i, x := range v {
 		if i > 0 {
 			w.WriteByte(' ')
@@ -472,7 +472,7 @@ func (w *apWriter) nums(op string, v ...float64) {
 
 // color writes color c's operator, op the gray one (g or G), with the
 // six significant digits of a C++ stream.
-func (w *apWriter) color(c []float64, fill bool) {
+func (w *fmWriter) color(c []float64, fill bool) {
 	ops := [5]string{"", "G", "", "RG", "K"}
 	if fill {
 		ops = [5]string{"", "g", "", "rg", "k"}
@@ -488,7 +488,7 @@ func (w *apWriter) color(c []float64, fill bool) {
 
 // frame writes a widget's background and border (GetBackgroundAppStream,
 // GetBorderAppStream).
-func (w *apWriter) frame(s *fmStyle) {
+func (w *fmWriter) frame(s *fmStyle) {
 	if len(s.bg) > 0 {
 		w.WriteString("q\n")
 		w.color(s.bg, true)
@@ -522,7 +522,7 @@ func (w *apWriter) frame(s *fmStyle) {
 
 // text writes layout l's text, in its font's codes, each line moved to
 // from the last (GetEditAppStream).
-func (w *apWriter) text(s *fmStyle, l *FieldLayout, text []rune, dx float64) {
+func (w *fmWriter) text(s *fmStyle, l *FieldLayout, text []rune, dx float64) {
 	px, py := 0.0, 0.0
 	first := true
 	for _, ln := range l.Lines {
@@ -553,7 +553,7 @@ func (w *apWriter) text(s *fmStyle, l *FieldLayout, text []rune, dx float64) {
 	}
 }
 
-func (w *apWriter) show(f *pdfFont, text []rune) {
+func (w *fmWriter) show(f *pdfFont, text []rune) {
 	var b bytes.Buffer
 	for _, r := range text {
 		if c, _, ok := fmCode(f, r); ok {
@@ -585,7 +585,7 @@ func (ff *FormFiller) textAppearance(f *Field, a Dict, text string, e *FieldEdit
 	runes := ff.shown(f, text)
 	plate := ff.plate(f, s)
 	l := ff.layout(f, s, runes, plate)
-	var w apWriter
+	var w fmWriter
 	w.frame(s)
 	if l.comb > 0 && s.bw > 0 && len(s.bc) > 0 {
 		w.WriteString("q\n")
@@ -662,7 +662,7 @@ func (ff *FormFiller) textAppearance(f *Field, a Dict, text string, e *FieldEdit
 
 // comboButton writes a combo box's drop button: a beveled gray box at
 // its right with a triangle (SetAsComboBox, GetDropButtonAppStream).
-func (w *apWriter) comboButton(s *fmStyle) {
+func (w *fmWriter) comboButton(s *fmStyle) {
 	x1, y0, y1 := s.client[2], s.client[1], s.client[3]
 	x0 := x1 - 13
 	if x0 < s.client[0] {
@@ -711,7 +711,7 @@ func (ff *FormFiller) listAppearance(f *Field, a Dict, sel []int, top int, focus
 	}
 	asc, desc := fmMetrics(s.font)
 	A, D := asc*size/1000, desc*size/1000
-	var w apWriter
+	var w fmWriter
 	w.frame(s)
 	c := s.client
 	bar := focused && float64(len(f.Options))*(A-D) > c[3]-c[1]+1e-4 && c[2]-c[0] > 24
@@ -764,7 +764,7 @@ func (ff *FormFiller) listAppearance(f *Field, a Dict, sel []int, top int, focus
 // scrollBar writes a list's scroll bar, 12 wide from x between y0 and
 // y1, as CPWL_ScrollBar draws it: a button at each end with its arrow,
 // the track between, and the thumb over it for rows shown of n from top.
-func (w *apWriter) scrollBar(x, y0, y1, top, rows, n float64) {
+func (w *fmWriter) scrollBar(x, y0, y1, top, rows, n float64) {
 	const bw = 12
 	btn := func(by float64, up bool) {
 		w.WriteString("q\n0.866667 g\n")
@@ -1070,7 +1070,7 @@ func (ff *FormFiller) PopupAppearance(f *Field, wi int, cur, top, rows int) (*St
 	A, D := asc*size/1000, desc*size/1000
 	rows = min(rows, len(f.Options))
 	ww, hh := s.w, float64(rows)*(A-D)+2
-	var b apWriter
+	var b fmWriter
 	b.WriteString("q\n1 g\n")
 	b.nums("re", 0, 0, ww, hh)
 	b.WriteString("f\n0 g\n")
