@@ -55,19 +55,22 @@ func (d *Document) Linearized() bool {
 
 // TextString decodes a text string (§7.9.2.2): UTF-16BE or UTF-8 after
 // their byte order marks, else PDFDocEncoding.
-func TextString(s String) string {
+func TextString(s String) string { return string(textString(s)) }
+
+// textString is text string s's characters (TextString).
+func textString(s []byte) []rune {
 	switch {
 	case len(s) >= 2 && s[0] == 0xfe && s[1] == 0xff:
 		u := make([]uint16, 0, len(s)/2)
 		for k := 2; k+1 < len(s); k += 2 {
 			u = append(u, uint16(s[k])<<8|uint16(s[k+1]))
 		}
-		return string(utf16.Decode(u))
+		return utf16.Decode(u)
 	case len(s) >= 3 && s[0] == 0xef && s[1] == 0xbb && s[2] == 0xbf:
-		return strings.ToValidUTF8(string(s[3:]), "\uFFFD")
+		return []rune(strings.ToValidUTF8(string(s[3:]), "\uFFFD"))
 	}
-	var b strings.Builder
-	for _, c := range s {
+	out := make([]rune, len(s))
+	for k, c := range s {
 		r := rune(c)
 		switch {
 		case c >= 0x18 && c <= 0x1f:
@@ -77,9 +80,9 @@ func TextString(s String) string {
 		case c == 0xad:
 			r = utf8.RuneError
 		}
-		b.WriteRune(r)
+		out[k] = r
 	}
-	return b.String()
+	return out
 }
 
 // The characters of PDFDocEncoding that are not Latin-1's (Annex D.2).

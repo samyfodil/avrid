@@ -1,19 +1,32 @@
 package pdf
 
 import (
+	"bytes"
+	"math"
 	"strconv"
 	"strings"
 
 	"github.com/samyfodil/avrid/font"
 )
 
-// An apGen makes the appearances of a page's annotations that have none.
+// An apGen makes appearances: those of a page's annotations that have
+// none, and those of form fields the form filler changes.
 type apGen struct {
 	d     *Document
 	fc    *font.Cache
 	fonts map[Ref]*pdfFont
+	vt    map[vtKey]*vtFont
 	helv  bool // the stand-in font is used
 	helvF *pdfFont
+}
+
+type vtKey struct {
+	ref  Ref
+	name Name
+}
+
+func newAPGen(d *Document, fc *font.Cache) *apGen {
+	return &apGen{d: d, fc: fc, fonts: map[Ref]*pdfFont{}, vt: map[vtKey]*vtFont{}}
 }
 
 // helvetica is the font PDFium falls back to for text it lays out
@@ -27,15 +40,31 @@ var (
 // maxAPBytes bounds the content of one appearance made.
 const maxAPBytes = 1 << 18
 
-// apWriter writes a content stream.
+// apWriter writes a content stream as PDFium writes those it makes:
+// numbers as WriteFloat does, and colors and font sizes as a C++ stream
+// does, to six significant digits (GetFillColorAppStream,
+// GetFontSetString; a markup annotation's colors drawn as Chrome 143
+// draws them show it writes those so too).
 type apWriter struct{ b []byte }
 
 func (w *apWriter) num(vs ...float64) {
 	for _, v := range vs {
-		w.b = strconv.AppendFloat(w.b, v, 'f', -1, 32)
+		w.b = appendNum(w.b, v)
 		w.b = append(w.b, ' ')
 	}
 }
+
+// streamNum writes v as a C++ stream does, unless that takes an exponent.
+func (w *apWriter) streamNum(v float64) {
+	n := len(w.b)
+	w.b = strconv.AppendFloat(w.b, float64(float32(v)), 'g', 6, 64)
+	if bytes.IndexByte(w.b[n:], 'e') >= 0 {
+		w.b = appendNum(w.b[:n], v)
+	}
+	w.b = append(w.b, ' ')
+}
+
+func (w *apWriter) raw(s string) { w.b = append(w.b, s...) }
 
 func (w *apWriter) op(s string) {
 	w.b = append(w.b, s...)
@@ -44,32 +73,21 @@ func (w *apWriter) op(s string) {
 
 func (w *apWriter) name(n Name) {
 	w.b = append(w.b, '/')
-	for _, c := range []byte(n) {
-		if c <= ' ' || c >= 0x7f || isDelim(c) || c == '#' {
-			w.b = append(w.b, '#', "0123456789ABCDEF"[c>>4], "0123456789ABCDEF"[c&15])
-		} else {
-			w.b = append(w.b, c)
-		}
-	}
+	w.b = appendName(w.b, n)
 	w.b = append(w.b, ' ')
 }
 
-func (w *apWriter) hex(s []byte) {
-	w.b = append(w.b, '<')
-	for _, c := range s {
-		w.b = append(w.b, "0123456789ABCDEF"[c>>4], "0123456789ABCDEF"[c&15])
-	}
-	w.b = append(w.b, "> "...)
-}
-
-// color sets color c, nil for none, to fill or stroke with, as PDFium's
-// GenerateColorAP writes it; it is whether it set one.
+// color sets color c, nil for none, to fill or stroke with, as
+// GenerateColorAP and GetFillColorAppStream write it; it is whether it
+// set one.
 func (w *apWriter) color(c []float64, stroke bool) bool {
 	ops := [5]string{1: "g", 3: "rg", 4: "k"}
 	if len(c) >= len(ops) || ops[len(c)] == "" {
 		return false
 	}
-	w.num(c...)
+	for _, v := range c {
+		w.streamNum(v)
+	}
 	op := ops[len(c)]
 	if stroke {
 		op = strings.ToUpper(op)
@@ -145,7 +163,8 @@ func (g *apGen) stream(w *apWriter, bbox, rc rect, m []float64, res Dict) *genAP
 	if len(w.b) > maxAPBytes {
 		return nil
 	}
-	dict := Dict{"BBox": Array{bbox.x0, bbox.y0, bbox.x1, bbox.y1}, "Resources": res}
+	dict := Dict{"Type": Name("XObject"), "Subtype": Name("Form"), "FormType": int64(1),
+		"BBox": Array{bbox.x0, bbox.y0, bbox.x1, bbox.y1}, "Resources": res}
 	if m != nil {
 		dict["Matrix"] = Array{m[0], m[1], m[2], m[3], m[4], m[5]}
 	}
@@ -424,7 +443,10 @@ func (g *apGen) note(w *apWriter, a Dict) *genAP {
 	return g.stream(w, box, box.norm(), nil, d.extGState(a, "Normal"))
 }
 
-// font is font object o of a made appearance's resources, loaded once.
+// font is font object o of a made appearance's resources, loaded once,
+// measured as PDFium measures text it lays out: a font the file does not
+// embed in its standard metrics' whole thousandths, which the built-in
+// faces match to within one.
 func (g *apGen) font(o Object) *pdfFont {
 	ref, isRef := o.(Ref)
 	if f, ok := g.fonts[ref]; ok && isRef {
@@ -434,20 +456,45 @@ func (g *apGen) font(o Object) *pdfFont {
 	if !ok {
 		return nil
 	}
-	f := g.d.loadFont(fd, g.fc)
+	f := g.loadFont(fd)
 	if isRef {
 		g.fonts[ref] = f
 	}
 	return f
 }
 
+func (g *apGen) loadFont(fd Dict) *pdfFont {
+	f := g.d.loadFont(fd, g.fc)
+	if !f.embedded {
+		for c := range f.width {
+			f.width[c] = math.Round(f.width[c])
+		}
+	}
+	return f
+}
+
+// vtFont is font f, object obj, named name, to lay text out in, made
+// once for an object.
+func (g *apGen) vtFont(f *pdfFont, name Name, obj Object) *vtFont {
+	ref, isRef := obj.(Ref)
+	k := vtKey{ref, name}
+	if v, ok := g.vt[k]; ok && isRef {
+		return v
+	}
+	v := newVTFont(f, name, obj)
+	if isRef {
+		g.vt[k] = v
+	}
+	return v
+}
+
 // standIn is the Helvetica text falls back to, named name.
 func (g *apGen) standIn(name Name) *vtFont {
 	if g.helvF == nil {
-		g.helvF = g.d.loadFont(helvetica, g.fc)
+		g.helvF = g.loadFont(helvetica)
 	}
 	g.helv = true
-	return newVTFont(g.helvF, name, helvRef)
+	return g.vtFont(g.helvF, name, helvRef)
 }
 
 // fieldAttr is attribute k of field dictionary f or the first of its
@@ -496,55 +543,6 @@ func (d *Document) borderStyle(bs Dict) border {
 	return b
 }
 
-// freeTextBorder writes a free text annotation's border, in color c
-// (GenerateBorderAP).
-func freeTextBorder(w *apWriter, rc rect, b border, c []float64) {
-	hw := b.width / 2
-	if b.width <= 0 {
-		return
-	}
-	switch b.style {
-	case 'S':
-		if w.color(c, false) {
-			w.rect(rc)
-			w.rect(rc.inset(b.width, b.width))
-			w.op("f*")
-		}
-	case 'D':
-		if w.color(c, true) {
-			w.num(b.width)
-			w.b = append(w.b, "w ["...)
-			w.num(b.dash, b.gap)
-			w.b = append(w.b, "] "...)
-			w.num(b.pha)
-			w.op("d")
-			loop(w, rc.inset(hw, hw))
-			w.op("S")
-		}
-	case 'B', 'I':
-		lt, rb := 1.0, 0.5
-		if b.style == 'I' {
-			lt, rb = 0.5, 0.75
-		}
-		w.color([]float64{lt}, false)
-		bevel(w, rc, hw, true)
-		w.color([]float64{rb}, false)
-		bevel(w, rc, hw, false)
-		if w.color(c, false) {
-			w.rect(rc)
-			w.rect(rc.inset(hw, hw))
-			w.op("f*")
-		}
-	case 'U':
-		if w.color(c, true) {
-			w.num(b.width)
-			w.op("w")
-			w.point(rc.x0, rc.y0+hw, "m")
-			w.point(rc.x1, rc.y0+hw, "l S")
-		}
-	}
-}
-
 // loop writes rectangle r as a closed loop of lines from its bottom left
 // corner up, clockwise.
 func loop(w *apWriter, r rect) {
@@ -564,7 +562,8 @@ func bevel(w *apWriter, rc rect, hw float64, leftTop bool) {
 		w.point(rc.x1-hw, rc.y1-hw, "l")
 		w.point(rc.x1-2*hw, rc.y1-2*hw, "l")
 		w.point(rc.x0+2*hw, rc.y1-2*hw, "l")
-		w.point(rc.x0+2*hw, rc.y0+2*hw, "l f")
+		w.point(rc.x0+2*hw, rc.y0+2*hw, "l")
+		w.op("f")
 		return
 	}
 	w.point(rc.x1-hw, rc.y1-hw, "m")
@@ -572,7 +571,8 @@ func bevel(w *apWriter, rc rect, hw float64, leftTop bool) {
 	w.point(rc.x0+hw, rc.y0+hw, "l")
 	w.point(rc.x0+2*hw, rc.y0+2*hw, "l")
 	w.point(rc.x1-2*hw, rc.y0+2*hw, "l")
-	w.point(rc.x1-2*hw, rc.y1-2*hw, "l f")
+	w.point(rc.x1-2*hw, rc.y1-2*hw, "l")
+	w.op("f")
 }
 
 // freeText is a free text annotation's: its color filled inside its
@@ -615,12 +615,20 @@ func (g *apGen) freeText(w *apWriter, a Dict) *genAP {
 		w.rect(bg)
 		w.op("f\nQ")
 	}
-	var bw apWriter
-	freeTextBorder(&bw, rc, b, info.color)
-	if len(bw.b) > 0 {
+	if b.width > 0 {
+		lt, rb := []float64{1}, []float64{0.5}
+		if b.style == 'I' {
+			lt, rb = []float64{0.5}, []float64{0.75}
+		}
+		n := len(w.b)
 		w.op("q")
-		w.b = append(w.b, bw.b...)
-		w.op("Q")
+		m := len(w.b)
+		writeBorder(w, rc, b.width, info.color, lt, rb, b.style, [3]float64{b.dash, b.gap, b.pha})
+		if len(w.b) == m {
+			w.b = w.b[:n]
+		} else {
+			w.op("Q")
+		}
 	}
 	contents, _ := d.resolve(a["Contents"]).(String)
 	q, _ := num(d.resolve(a["Q"]))
@@ -652,7 +660,7 @@ func (g *apGen) freeText(w *apWriter, a Dict) *genAP {
 func (g *apGen) drFont(fonts Dict, name Name) *vtFont {
 	if o := fonts[name]; o != nil {
 		if pf := g.font(o); pf != nil && !pf.composite && pf.type3 == nil {
-			return newVTFont(pf, name, o)
+			return g.vtFont(pf, name, o)
 		}
 	}
 	return g.standIn(name)

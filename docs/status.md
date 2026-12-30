@@ -499,10 +499,11 @@ no `@media print` rules: a program prints by its own means, a screenshot for one
   swapped as Chrome 143 draws it; check boxes and radio buttons change on a click or Space;
   combo boxes step with the arrows and drop their list from their button or Enter; list boxes
   pick with the mouse and the arrows and show a scroll bar while focused. A field's value is
-  set as it loses the focus, its widgets given the appearances PDFium makes for it, and the
-  download button then offers the file "With your changes" or "Without your changes", the
-  former written whole as Chrome writes it (not as an incremental update). The caret does not
-  blink, and a field's JavaScript actions, formatting and calculation are not run.
+  set as it loses the focus, its widgets given the appearances PDFium makes for it (the same
+  CPDFSDK_AppStream layout that draws a field without an appearance), and the download button
+  then offers the file "With your changes" or "Without your changes", the former written whole
+  as Chrome writes it (not as an incremental update). The caret does not blink, and a field's
+  JavaScript actions, formatting and calculation are not run.
   The toolbar's Draw button turns on Chrome 143's annotation mode: a pen, a highlighter and an
   eraser, with the pen's 20 colors and 5 sizes and the highlighter's 10 and 5, in a bar at the
   bottom of the page area or, from 960 pixels wide, a panel at its side; strokes drawn with the

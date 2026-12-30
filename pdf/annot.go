@@ -191,7 +191,7 @@ func (d *Document) generated(i int, fc *font.Cache) *pageAP {
 	}
 	p := &pageAP{ap: map[int]*genAP{}}
 	annots, _ := d.resolve(d.pages[i]["Annots"]).(Array)
-	g := apGen{d: d, fc: fc, fonts: map[Ref]*pdfFont{}}
+	g := newAPGen(d, fc)
 	for k, o := range annots {
 		if k >= maxAnnots {
 			break

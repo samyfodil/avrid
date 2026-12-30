@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"math"
 	"strconv"
+
+	"github.com/samyfodil/avrid/canvas"
 )
 
 // InkStroke is a stroke drawn in Chrome's annotation mode, its points in
@@ -142,46 +144,43 @@ func (s *InkStroke) Near(x, y, r float64) bool {
 // highlighter names the ExtGStates for each. ctm undoes the transform
 // the page's own content leaves in place.
 func InkContent(strokes []InkStroke, ctm [6]float64, pen, highlighter Name) []byte {
-	var b bytes.Buffer
-	b.WriteString("q\n")
+	var w apWriter
+	w.raw("q\n")
 	if ctm != [6]float64{1, 0, 0, 1, 0, 0} {
-		for _, v := range ctm {
-			b.WriteString(inkNum(v) + " ")
-		}
-		b.WriteString("cm\n")
+		w.num(ctm[:]...)
+		w.raw("cm\n")
 	}
-	b.WriteString("0 0 0 RG 0 0 0 rg 1 w 0 J 0 j\n/" + string(pen.encode()) + " gs ")
+	w.raw("0 0 0 RG 0 0 0 rg 1 w 0 J 0 j\n")
+	w.name(pen)
+	w.raw("gs ")
 	for i := range strokes {
 		s := &strokes[i]
 		o := s.Outline()
 		if len(o) == 0 {
 			continue
 		}
-		b.WriteString("/GOOG:INKIsInker BMC\nq ")
+		w.raw("/GOOG:INKIsInker BMC\nq ")
 		for _, c := range s.Color {
-			b.WriteString(inkNum(float64(c)/255) + " ")
+			w.num(float64(c) / 255)
 		}
-		b.WriteString("rg 0 0 0 RG ")
+		w.raw("rg 0 0 0 RG ")
 		if s.Highlighter {
-			b.WriteString("/" + string(highlighter.encode()) + " gs ")
+			w.name(highlighter)
+			w.raw("gs ")
 		}
 		for k, p := range o {
-			b.WriteString(inkNum(p[0]) + " " + inkNum(p[1]))
+			w.num(p[0], p[1])
 			if k == 0 {
-				b.WriteString(" m ")
+				w.raw("m ")
 			} else {
-				b.WriteString(" l ")
+				w.raw("l ")
 			}
 		}
-		b.WriteString("h f Q\nEMC\n")
+		w.raw("h f Q\nEMC\n")
 	}
-	b.WriteString("Q\n")
-	return b.Bytes()
+	w.raw("Q\n")
+	return w.b
 }
-
-// inkNum writes v as PDFium's WriteFloat does, as a float without a
-// leading zero.
-func inkNum(v float64) string { return objectFloat(v) }
 
 // InkCTM is the transform page i's content leaves in place at its end,
 // inverted: what content appended to it must start with to draw in the
@@ -196,8 +195,8 @@ func (d *Document) InkCTM(i int) [6]float64 {
 	}
 	src := d.contents(pg["Contents"])
 	p := parser{lexer: lexer{b: src}}
-	ctm := id
-	var stack [][6]float64
+	ctm := canvas.Identity
+	var stack []canvas.Matrix
 	var args []Object
 	for ops := 0; ops < maxOps; {
 		o, op, ok := p.object(0)
@@ -220,15 +219,11 @@ func (d *Document) InkCTM(i int) [6]float64 {
 			}
 		case "cm":
 			if len(args) == 6 {
-				var m [6]float64
+				var m canvas.Matrix
 				for k := range m {
 					m[k], _ = num(args[k])
 				}
-				ctm = [6]float64{
-					m[0]*ctm[0] + m[1]*ctm[2], m[0]*ctm[1] + m[1]*ctm[3],
-					m[2]*ctm[0] + m[3]*ctm[2], m[2]*ctm[1] + m[3]*ctm[3],
-					m[4]*ctm[0] + m[5]*ctm[2] + ctm[4], m[4]*ctm[1] + m[5]*ctm[3] + ctm[5],
-				}
+				ctm = ctm.Mul(m)
 			}
 		case "ID":
 			if k := bytes.Index(p.b[p.pos:], []byte("EI")); k >= 0 {
@@ -237,13 +232,10 @@ func (d *Document) InkCTM(i int) [6]float64 {
 		}
 		args = args[:0]
 	}
-	det := ctm[0]*ctm[3] - ctm[1]*ctm[2]
-	if det == 0 || ctm == id {
+	if ctm == canvas.Identity || !ctm.Invertible() {
 		return id
 	}
-	a, b, c, dd, e, f := ctm[3]/det, -ctm[1]/det, -ctm[2]/det, ctm[0]/det, 0.0, 0.0
-	e, f = -(ctm[4]*a + ctm[5]*c), -(ctm[4]*b + ctm[5]*dd)
-	return [6]float64{a, b, c, dd, e, f}
+	return ctm.Inverse()
 }
 
 // AddInk appends strokes to page i as Chrome's viewer saves them: a new

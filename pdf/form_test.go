@@ -2,6 +2,7 @@ package pdf
 
 import (
 	"bytes"
+	"io"
 	"os"
 	"regexp"
 	"strconv"
@@ -11,7 +12,7 @@ import (
 	"github.com/samyfodil/avrid/pagemem"
 )
 
-func openForms(t *testing.T, file string) *Document {
+func openForms(t testing.TB, file string) *Document {
 	t.Helper()
 	b, err := os.ReadFile(file)
 	if err != nil {
@@ -24,7 +25,7 @@ func openForms(t *testing.T, file string) *Document {
 	return d
 }
 
-func formField(t *testing.T, ff *FormFiller, name string) *Field {
+func formField(t testing.TB, ff *FormFiller, name string) *Field {
 	t.Helper()
 	for k := range ff.Form.Fields {
 		if ff.Form.Fields[k].Name == name {
@@ -89,7 +90,7 @@ func TestForm(t *testing.T) {
 
 // fill fills in forms.pdf as pdf-notes/v2/B/forms1.mjs did in Chrome 143
 // before it saved g-saved-EDITED.pdf (testdata/chrome-forms-saved.pdf).
-func fill(t *testing.T, d *Document) {
+func fill(t testing.TB, d *Document) {
 	ff := d.FormFiller(fonts(t))
 	ff.SetText(formField(t, ff, "name"), "Hello World")
 	ff.SetText(formField(t, ff, "auto"), "Auto grows")
@@ -188,6 +189,25 @@ func TestFormSave(t *testing.T) {
 		"notes": "line one is long enough to wrap around the box\r\nsecond"} {
 		if got := r.Value(formField(t, rf, name)); got != want {
 			t.Errorf("%s read back %q, want %q", name, got, want)
+		}
+	}
+}
+
+// BenchmarkFillSave fills in forms.pdf and saves it.
+func BenchmarkFillSave(b *testing.B) {
+	file, err := os.ReadFile("testdata/forms.pdf")
+	if err != nil {
+		b.Fatal(err)
+	}
+	b.ReportAllocs()
+	for b.Loop() {
+		d, err := Open(file, Limits{})
+		if err != nil {
+			b.Fatal(err)
+		}
+		fill(b, d)
+		if err := d.Write(io.Discard); err != nil {
+			b.Fatal(err)
 		}
 	}
 }

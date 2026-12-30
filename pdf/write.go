@@ -29,6 +29,7 @@ func (d *Document) Write(w io.Writer) error {
 	}
 	top := d.maxObject()
 	offs := make(map[int]int)
+	var zw *zlib.Writer
 	for n := 1; n <= top; n++ {
 		o := d.get(n)
 		if o == nil {
@@ -48,7 +49,7 @@ func (d *Document) Write(w io.Writer) error {
 		if n != encNum {
 			c = d.crypt
 		}
-		obj, err := d.writable(o, n, c)
+		obj, err := d.writable(o, n, c, &zw)
 		if err != nil {
 			return err
 		}
@@ -84,7 +85,7 @@ func (d *Document) Write(w io.Writer) error {
 	b.WriteString("trailer\r\n<<")
 	for _, k := range []Name{"Info", "Root"} {
 		if v, ok := d.trailer[k]; ok {
-			b.WriteString("/" + k.encode())
+			writeName(&b, k)
 			writeObject(&b, v, nil, 0)
 		}
 	}
@@ -107,8 +108,8 @@ func (d *Document) Write(w io.Writer) error {
 
 // writable is object o, number n, as it is written: a stream with its
 // data as written, a stream without filters compressed (CPDF_FlateEncoder),
-// encrypted with c as the file's are.
-func (d *Document) writable(o Object, n int, c *crypt) (Object, error) {
+// encrypted with c as the file's are; *zw is the compressor, made once.
+func (d *Document) writable(o Object, n int, c *crypt, zw **zlib.Writer) (Object, error) {
 	s, ok := o.(*Stream)
 	if !ok {
 		return o, nil
@@ -123,9 +124,13 @@ func (d *Document) writable(o Object, n int, c *crypt) (Object, error) {
 			data = d.crypt.stream(s, raw)
 		}
 		var z bytes.Buffer
-		zw := zlib.NewWriter(&z)
-		zw.Write(data)
-		if err := zw.Close(); err != nil {
+		if *zw == nil {
+			*zw = zlib.NewWriter(&z)
+		} else {
+			(*zw).Reset(&z)
+		}
+		(*zw).Write(data)
+		if err := (*zw).Close(); err != nil {
 			return nil, err
 		}
 		raw = z.Bytes()
@@ -188,11 +193,11 @@ func writeObject(b *bytes.Buffer, o Object, c *crypt, n int) {
 		b.WriteString(strconv.Itoa(v))
 	case float64:
 		b.WriteByte(' ')
-		b.WriteString(objectFloat(v))
+		b.Write(appendNum(b.AvailableBuffer(), v))
 	case Ref:
 		fmt.Fprintf(b, " %d 0 R ", v.Num)
 	case Name:
-		b.WriteString("/" + v.encode())
+		writeName(b, v)
 	case String:
 		if c != nil && !c.strNone {
 			v = String(c.encrypt(v, Ref{Num: n}, c.strAES, false))
@@ -222,68 +227,79 @@ func writeDict(b *bytes.Buffer, v Dict, c *crypt, n int) {
 	sort.Strings(keys)
 	b.WriteString("<<")
 	for _, k := range keys {
-		b.WriteString("/" + Name(k).encode())
+		writeName(b, Name(k))
 		writeObject(b, v[Name(k)], c, n)
 	}
 	b.WriteString(">>")
 }
 
-// writeString writes s as a literal string, as PDF_EncodeString does:
-// parentheses and backslashes escaped, CR and LF as \r and \n.
-func writeString(b *bytes.Buffer, s String) {
-	b.WriteByte('(')
+// writeString writes s as a literal string (PDF_EncodeString).
+func writeString(b *bytes.Buffer, s String) { b.Write(appendString(b.AvailableBuffer(), s)) }
+
+// appendString appends s as a literal string, as PDF_EncodeString writes
+// one: parentheses and backslashes escaped, CR and LF as \r and \n.
+func appendString(b []byte, s []byte) []byte {
+	b = append(b, '(')
 	for _, ch := range s {
-		switch ch {
-		case '(', ')', '\\':
-			b.WriteByte('\\')
-			b.WriteByte(ch)
-		case '\r':
-			b.WriteString(`\r`)
-		case '\n':
-			b.WriteString(`\n`)
-		default:
-			b.WriteByte(ch)
-		}
+		b = appendStringByte(b, ch)
 	}
-	b.WriteByte(')')
+	return append(b, ')')
 }
 
-// encode is the name as written, its irregular characters as #xx
-// (PDF_NameEncode).
-func (n Name) encode() string {
-	var out []byte
+func appendStringByte(b []byte, ch byte) []byte {
+	switch ch {
+	case '(', ')', '\\':
+		return append(b, '\\', ch)
+	case '\r':
+		return append(b, `\r`...)
+	case '\n':
+		return append(b, `\n`...)
+	}
+	return append(b, ch)
+}
+
+func writeName(b *bytes.Buffer, n Name) {
+	b.Write(appendName(append(b.AvailableBuffer(), '/'), n))
+}
+
+// appendName appends name n without its slash, its irregular characters
+// as #xx (PDF_NameEncode).
+func appendName(b []byte, n Name) []byte {
 	for i := 0; i < len(n); i++ {
 		ch := n[i]
 		if ch <= 0x20 || ch >= 0x7f || ch == '#' || isDelim(ch) {
-			out = append(out, '#', "0123456789ABCDEF"[ch>>4], "0123456789ABCDEF"[ch&15])
+			b = append(b, '#', "0123456789ABCDEF"[ch>>4], "0123456789ABCDEF"[ch&15])
 		} else {
-			out = append(out, ch)
+			b = append(b, ch)
 		}
 	}
-	return string(out)
+	return b
 }
 
-// objectFloat is a real number as CPDF_Number writes it: as a float, to
-// eight significant digits, without a leading zero.
-func objectFloat(v float64) string {
+// appendNum appends a real number as Chrome 143's PDFium writes one, in an
+// object (CPDF_Number) and in the content it makes (WriteFloat): as a
+// float, to eight significant digits, without a leading zero.
+func appendNum(b []byte, v float64) []byte {
 	f := float64(float32(v))
 	if math.IsNaN(f) || math.IsInf(f, 0) {
-		return "0"
+		return append(b, '0')
 	}
 	if f == math.Trunc(f) && math.Abs(f) < 1<<31 {
-		return strconv.FormatInt(int64(f), 10)
+		return strconv.AppendInt(b, int64(f), 10)
 	}
-	s := strconv.FormatFloat(f, 'g', 8, 64)
-	if bytes.ContainsAny([]byte(s), "e") {
-		s = strconv.FormatFloat(f, 'f', -1, 32)
+	n := len(b)
+	b = strconv.AppendFloat(b, f, 'g', 8, 64)
+	if bytes.IndexByte(b[n:], 'e') >= 0 {
+		b = strconv.AppendFloat(b[:n], f, 'f', -1, 32)
 	}
-	if bytes.ContainsRune([]byte(s), '.') {
-		s = string(bytes.TrimRight([]byte(s), "0"))
+	if bytes.IndexByte(b[n:], '.') >= 0 {
+		b = bytes.TrimRight(b, "0")
 	}
-	if len(s) > 1 && s[0] == '0' {
-		s = s[1:]
-	} else if len(s) > 2 && s[0] == '-' && s[1] == '0' {
-		s = "-" + s[2:]
+	switch {
+	case len(b)-n > 1 && b[n] == '0':
+		b = append(b[:n], b[n+1:]...)
+	case len(b)-n > 2 && b[n] == '-' && b[n+1] == '0':
+		b = append(b[:n+1], b[n+2:]...)
 	}
-	return s
+	return b
 }

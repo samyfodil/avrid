@@ -6,33 +6,11 @@ import (
 	"strconv"
 )
 
-// Form field kinds (§12.7.4).
-const (
-	fieldText = 1 + iota
-	fieldCheck
-	fieldRadio
-	fieldPush
-	fieldCombo
-	fieldList
-	fieldSign
-)
-
-// Form field flags (§12.7.3.1, §12.7.4).
-const (
-	ffReadOnly  = 1 << 0
-	ffMultiline = 1 << 12
-	ffPassword  = 1 << 13
-	ffRadio     = 1 << 15
-	ffPush      = 1 << 16
-	ffCombo     = 1 << 17
-	ffComb      = 1 << 24
-)
-
 // A field is a widget annotation as a form field control: its kind and
 // flags, inherited from its field.
 type field struct {
 	a     Dict
-	kind  int
+	kind  FieldKind
 	flags int
 }
 
@@ -59,33 +37,14 @@ func (d *Document) control(a Dict) *field {
 	ft, _ := d.fieldAttr(a, "FT").(Name)
 	ff, _ := num(d.fieldAttr(a, "Ff"))
 	f := &field{a: a, flags: int(int64(ff))}
-	switch ft {
-	case "Tx":
-		f.kind = fieldText
-	case "Btn":
-		switch {
-		case f.flags&ffPush != 0:
-			f.kind = fieldPush
-		case f.flags&ffRadio != 0:
-			f.kind = fieldRadio
-		default:
-			f.kind = fieldCheck
-		}
-	case "Ch":
-		f.kind = fieldList
-		if f.flags&ffCombo != 0 {
-			f.kind = fieldCombo
-		}
-	case "Sig":
-		f.kind = fieldSign
-	}
+	f.kind = fieldKind(ft, f.flags)
 	return f
 }
 
 // shaded is whether Chrome's viewer tints the field (CFFL_Interactive
 // FormFiller::OnDraw): one of a known kind that can be filled in.
 func (f *field) shaded() bool {
-	return f.kind != 0 && f.kind != fieldPush && f.kind != fieldSign && f.flags&ffReadOnly == 0
+	return f.kind != 0 && f.kind != FieldPushButton && f.kind != FieldSignature && f.flags&FieldReadOnly == 0
 }
 
 // A widgetStyle is what a field's appearance is made of: its box, turned
@@ -204,14 +163,14 @@ func halfColor(c []float64) []float64 {
 	return out
 }
 
-// border writes a box's border (GetBorderAppStreamInternal), dashed 3 on
-// 3 off.
-func widgetBorder(w *apWriter, r rect, width float64, c, lt, rb []float64, style byte) {
+// writeBorder writes a box's border in color c, a beveled or inset one's
+// left and top in lt and right and bottom in rb, a dashed one's dash
+// (GetBorderAppStreamInternal, GenerateBorderAP).
+func writeBorder(w *apWriter, r rect, width float64, c, lt, rb []float64, style byte, dash [3]float64) {
 	if width <= 0 {
 		return
 	}
 	hw := width / 2
-	w.op("q")
 	switch style {
 	case 'S':
 		if w.color(c, false) {
@@ -222,7 +181,13 @@ func widgetBorder(w *apWriter, r rect, width float64, c, lt, rb []float64, style
 	case 'D':
 		if w.color(c, true) {
 			w.num(width)
-			w.op("w [3 3] 0 d")
+			w.raw("w [")
+			w.b = appendNum(w.b, dash[0])
+			w.b = append(w.b, ' ')
+			w.b = appendNum(w.b, dash[1])
+			w.raw("] ")
+			w.num(dash[2])
+			w.op("d")
 			loop(w, r.inset(hw, hw))
 			w.op("S")
 		}
@@ -243,28 +208,36 @@ func widgetBorder(w *apWriter, r rect, width float64, c, lt, rb []float64, style
 			w.num(width)
 			w.op("w")
 			w.point(r.x0, r.y0+hw, "m")
-			w.point(r.x1, r.y0+hw, "l S")
+			w.point(r.x1, r.y0+hw, "l")
+			w.op("S")
 		}
 	}
-	w.op("Q")
 }
 
-// frame writes a field's background and border.
+// widgetDash is the dash of a field's dashed border.
+var widgetDash = [3]float64{3, 3, 0}
+
+// frame writes a field's background and border (GetBackgroundAppStream,
+// GetBorderAppStream).
 func (s *widgetStyle) frame(w *apWriter) {
 	s.background(w, s.window, s.bg)
-	lt, rb := s.shades()
-	widgetBorder(w, s.window, s.width, s.bc, lt, rb, s.style)
+	if s.width > 0 {
+		lt, rb := s.shades()
+		w.op("q")
+		writeBorder(w, s.window, s.width, s.bc, lt, rb, s.style, widgetDash)
+		w.op("Q")
+	}
 }
 
 // widget is the appearance PDFium's form filler makes for form field
 // widget a when it has none or the form asks for them all
-// (NeedAppearances), as CPDFSDK_AppStream makes it; or, for a check box
-// or radio button whose appearance state has no appearance, the gray
-// outline CPDFSDK_Widget::DrawAppearance draws instead.
+// (NeedAppearances); or, for a check box or radio button whose
+// appearance state has no appearance, the gray outline CPDFSDK_Widget::
+// DrawAppearance draws instead.
 func (g *apGen) widget(a Dict, ref Object) *genAP {
 	d := g.d
 	f := d.control(a)
-	if f == nil || f.kind == 0 || f.kind == fieldSign {
+	if f == nil || f.kind == 0 || f.kind == FieldSignature {
 		return nil
 	}
 	form, _ := d.resolve(d.catalog()["AcroForm"]).(Dict)
@@ -275,19 +248,9 @@ func (g *apGen) widget(a Dict, ref Object) *genAP {
 		return nil
 	}
 	if need || !hasAP {
-		switch f.kind {
-		case fieldText:
-			return g.textField(a, f, &s)
-		case fieldCombo:
-			return g.comboBox(a, &s)
-		case fieldList:
-			return g.listBox(a, &s)
-		case fieldPush:
-			return g.pushButton(a, &s)
-		}
-		return g.checkBox(a, ref, f, &s, ap)
+		return g.appStream(a, ref, f, &s, ap)
 	}
-	if f.kind == fieldCheck || f.kind == fieldRadio {
+	if f.kind == FieldCheckBox || f.kind == FieldRadio {
 		n, _ := d.resolve(ap["N"]).(Dict)
 		state, _ := d.resolve(a["AS"]).(Name)
 		if _, ok := d.resolve(n[state]).(*Stream); !ok {
@@ -295,6 +258,22 @@ func (g *apGen) widget(a Dict, ref Object) *genAP {
 		}
 	}
 	return nil
+}
+
+// appStream is field widget a's appearance in its current state, as
+// CPDFSDK_AppStream makes it (CPDFSDK_Widget::ResetAppearance).
+func (g *apGen) appStream(a Dict, ref Object, f *field, s *widgetStyle, ap Dict) *genAP {
+	switch f.kind {
+	case FieldText:
+		return g.textField(a, f, s)
+	case FieldCombo:
+		return g.comboBox(a, f, s)
+	case FieldList:
+		return g.listBox(a, s)
+	case FieldPushButton:
+		return g.pushButton(a, s)
+	}
+	return g.checkBox(a, ref, f, s, ap)
 }
 
 // grayOutline is a one pixel gray outline of rc.
@@ -308,17 +287,43 @@ func (g *apGen) grayOutline(rc rect) *genAP {
 }
 
 // widgetAP is a field's made appearance: content w in its box, turned
-// onto its rectangle, with fonts.
-func (g *apGen) widgetAP(w *apWriter, s *widgetStyle, fonts ...*vtFont) *genAP {
-	res := Dict{}
-	if len(fonts) > 0 {
-		fd := Dict{}
-		for _, f := range fonts {
-			fd[f.name] = f.obj
+// onto its rectangle, with its normal appearance's resources and the
+// fonts its text uses (CPDFSDK_AppStream::Write).
+func (g *apGen) widgetAP(w *apWriter, s *widgetStyle, a Dict, fonts []*vtFont, used []bool) *genAP {
+	return g.stream(w, s.window, s.rc, s.matrix, g.d.fieldResources(a, fonts, used))
+}
+
+// fieldResources is the resources of a field's made appearance: its
+// normal appearance's, with the first of fonts and those used added
+// under their names (CPDFSDK_AppStream::Write, CPDF_BAFontMap::
+// AddFontToAnnotDict).
+func (d *Document) fieldResources(a Dict, fonts []*vtFont, used []bool) Dict {
+	var res Dict
+	if ap, _ := d.resolve(a["AP"]).(Dict); ap != nil {
+		if n, _ := d.resolve(ap["N"]).(*Stream); n != nil {
+			res = d.resolveDict(n.Dict["Resources"])
 		}
-		res["Font"] = fd
 	}
-	return g.stream(w, s.window, s.rc, s.matrix, res)
+	have := d.resolveDict(res["Font"])
+	var add Dict
+	for k, f := range fonts {
+		if k > 0 && (k >= len(used) || !used[k]) || have[f.name] != nil {
+			continue
+		}
+		if add == nil {
+			add = have.Clone()
+		}
+		add[f.name] = f.obj
+	}
+	if add == nil {
+		if res == nil {
+			return Dict{}
+		}
+		return res
+	}
+	res = res.Clone()
+	res["Font"] = add
+	return res
 }
 
 // fieldFonts is the fonts a field's text is drawn in (CPDF_BAFontMap):
@@ -342,16 +347,16 @@ func (g *apGen) fieldFonts(a Dict, name Name) []*vtFont {
 			if name == "Helvetica_00" {
 				name = "F0"
 			}
-			return []*vtFont{newVTFont(pf, name, obj), g.standIn("Helvetica_00")}
+			return []*vtFont{g.vtFont(pf, name, obj), g.standIn("Helvetica_00")}
 		}
 	}
 	return []*vtFont{g.standIn("Helvetica_00")}
 }
 
 // fieldText is a field's value as text (CPDF_FormField::GetValue).
-func (d *Document) fieldText(a Dict, kind int) []rune {
+func (d *Document) fieldText(a Dict, kind FieldKind) []rune {
 	v := d.fieldAttr(a, "V")
-	if v == nil && kind != fieldText {
+	if v == nil && kind != FieldText {
 		v = d.fieldAttr(a, "DV")
 	}
 	if arr, ok := v.(Array); ok && len(arr) > 0 {
@@ -384,11 +389,7 @@ func (d *Document) alignment(a Dict) int {
 // editText writes laid out text t in its color, clipped to clip if it
 // overflows (the /Tx marked content of SetAsTextField and SetAsComboBox).
 func editText(w *apWriter, t *vtext, clip rect, color []float64) {
-	var tw apWriter
-	t.write(&tw, 0, 0)
-	if len(tw.b) == 0 {
-		return
-	}
+	n := len(w.b)
 	w.op("/Tx BMC\nq")
 	if t.overflows() {
 		w.rect(clip)
@@ -396,7 +397,12 @@ func editText(w *apWriter, t *vtext, clip rect, color []float64) {
 	}
 	w.op("BT")
 	textColor(w, color)
-	w.b = append(w.b, tw.b...)
+	m := len(w.b)
+	t.write(w, 0, 0)
+	if len(w.b) == m {
+		w.b = w.b[:n]
+		return
+	}
 	w.op("ET\nQ\nEMC")
 }
 
@@ -407,52 +413,72 @@ func textColor(w *apWriter, c []float64) {
 	}
 }
 
-// textField is a text field's appearance (CPDFSDK_AppStream::
-// SetAsTextField): its value on one line centered down the box, or
-// wrapped from the top, or a character in each comb cell with lines
-// between them.
-func (g *apGen) textField(a Dict, f *field, s *widgetStyle) *genAP {
+// textLayout is the layout of text field or combo box a's text in plate,
+// as SetAsTextField and SetAsComboBox set their CPWL_EditImpl up: a text
+// field's on one line centered down the box or wrapped from its top, in
+// its quadding, a character a cell in a comb, at most MaxLen otherwise.
+func (g *apGen) textLayout(a Dict, f *field, s *widgetStyle, plate rect, fonts []*vtFont) vtext {
 	d := g.d
-	w := &apWriter{}
-	s.frame(w)
-	client := s.client()
-	fonts := g.fieldFonts(a, s.da.font)
-	t := vtext{plate: client, fonts: fonts, size: s.da.size, align: d.alignment(a), valign: 1}
-	if f.flags&ffMultiline != 0 {
+	t := vtext{plate: plate, fonts: fonts, size: s.da.size, valign: 1}
+	if f.kind != FieldText {
+		return t
+	}
+	t.align = d.alignment(a)
+	if f.flags&FieldMultiline != 0 {
 		t.multi, t.wrap, t.valign = true, true, 0
 	}
-	if f.flags&ffPassword != 0 {
+	if f.flags&FieldPassword != 0 {
 		t.pass = '*'
 	}
 	maxLen, _ := num(d.fieldAttr(a, "MaxLen"))
-	n := int(min(max(maxLen, 0), maxVText))
-	if n > 0 {
-		if f.flags&ffComb != 0 {
+	if n := int(min(max(maxLen, 0), maxVText)); n > 0 {
+		if f.flags&FieldComb != 0 {
 			t.comb = n
 		} else {
 			t.limit = n
 		}
 	}
-	t.layout(d.fieldText(a, fieldText))
-	editText(w, &t, client, s.da.color)
-	if t.comb > 0 && (s.style == 'S' || s.style == 'D') && len(s.bc) > 0 && len(s.bc) != 2 {
-		w.op("q")
-		w.num(s.width)
-		w.op("w")
-		w.color(s.bc, true)
-		w.op("2 J 0 j")
-		if s.style == 'D' {
-			w.op("[3 3] 0 d")
-		}
-		cw := (client.x1 - client.x0) / float64(t.comb)
-		for i := 1; i < t.comb; i++ {
-			x := client.x0 + cw*float64(i)
-			w.point(x, client.y0, "m")
-			w.point(x, client.y1, "l S")
-		}
-		w.op("Q")
+	return t
+}
+
+// combLines writes the lines between a comb field's n cells in plate, in
+// its border's color, dashed for a dashed border (SetAsTextField).
+func (s *widgetStyle) combLines(w *apWriter, plate rect, n int, dashed bool) {
+	w.op("q")
+	w.num(s.width)
+	w.op("w")
+	w.color(s.bc, true)
+	if dashed {
+		w.op("[3 3] 0 d")
+	} else {
+		w.op(" 2 J 0 j")
 	}
-	return g.widgetAP(w, s, fonts...)
+	cw := (plate.x1 - plate.x0) / float64(n)
+	for i := 1; i < n; i++ {
+		x := plate.x0 + cw*float64(i)
+		w.point(x, plate.y0, "m")
+		w.point(x, plate.y1, "l")
+		w.op("S")
+	}
+	w.op("Q")
+}
+
+// textField is a text field's appearance (CPDFSDK_AppStream::
+// SetAsTextField): its value on one line centered down the box, or
+// wrapped from the top, or a character in each comb cell with lines
+// between them.
+func (g *apGen) textField(a Dict, f *field, s *widgetStyle) *genAP {
+	w := &apWriter{}
+	s.frame(w)
+	client := s.client()
+	fonts := g.fieldFonts(a, s.da.font)
+	t := g.textLayout(a, f, s, client, fonts)
+	t.layout(g.d.fieldText(a, FieldText))
+	if t.comb > 0 && (s.style == 'S' || s.style == 'D') && len(s.bc) > 0 && len(s.bc) != 2 {
+		s.combLines(w, client, t.comb, s.style == 'D')
+	}
+	editText(w, &t, client, s.da.color)
+	return g.widgetAP(w, s, a, fonts, t.usedFonts(nil))
 }
 
 // options is a choice field's options: export values and labels.
@@ -526,46 +552,59 @@ func (d *Document) selected(a Dict, values [][]rune) []int {
 	return out
 }
 
-// comboBox is a combo box's appearance (SetAsComboBox): its value, or
-// its selected option's label, centered down the box, and a drop button
-// 13 points wide at its right.
-func (g *apGen) comboBox(a Dict, s *widgetStyle) *genAP {
+// comboPlates are a combo box's edit box and its drop button's box, 13
+// wide at the right of client (SetAsComboBox).
+func comboPlates(client rect) (edit, button rect) {
+	button = client
+	button.x0 = button.x1 - 13
+	button = button.norm()
+	edit = client
+	edit.x1 = button.x0
+	return edit.norm(), button
+}
+
+// comboBox is a combo box's appearance (SetAsComboBox): its selected
+// option's label, else its value, centered down the box, and its drop
+// button.
+func (g *apGen) comboBox(a Dict, f *field, s *widgetStyle) *genAP {
 	d := g.d
 	w := &apWriter{}
 	s.frame(w)
-	client := s.client()
-	button := client
-	button.x0 = button.x1 - 13
-	button = button.norm()
-	edit := client
-	edit.x1 = button.x0
-	edit = edit.norm()
+	edit, button := comboPlates(s.client())
 	fonts := g.fieldFonts(a, s.da.font)
-	t := vtext{plate: edit, fonts: fonts, size: s.da.size, valign: 1}
+	t := g.textLayout(a, f, s, edit, fonts)
 	values, labels := d.options(a)
-	text := d.fieldText(a, fieldCombo)
+	text := d.fieldText(a, FieldCombo)
 	if sel := d.selected(a, values); len(sel) > 0 && sel[0] >= 0 && sel[0] < len(labels) {
 		text = labels[sel[0]]
 	}
 	t.layout(text)
 	editText(w, &t, edit, s.da.color)
-	if button.x1-button.x0 > 1e-4 && button.y1-button.y0 > 1e-4 {
-		w.op("q")
-		w.color([]float64{220.0 / 255, 220.0 / 255, 220.0 / 255}, false)
-		w.rect(button)
-		w.op("f\nQ\nq")
-		widgetBorder(w, button, 2, []float64{0}, []float64{1}, []float64{0.5}, 'B')
-		w.op("Q")
-		if button.x1-button.x0 > 6 && button.y1-button.y0 > 6 {
-			cx, cy := (button.x0+button.x1)/2, (button.y0+button.y1)/2
-			w.op("q\n0 g")
-			w.point(cx-3, cy+1.5, "m")
-			w.point(cx+3, cy+1.5, "l")
-			w.point(cx, cy-1.5, "l")
-			w.point(cx-3, cy+1.5, "l f\nQ")
-		}
+	dropButton(w, button)
+	return g.widgetAP(w, s, a, fonts, t.usedFonts(nil))
+}
+
+// dropButton writes a combo box's drop button in box r: gray, beveled,
+// a triangle down in it (GetDropButtonAppStream).
+func dropButton(w *apWriter, r rect) {
+	if r.x1-r.x0 <= 1e-4 || r.y1-r.y0 <= 1e-4 {
+		return
 	}
-	return g.widgetAP(w, s, fonts...)
+	w.op("q")
+	w.color([]float64{220.0 / 255, 220.0 / 255, 220.0 / 255}, false)
+	w.rect(r)
+	w.op("f\nQ\nq\nq")
+	writeBorder(w, r, 2, []float64{0}, []float64{1}, []float64{0.5}, 'B', widgetDash)
+	w.op("Q\nQ")
+	if r.x1-r.x0 > 6 && r.y1-r.y0 > 6 {
+		cx, cy := (r.x0+r.x1)/2, (r.y0+r.y1)/2
+		w.op("q\n 0 g")
+		w.point(cx-3, cy+1.5, "m")
+		w.point(cx+3, cy+1.5, "l")
+		w.point(cx, cy-1.5, "l")
+		w.point(cx-3, cy+1.5, "l")
+		w.op("f\nQ")
+	}
 }
 
 // listBox is a list box's appearance (SetAsListBox): its options from
@@ -583,43 +622,42 @@ func (g *apGen) listBox(a Dict, s *widgetStyle) *genAP {
 	values, labels := d.options(a)
 	sel := d.selected(a, values)
 	top, _ := num(d.fieldAttr(a, "TI"))
-	var list apWriter
+	n := len(w.b)
+	w.op("/Tx BMC\nq")
+	w.rect(client)
+	w.op("W\nn")
+	m := len(w.b)
+	var used []bool
 	y := client.y1
-	for i := max(int(top), 0); i < len(labels); i++ {
+	for i := max(int(top), 0); i < len(labels) && len(w.b) < maxAPBytes; i++ {
 		t := vtext{plate: rect{client.x0, 0, client.x1, 0}, fonts: fonts, size: size}
 		t.layout(labels[i])
 		h := t.contentH
-		var tw apWriter
-		t.write(&tw, 0, y)
 		chosen := false
 		for _, j := range sel {
 			chosen = chosen || j == i
 		}
 		if chosen {
-			list.op("q")
-			list.color([]float64{0, 51.0 / 255, 113.0 / 255}, false)
-			list.rect(rect{client.x0, y - h, client.x1, y})
-			list.op("f\nQ\nBT")
-			list.color([]float64{1}, false)
+			w.op("q")
+			w.color([]float64{0, 51.0 / 255, 113.0 / 255}, false)
+			w.rect(rect{client.x0, y - h, client.x1, y})
+			w.op("f\nQ\nBT")
+			w.color([]float64{1}, false)
 		} else {
-			list.op("BT")
-			textColor(&list, s.da.color)
+			w.op("BT")
+			textColor(w, s.da.color)
 		}
-		list.b = append(list.b, tw.b...)
-		list.op("ET")
+		t.write(w, 0, y)
+		w.op("ET")
+		used = t.usedFonts(used)
 		y -= h
-		if y < client.y0-size || len(list.b) > maxAPBytes {
-			break
-		}
 	}
-	if len(list.b) > 0 {
-		w.op("/Tx BMC\nq")
-		w.rect(client)
-		w.op("W\nn")
-		w.b = append(w.b, list.b...)
+	if len(w.b) == m {
+		w.b = w.b[:n]
+	} else {
 		w.op("Q\nEMC")
 	}
-	return g.widgetAP(w, s, fonts...)
+	return g.widgetAP(w, s, a, fonts, used)
 }
 
 // pushButton is a push button's appearance (SetAsPushButton): its
@@ -643,17 +681,19 @@ func (g *apGen) pushButton(a Dict, s *widgetStyle) *genAP {
 	fonts := g.fieldFonts(a, s.da.font)
 	t := vtext{plate: box, fonts: fonts, size: size, align: 1, valign: 1}
 	t.layout(textString(caption))
-	var tw apWriter
-	t.write(&tw, 0, 0)
-	if len(tw.b) > 0 {
-		w.op("q")
-		w.rect(box)
-		w.op("W n\nBT")
-		textColor(w, s.da.color)
-		w.b = append(w.b, tw.b...)
+	n := len(w.b)
+	w.op("q")
+	w.rect(box)
+	w.op("W n\nBT")
+	textColor(w, s.da.color)
+	m := len(w.b)
+	t.write(w, 0, 0)
+	if len(w.b) == m {
+		w.b = w.b[:n]
+	} else {
 		w.op("ET\nQ")
 	}
-	return g.widgetAP(w, s, fonts...)
+	return g.widgetAP(w, s, a, fonts, t.usedFonts(nil))
 }
 
 // onState is a check box's or radio button's on state: the first of its
@@ -714,7 +754,7 @@ func (g *apGen) checkBox(a Dict, ref Object, f *field, s *widgetStyle, ap Dict) 
 	mk, _ := d.resolve(a["MK"]).(Dict)
 	ca, _ := d.resolve(mk["CA"]).(String)
 	mark := byte('4')
-	if f.kind == fieldRadio {
+	if f.kind == FieldRadio {
 		mark = 'l'
 	}
 	if len(ca) > 0 && (ca[0] == '4' || ca[0] == '8' || ca[0] == 'H' || ca[0] == 'l' || ca[0] == 'n' || ca[0] == 'u') {
@@ -722,7 +762,7 @@ func (g *apGen) checkBox(a Dict, ref Object, f *field, s *widgetStyle, ap Dict) 
 	}
 	w := &apWriter{}
 	lt, rb := s.shades()
-	if f.kind == fieldRadio && mark == 'l' {
+	if f.kind == FieldRadio && mark == 'l' {
 		c := centerSquare(s.window).inset(1, 1)
 		if s.style == 'B' {
 			lt, rb = []float64{1}, minus(s.bg, 0.25)
@@ -743,7 +783,7 @@ func (g *apGen) checkBox(a Dict, ref Object, f *field, s *widgetStyle, ap Dict) 
 		color := s.da.color
 		switch mark {
 		case 'l':
-			if f.kind == fieldRadio {
+			if f.kind == FieldRadio {
 				c = scaleRect(c, 0.5)
 			} else {
 				c = scaleRect(c, 2.0/3)
@@ -790,7 +830,7 @@ func (g *apGen) checkBox(a Dict, ref Object, f *field, s *widgetStyle, ap Dict) 
 		}
 		w.op("Q")
 	}
-	return g.widgetAP(w, s)
+	return g.widgetAP(w, s, a, nil, nil)
 }
 
 // minus is c less v, a transparent one taken as white (CFX_Color's

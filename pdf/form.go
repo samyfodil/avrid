@@ -1,7 +1,6 @@
 package pdf
 
 import (
-	"sort"
 	"strings"
 	"unicode/utf16"
 )
@@ -34,6 +33,38 @@ const (
 	FieldRadiosInUnison  = 1 << 25
 	FieldCommitOnSelChng = 1 << 26
 )
+
+// The field flags its kind is read from (§12.7.4.2.1, §12.7.4.4).
+const (
+	ffRadio = 1 << 15
+	ffPush  = 1 << 16
+	ffCombo = 1 << 17
+)
+
+// fieldKind is the kind of a field of type ft with flags
+// (CPDF_FormField::InitFieldFlags), 0 for none.
+func fieldKind(ft Name, flags int) FieldKind {
+	switch ft {
+	case "Tx":
+		return FieldText
+	case "Btn":
+		switch {
+		case flags&ffPush != 0:
+			return FieldPushButton
+		case flags&ffRadio != 0:
+			return FieldRadio
+		}
+		return FieldCheckBox
+	case "Ch":
+		if flags&ffCombo != 0 {
+			return FieldCombo
+		}
+		return FieldList
+	case "Sig":
+		return FieldSignature
+	}
+	return 0
+}
 
 // maxFormNodes bounds the field tree a form is read from.
 const maxFormNodes = 1 << 14
@@ -107,8 +138,8 @@ func (d *Document) Form() *Form {
 	}
 	seen := map[int]bool{}
 	nodes := 0
-	var walk func(o Object, name string, inh Dict, depth int)
-	walk = func(o Object, name string, inh Dict, depth int) {
+	var walk func(o Object, name string, depth int)
+	walk = func(o Object, name string, depth int) {
 		r, isRef := o.(Ref)
 		n, ok := d.resolve(o).(Dict)
 		if !ok || depth > 32 || nodes >= maxFormNodes || isRef && seen[r.Num] {
@@ -124,15 +155,6 @@ func (d *Document) Form() *Form {
 			}
 			name += TextString(t)
 		}
-		attrs := Dict{}
-		for k, v := range inh {
-			attrs[k] = v
-		}
-		for _, k := range []Name{"FT", "Ff", "V", "DV", "DA", "Q", "MaxLen", "Opt"} {
-			if v, ok := n[k]; ok {
-				attrs[k] = v
-			}
-		}
 		kids, _ := d.resolve(n["Kids"]).(Array)
 		parent := false
 		for _, k := range kids {
@@ -145,7 +167,7 @@ func (d *Document) Form() *Form {
 		}
 		if parent {
 			for _, k := range kids {
-				walk(k, name, attrs, depth+1)
+				walk(k, name, depth+1)
 			}
 			return
 		}
@@ -154,56 +176,21 @@ func (d *Document) Form() *Form {
 		}
 		fi := len(f.Fields)
 		fld := Field{Ref: r, Name: name}
-		ft, _ := d.resolve(attrs["FT"]).(Name)
-		ff, _ := num(d.resolve(attrs["Ff"]))
+		ft, _ := d.fieldAttr(n, "FT").(Name)
+		ff, _ := num(d.fieldAttr(n, "Ff"))
 		fld.Flags = int(ff)
-		switch ft {
-		case "Tx":
-			fld.Kind = FieldText
-		case "Btn":
-			switch {
-			case fld.Flags&(1<<16) != 0:
-				fld.Kind = FieldPushButton
-			case fld.Flags&(1<<15) != 0:
-				fld.Kind = FieldRadio
-			default:
-				fld.Kind = FieldCheckBox
-			}
-		case "Ch":
-			fld.Kind = FieldList
-			if fld.Flags&(1<<17) != 0 {
-				fld.Kind = FieldCombo
-			}
-		case "Sig":
-			fld.Kind = FieldSignature
-		default:
+		if fld.Kind = fieldKind(ft, fld.Flags); fld.Kind == 0 {
 			return
 		}
-		if v, ok := num(d.resolve(attrs["MaxLen"])); ok && v > 0 {
+		if v, ok := num(d.fieldAttr(n, "MaxLen")); ok && v > 0 {
 			fld.MaxLen = int(min(v, 1<<20))
 		}
-		if v, ok := num(d.resolve(attrs["Q"])); ok && v >= 0 && v <= 2 {
+		if v, ok := num(d.fieldAttr(n, "Q")); ok && v >= 0 && v <= 2 {
 			fld.Align = int(v)
 		}
-		opts, _ := d.resolve(attrs["Opt"]).(Array)
-		for k, o := range opts {
-			if k >= maxFormNodes {
-				break
-			}
-			switch v := d.resolve(o).(type) {
-			case String:
-				s := TextString(v)
-				fld.Options = append(fld.Options, Option{s, s})
-			case Array:
-				var e, l String
-				if len(v) > 0 {
-					e, _ = d.resolve(v[0]).(String)
-				}
-				if len(v) > 1 {
-					l, _ = d.resolve(v[1]).(String)
-				}
-				fld.Options = append(fld.Options, Option{TextString(e), TextString(l)})
-			}
+		values, labels := d.options(n)
+		for k := range values {
+			fld.Options = append(fld.Options, Option{string(values[k]), string(labels[k])})
 		}
 		widgets := kids
 		if len(kids) == 0 {
@@ -234,7 +221,8 @@ func (d *Document) Form() *Form {
 			flags, _ := num(d.resolve(a["F"]))
 			w.Hidden = int(flags)&(1|2|32) != 0
 			if fld.Kind == FieldCheckBox || fld.Kind == FieldRadio {
-				w.On = d.formOnState(a)
+				ap, _ := d.resolve(a["AP"]).(Dict)
+				w.On = d.onState(a, kr, ap)
 			}
 			fld.Widgets = append(fld.Widgets, len(f.Widgets))
 			f.Widgets = append(f.Widgets, w)
@@ -245,7 +233,7 @@ func (d *Document) Form() *Form {
 	}
 	fields, _ := d.resolve(acro["Fields"]).(Array)
 	for _, o := range fields {
-		walk(o, "", nil, 0)
+		walk(o, "", 0)
 	}
 	f.Order = make([][]int, len(d.pages))
 	byNum := map[int]int{}
@@ -310,51 +298,11 @@ func (f *Form) byRows(order []int, lo, hi int) []int {
 	return out
 }
 
-// formOnState is the name of a check box's or radio button's on state:
-// its normal appearance's state other than Off (§12.7.4.2.3).
-func (d *Document) formOnState(a Dict) Name {
-	ap, _ := d.resolve(a["AP"]).(Dict)
-	var states []string
-	for _, k := range []Name{"N", "D"} {
-		if n, ok := d.resolve(ap[k]).(Dict); ok {
-			for s := range n {
-				if s != "Off" {
-					states = append(states, string(s))
-				}
-			}
-			if len(states) > 0 {
-				break
-			}
-		}
-	}
-	if len(states) == 0 {
-		return "Yes"
-	}
-	sort.Strings(states)
-	return Name(states[0])
-}
-
-// formAttr is field attribute k of widget w: the widget's own, else the
-// nearest of its parents' (§12.7.3.1).
-func (d *Document) formAttr(a Dict, k Name) Object {
-	for range 32 {
-		if v, ok := a[k]; ok {
-			return d.resolve(v)
-		}
-		p, ok := d.resolve(a["Parent"]).(Dict)
-		if !ok {
-			return nil
-		}
-		a = p
-	}
-	return nil
-}
-
 // Value is a text field's or combo box's value, the export value of a
 // choice field's first selected item, or the state a button field is in.
 func (d *Document) Value(f *Field) string {
 	a, _ := d.resolve(f.Ref).(Dict)
-	switch v := d.formAttr(a, "V").(type) {
+	switch v := d.fieldAttr(a, "V").(type) {
 	case String:
 		return TextString(v)
 	case Name:
@@ -369,44 +317,16 @@ func (d *Document) Value(f *Field) string {
 	return ""
 }
 
-// Selected is the indices of a choice field's selected items: its I if
-// it agrees with its value, else the items whose export value or text
-// its value is, as CPDF_FormField::IsItemSelected finds them.
+// Selected is the indices of a choice field's selected items, as
+// CPDF_FormField::GetSelectedIndex finds them.
 func (d *Document) Selected(f *Field) []int {
 	a, _ := d.resolve(f.Ref).(Dict)
-	var vals []string
-	switch v := d.formAttr(a, "V").(type) {
-	case String:
-		vals = []string{TextString(v)}
-	case Array:
-		for _, o := range v {
-			if s, ok := d.resolve(o).(String); ok {
-				vals = append(vals, TextString(s))
-			}
-		}
-	}
-	var out []int
-	if idx, ok := d.formAttr(a, "I").(Array); ok {
-		for _, o := range idx {
-			if n, ok := num(d.resolve(o)); ok && int(n) >= 0 && int(n) < len(f.Options) {
-				for _, v := range vals {
-					if o := f.Options[int(n)]; o.Export == v || o.Label == v {
-						out = append(out, int(n))
-						break
-					}
-				}
-			}
-		}
-		if len(out) > 0 {
-			return out
-		}
-	}
-	for k, o := range f.Options {
-		for _, v := range vals {
-			if o.Export == v || o.Label == v {
-				out = append(out, k)
-				break
-			}
+	values, _ := d.options(a)
+	sel := d.selected(a, values)
+	out := sel[:0]
+	for _, k := range sel {
+		if k >= 0 && k < len(f.Options) {
+			out = append(out, k)
 		}
 	}
 	return out

@@ -1,6 +1,6 @@
 package pdf
 
-import "unicode/utf16"
+import "math"
 
 // Text laid out in a box, for the appearances made for form fields and
 // free text annotations, as PDFium's CPVT_VariableText and CPWL_EditImpl
@@ -46,22 +46,35 @@ func newVTFont(f *pdfFont, name Name, obj Object) *vtFont {
 	return v
 }
 
-func (v *vtFont) asc(size float64) float64  { return v.f.ascent * size / 1000 }
-func (v *vtFont) desc(size float64) float64 { return v.f.descent * size / 1000 }
+// asc and desc are the font's ascent and descent at size, from its
+// ascent and descent in whole thousandths (CPDF_Font::GetTypeAscent and
+// GetTypeDescent).
+func (v *vtFont) asc(size float64) float64  { return math.Trunc(v.f.ascent) * size / 1000 }
+func (v *vtFont) desc(size float64) float64 { return math.Trunc(v.f.descent) * size / 1000 }
 
 type vtChar struct {
 	r    rune
 	font int
 	code byte
+	i    int     // its index in the text
 	w    float64 // advance, in thousandths of the font size
 }
 
+// A vtSection is the characters of a section, and the indices in the
+// text it starts at and ends at, before the line break that ends it.
+type vtSection struct {
+	chars      []vtChar
+	start, end int
+}
+
 // A vtLine is a laid out line: its characters, the baseline position of
-// the first, in default user space, and its width.
+// the first, in default user space, and its width; and the indices in
+// the text it starts at and ends at.
 type vtLine struct {
-	chars []vtChar
-	x, y  float64
-	width float64
+	chars      []vtChar
+	x, y       float64
+	width      float64
+	start, end int
 }
 
 // A vtext is text to lay out in plate, in fonts[0] (or fonts[1], the
@@ -77,34 +90,16 @@ type vtext struct {
 	comb   int     // a comb of this many cells
 	limit  int     // at most this many characters
 	pass   rune    // shown for every character
-	// The result: the lines, and the box they fill.
+	// The result: the lines, the box they fill, and how many of the
+	// text's characters they show or leave out.
 	lines              []vtLine
 	contentW, contentH float64
+	count              int
 }
 
 // fontSteps is the font sizes an automatic size is chosen from
 // (CPVT_VariableText's kFontSizeSteps), the first six for many lines.
 var fontSteps = [...]float64{4, 6, 8, 9, 10, 12, 14, 18, 20, 25, 30, 35, 40, 45, 50, 55, 60, 70, 80, 90, 100, 110, 120, 130, 144}
-
-// textString decodes a text string (§7.9.2.2): UTF-16BE after its byte
-// order mark, else PDFDocEncoding, taken as Latin-1.
-func textString(s []byte) []rune {
-	if len(s) >= 2 && s[0] == 0xfe && s[1] == 0xff {
-		u := make([]uint16, 0, len(s)/2)
-		for i := 2; i+1 < len(s); i += 2 {
-			u = append(u, uint16(s[i])<<8|uint16(s[i+1]))
-		}
-		return utf16.Decode(u)
-	}
-	if len(s) >= 3 && s[0] == 0xef && s[1] == 0xbb && s[2] == 0xbf {
-		return []rune(string(s[3:]))
-	}
-	out := make([]rune, len(s))
-	for i, c := range s {
-		out[i] = rune(c)
-	}
-	return out
-}
 
 // char is r in the first font that can show it.
 func (t *vtext) char(r rune) (vtChar, bool) {
@@ -120,30 +115,35 @@ func (t *vtext) char(r rune) (vtChar, bool) {
 }
 
 // sections splits text into its sections' characters.
-func (t *vtext) sections(text []rune) [][]vtChar {
-	secs := [][]vtChar{nil}
+func (t *vtext) sections(text []rune) []vtSection {
+	secs := []vtSection{{}}
 	n := 0
 	for i := 0; i < len(text) && n < maxVText; i++ {
 		if t.limit > 0 && n >= t.limit || t.comb > 0 && n >= t.comb {
 			break
 		}
 		n++
+		sec := &secs[len(secs)-1]
+		sec.end = i + 1
 		switch r := text[i]; r {
 		case '\r', '\n':
 			if t.multi {
+				sec.end = i
 				if i+1 < len(text) && text[i+1] == '\r'+'\n'-r {
 					i++
 				}
-				secs = append(secs, nil)
+				secs = append(secs, vtSection{start: i + 1, end: i + 1})
 			}
 		default:
 			if r == '\t' {
 				r = ' '
 			}
 			if c, ok := t.char(r); ok {
-				secs[len(secs)-1] = append(secs[len(secs)-1], c)
+				c.i = i
+				sec.chars = append(sec.chars, c)
 			}
 		}
+		t.count = i + 1
 	}
 	return secs
 }
@@ -269,11 +269,11 @@ func (t *vtext) split(cs []vtChar, size float64, fn func(from, to int, width, as
 
 // fits is whether the text fits the plate at font size size
 // (CPVT_VariableText::IsBigger).
-func (t *vtext) fits(secs [][]vtChar, size float64) bool {
+func (t *vtext) fits(secs []vtSection, size float64) bool {
 	w, h := 0.0, 0.0
 	pw, ph := t.plate.x1-t.plate.x0, t.plate.y1-t.plate.y0
-	for _, cs := range secs {
-		t.split(cs, size, func(_, _ int, lw, asc, desc float64) {
+	for _, sec := range secs {
+		t.split(sec.chars, size, func(_, _ int, lw, asc, desc float64) {
 			w, h = max(w, lw), h+asc-desc
 		})
 		if w > pw+1e-4 || h > ph+1e-4 {
@@ -283,9 +283,10 @@ func (t *vtext) fits(secs [][]vtChar, size float64) bool {
 	return true
 }
 
-// autoSize is the largest of fontSteps the text fits at, the smallest if
-// none (CPVT_VariableText::GetAutoFontSize).
-func (t *vtext) autoSize(secs [][]vtChar) float64 {
+// autoSize is the font size the text is fitted to: a binary search of
+// fontSteps for the largest it fits at (CPVT_VariableText::
+// GetAutoFontSize).
+func (t *vtext) autoSize(secs []vtSection) float64 {
 	if t.plate.x1-t.plate.x0 <= 0 {
 		return 0
 	}
@@ -293,18 +294,22 @@ func (t *vtext) autoSize(secs [][]vtChar) float64 {
 	if t.multi {
 		steps = steps[:len(steps)/4]
 	}
-	for i, s := range steps {
-		if !t.fits(secs, s) {
-			return steps[max(i-1, 0)]
+	lo, hi, mid := 0, len(steps)-1, len(steps)/2
+	for lo <= hi {
+		if t.fits(secs, steps[mid]) {
+			lo = mid + 1
+		} else {
+			hi = mid - 1
 		}
+		mid = (lo + hi) / 2
 	}
-	return steps[len(steps)-1]
+	return steps[max(mid, 0)]
 }
 
 // layout lays text out, setting lines and the content's box.
 func (t *vtext) layout(text []rune) {
 	secs := t.sections(text)
-	if t.size == 0 && t.comb == 0 {
+	if t.size == 0 {
 		t.size = t.autoSize(secs)
 	}
 	size := t.size
@@ -320,12 +325,20 @@ func (t *vtext) layout(text []rune) {
 	}
 	y := 0.0
 	if t.comb > 0 {
-		t.combLine(secs[0])
+		t.combLine(secs[0].chars)
 	} else {
-		for _, cs := range secs {
+		for _, sec := range secs {
+			cs := sec.chars
 			t.split(cs, size, func(from, to int, lw, asc, desc float64) {
 				y += asc
-				t.lines = append(t.lines, vtLine{chars: cs[from:to], x: t.plate.x0 + offset(lw), y: t.plate.y1 - y, width: lw})
+				l := vtLine{chars: cs[from:to], x: t.plate.x0 + offset(lw), y: t.plate.y1 - y, width: lw, start: sec.start, end: sec.end}
+				if from > 0 {
+					l.start = cs[from].i
+				}
+				if to < len(cs) {
+					l.end = cs[to].i
+				}
+				t.lines = append(t.lines, l)
 				t.contentW = max(t.contentW, lw)
 				y -= desc
 			})
@@ -360,7 +373,7 @@ func (t *vtext) combLine(cs []vtChar) {
 		f := t.fonts[c.font]
 		w := c.w * size / 1000
 		x = cell*(float64(i+start)+0.5) - w/2
-		t.lines = append(t.lines, vtLine{chars: cs[i : i+1], x: t.plate.x0 + x, width: w})
+		t.lines = append(t.lines, vtLine{chars: cs[i : i+1], x: t.plate.x0 + x, width: w, start: c.i, end: c.i + 1})
 		x += w
 		asc, desc = max(asc, f.asc(size)), min(desc, f.desc(size))
 	}
@@ -371,7 +384,8 @@ func (t *vtext) combLine(cs []vtChar) {
 }
 
 // write draws the laid out text into w, in BT … ET, offset by dx, dy,
-// each line set at its start and shown at once (GetEditAppStream).
+// each line moved to when it starts elsewhere and shown at once
+// (GetEditAppStream).
 func (t *vtext) write(w *apWriter, dx, dy float64) {
 	cur := -1
 	px, py := 0.0, 0.0
@@ -380,29 +394,49 @@ func (t *vtext) write(w *apWriter, dx, dy float64) {
 			continue
 		}
 		x, y := l.x+dx, l.y+dy
-		w.num(x-px, y-py)
-		w.op("Td")
-		px, py = x, y
-		var run []byte
-		flush := func() {
-			if len(run) > 0 {
-				w.hex(run)
-				w.op("Tj")
-				run = run[:0]
-			}
+		if x != px || y != py {
+			w.num(x-px, y-py)
+			w.op("Td")
 		}
-		for _, c := range l.chars {
+		px, py = x, y
+		from := 0
+		for k, c := range l.chars {
 			if c.font != cur {
-				flush()
+				t.show(w, l.chars[from:k])
+				from = k
 				cur = c.font
 				w.name(t.fonts[cur].name)
-				w.num(t.size)
+				w.streamNum(t.size)
 				w.op("Tf")
 			}
-			run = append(run, c.code)
 		}
-		flush()
+		t.show(w, l.chars[from:])
 	}
+}
+
+// show writes characters cs as a string shown.
+func (t *vtext) show(w *apWriter, cs []vtChar) {
+	if len(cs) == 0 {
+		return
+	}
+	w.b = append(w.b, '(')
+	for _, c := range cs {
+		w.b = appendStringByte(w.b, c.code)
+	}
+	w.op(") Tj")
+}
+
+// usedFonts marks in used, grown to t's fonts, those its text uses.
+func (t *vtext) usedFonts(used []bool) []bool {
+	for len(used) < len(t.fonts) {
+		used = append(used, false)
+	}
+	for _, l := range t.lines {
+		for _, c := range l.chars {
+			used[c.font] = true
+		}
+	}
+	return used
 }
 
 // overflows is whether the content passes the plate.

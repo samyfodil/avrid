@@ -435,12 +435,8 @@ func (v *PDFView) sendLive(extra [][2]any) {
 			ap = f.ff.ListAppearance(fld, f.focus, f.sel, f.top)
 			fallthrough
 		default:
-			r := w.Rect
-			var b bytes.Buffer
-			b.WriteString("q 0 G 1 w [1] 0 d 0.5 0.5 ")
-			b.WriteString(pdfNum(r[2]-r[0]+3) + " " + pdfNum(r[3]-r[1]+3) + " re S Q")
-			overlays = append(overlays, pdf.Overlay{Appearance: &pdf.Stream{Dict: pdf.Dict{"Type": pdf.Name("XObject"), "Subtype": pdf.Name("Form"),
-				"BBox": pdf.Array{0.0, 0.0, r[2] - r[0] + 4, r[3] - r[1] + 4}}, Raw: b.Bytes()}, Rect: [4]float64{r[0] - 2, r[1] - 2, r[2] + 2, r[3] + 2}})
+			s, r := f.ff.FocusRing(f.focus)
+			overlays = append(overlays, pdf.Overlay{Appearance: s, Rect: r})
 		}
 		if ap != nil {
 			a, _ := v.doc.Object(w.Ref.Num).(pdf.Dict)
@@ -522,10 +518,6 @@ func (v *PDFView) sendLive(extra [][2]any) {
 		}
 	}
 	v.formSend(nums, rects, over)
-}
-
-func pdfNum(f float64) string {
-	return strings.TrimRight(strings.TrimRight(strconv.FormatFloat(f, 'f', 3, 64), "0"), ".")
 }
 
 // formSend sends the renderer objects nums as the view has them, and
