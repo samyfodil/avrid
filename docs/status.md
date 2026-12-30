@@ -496,7 +496,17 @@ no `@media print` rules: a program prints by its own means, a screenshot for one
   download button then offers the file "With your changes" or "Without your changes", the
   former written whole as Chrome writes it (not as an incremental update). The caret does not
   blink, and a field's JavaScript actions, formatting and calculation are not run.
-  Not yet: the annotation (ink) mode, Roboto (the toolbar is in Noto Sans). Pages and thumbnails are drawn on a goroutine of their own, from
+  The toolbar's Draw button turns on Chrome 143's annotation mode: a pen, a highlighter and an
+  eraser, with the pen's 20 colors and 5 sizes and the highlighter's 10 and 5, in a bar at the
+  bottom of the page area or, from 960 pixels wide, a panel at its side; strokes drawn with the
+  mouse (a pen's round, a highlighter's square at 40%), the eraser taking whole strokes, undo and
+  redo from the toolbar and Ctrl+Z, Ctrl+Y and Ctrl+Shift+Z. The download then offers the file
+  with the strokes, written as Chrome writes them: page content after the page's own, each
+  stroke a filled outline marked `/GOOG:INKIsInker`. Not as Chrome: the strokes are the pointer's
+  points, not smoothed as Chrome's ink stroke modeler smooths them; the cursor is a crosshair, not
+  Chrome's brush circle; the eraser's reach (3 CSS pixels) is not measured; ink a file already
+  has cannot be erased, and the thumbnails do not show the strokes.
+  Not yet: Roboto (the toolbar is in Noto Sans). Pages and thumbnails are drawn on a goroutine of their own, from
   a second reading of the file into memory of its own, and copied into page memory as the view
   next paints, which waits about a frame for them and else shows them white, as Chrome's plugin
   shows a page until it has drawn it; the view keeps at most 48 MB of them. The view draws at the

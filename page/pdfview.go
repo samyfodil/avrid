@@ -96,6 +96,7 @@ type PDFView struct {
 		cur   int
 	}
 	form pdfForm
+	ink  pdfInk
 }
 
 // pdfRect is a box in the view; a page's box at zoom 1 also has its left
@@ -1051,6 +1052,13 @@ func (v *PDFView) Cursor(x, y float64) string {
 		return "default"
 	}
 	x, y = x*v.dpr, y*v.dpr
+	if v.ink.on {
+		// Chrome draws its own cursor for the brush (pdf_ink_cursor.cc).
+		if _, on := v.pageAt(x, y); on {
+			return "crosshair"
+		}
+		return "default"
+	}
 	if wi, _, _, ok := v.widgetAt(x, y); ok {
 		// CFFL_FormField's cursors: an I-beam over a text field, a hand
 		// over a button, else an arrow.

@@ -65,14 +65,24 @@ type pdfForm struct {
 }
 
 func (v *PDFView) formState() *pdfForm {
+	f := v.liveState()
+	if f == nil || f.ff == nil {
+		return nil
+	}
+	return f
+}
+
+// liveState is the form's state, with what the renderer's document has
+// that the view's does not, for the ink too in a file without a form.
+func (v *PDFView) liveState() *pdfForm {
 	f := &v.form
-	if f.live == nil && v.doc != nil {
+	if v.doc == nil {
+		return nil
+	}
+	if f.live == nil {
 		f.ff = v.doc.FormFiller(v.p.fc)
 		f.focus, f.last = -1, -1
 		f.live, f.rects, f.edited, f.pageGen = map[int]pdf.Object{}, map[int][][4]float64{}, map[int]bool{}, map[int]uint64{}
-	}
-	if f.ff == nil {
-		return nil
 	}
 	return f
 }
@@ -101,11 +111,12 @@ func (v *PDFView) FormFocus() string {
 	return "non-text"
 }
 
-// HasEdits reports whether the form has been changed, which has the
-// viewer's download offer the file with the changes.
+// HasEdits reports whether the form has been changed or the annotation
+// mode entered, which has the viewer's download offer the file with the
+// changes (viewer-download-controls' hasEdits and hasEnteredAnnotationMode).
 func (v *PDFView) HasEdits() bool {
 	f := v.formState()
-	return f != nil && f.edits
+	return f != nil && f.edits || v.ink.entered
 }
 
 // userToPage maps point x, y of page i's default user space to the page
@@ -379,11 +390,18 @@ func (v *PDFView) formChanged(fld *pdf.Field, ch pdf.FieldChange) {
 	v.formSend(ch.Objects, rects)
 }
 
-// formLive makes the objects only the renderer's document has for what
-// the form shows now: the focused field as it is edited, its focus ring,
-// a combo box's list; and sends them, with those it no longer has.
-func (v *PDFView) formLive() {
-	f := v.formState()
+func (v *PDFView) formLive() { v.sendLive(nil) }
+
+// sendLive makes the objects only the renderer's document has for what
+// the view shows now: the focused field as it is edited, its focus ring,
+// a combo box's list, the strokes drawn; and sends them, with those it no
+// longer has, having boxes extra, [page, box in default user space], drawn
+// again too.
+func (v *PDFView) sendLive(extra [][2]any) {
+	f := v.liveState()
+	if f == nil {
+		return
+	}
 	old := f.live
 	f.live = map[int]pdf.Object{}
 	var rects [][2]any
@@ -393,7 +411,11 @@ func (v *PDFView) formLive() {
 		}
 	}
 	f.rects = map[int][][4]float64{}
-	w, fld := f.widget()
+	var w *pdf.Widget
+	var fld *pdf.Field
+	if f.ff != nil {
+		w, fld = f.widget()
+	}
 	next := pdfLive
 	add := func(o pdf.Object) int {
 		next++
@@ -446,32 +468,53 @@ func (v *PDFView) formLive() {
 		}
 		f.rects[w.Page] = append(f.rects[w.Page], [4]float64{w.Rect[0] - 3, w.Rect[1] - 3, w.Rect[2] + 3, w.Rect[3] + 3})
 	}
+	pages := map[int]pdf.Dict{}
+	page := func(i int) pdf.Dict {
+		if pg, ok := pages[i]; ok {
+			return pg
+		}
+		pg, _ := v.doc.Object(v.doc.PageObject(i)).(pdf.Dict)
+		pg = pg.Clone()
+		pages[i] = pg
+		return pg
+	}
 	if len(overlays) > 0 {
-		if n := v.doc.PageObject(w.Page); n > 0 {
-			pg, _ := v.doc.Object(n).(pdf.Dict)
-			if pg != nil {
-				pg = pg.Clone()
-				var annots pdf.Array
-				switch a := pg["Annots"].(type) {
-				case pdf.Array:
-					annots = slices.Clone(a)
-				case pdf.Ref:
-					annots, _ = v.doc.Object(a.Num).(pdf.Array)
-					annots = slices.Clone(annots)
-				}
-				for _, o := range overlays {
-					annots = append(annots, o)
-					if d, ok := f.live[o.(pdf.Ref).Num].(pdf.Dict); ok {
-						if rc, ok := d["Rect"].(pdf.Array); ok && len(rc) == 4 {
-							f.rects[w.Page] = append(f.rects[w.Page], [4]float64{rc[0].(float64) - 1, rc[1].(float64) - 1, rc[2].(float64) + 1, rc[3].(float64) + 1})
-						}
+		if pg := page(w.Page); pg != nil {
+			var annots pdf.Array
+			switch a := pg["Annots"].(type) {
+			case pdf.Array:
+				annots = slices.Clone(a)
+			case pdf.Ref:
+				annots, _ = v.doc.Object(a.Num).(pdf.Array)
+				annots = slices.Clone(annots)
+			}
+			for _, o := range overlays {
+				annots = append(annots, o)
+				if d, ok := f.live[o.(pdf.Ref).Num].(pdf.Dict); ok {
+					if rc, ok := d["Rect"].(pdf.Array); ok && len(rc) == 4 {
+						f.rects[w.Page] = append(f.rects[w.Page], [4]float64{rc[0].(float64) - 1, rc[1].(float64) - 1, rc[2].(float64) + 1, rc[3].(float64) + 1})
 					}
 				}
-				pg["Annots"] = annots
-				f.live[n] = pg
 			}
+			pg["Annots"] = annots
 		}
 	}
+	for _, s := range v.ink.strokes {
+		if !s.gone {
+			page(s.page)
+		}
+	}
+	for i, pg := range pages {
+		if pg == nil {
+			continue
+		}
+		if st := v.inkStrokes(i); len(st) > 0 {
+			pg = v.doc.InkPage(i, pg, st, v.inkCTM(i), func(o pdf.Object) pdf.Ref { return pdf.Ref{Num: add(o)} },
+				func(n int, o pdf.Object) { f.live[n] = o })
+		}
+		f.live[v.doc.PageObject(i)] = pg
+	}
+	rects = append(rects, extra...)
 	for p, rs := range f.rects {
 		for _, r := range rs {
 			rects = append(rects, [2]any{p, r})
@@ -505,7 +548,7 @@ func pdfNum(f float64) string {
 // has the parts of pages in rects, [page, box in default user space],
 // drawn again.
 func (v *PDFView) formSend(nums []int, rects [][2]any) {
-	f := v.formState()
+	f := v.liveState()
 	f.gen++
 	ps := make([]pdfPatch, 0, len(nums))
 	for _, n := range nums {
@@ -994,6 +1037,10 @@ func (v *PDFView) SaveEdited() ([]byte, error) {
 	}
 	v.FormBlur()
 	var b bytes.Buffer
+	if v.hasInk() {
+		err := v.saveInk(&b)
+		return b.Bytes(), err
+	}
 	err := v.doc.Write(&b)
 	return b.Bytes(), err
 }

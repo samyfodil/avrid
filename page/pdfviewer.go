@@ -177,6 +177,35 @@ button.icon svg { display: block; height: 20px; width: 20px; }
 #main:fullscreen { background-color: rgb(40, 40, 40); }
 #viewer.locked #center, #viewer.locked #end { visibility: hidden; }
 #pw-backdrop { align-items: center; background-color: rgba(0, 0, 0, 0.6); display: flex; inset: 0; justify-content: center; position: absolute; z-index: 4; }
+#annotate.active { background-color: rgba(255, 255, 255, 0.24); fill: rgb(168, 199, 250); }
+.ink button.icon { fill: rgb(199, 199, 199); }
+.ink button.icon[aria-checked="true"], .ink button.icon[aria-expanded="true"] { background-color: rgba(76, 141, 246, 0.32); fill: rgb(168, 199, 250); }
+.ink[hidden], .ink .dd-menu[hidden] { display: none; }
+.ink .brushes, .ink .sizes { display: flex; justify-content: center; }
+.ink .colors { display: grid; grid-template-columns: repeat(5, 48px); justify-content: center; }
+.ink .color-item { align-items: center; display: flex; height: 48px; justify-content: center; width: 48px; }
+.ink .color-chip { appearance: none; background: var(--item-color); border: 1px solid rgb(143, 143, 143); border-radius: 50%; box-sizing: border-box;
+  cursor: pointer; height: 24px; margin: 0; padding: 0; width: 24px; }
+.ink .color-chip[aria-checked="true"] { height: 36px; width: 36px; }
+.ink .sizes button.icon { height: 36px; margin: 6px; width: 36px; }
+.ink .sizes button.icon svg { height: 24px; width: 24px; }
+#inkbar { align-items: center; background-color: rgb(40, 41, 42); border-radius: 24px 24px 0 0; bottom: 0; display: flex; left: 50%;
+  padding: 12px; position: absolute; transform: translateX(-50%); z-index: 1; }
+#inkbar .brushes { gap: 8px; padding: 2px 4px 2px 2px; }
+#inkbar .vsep { background: rgba(255, 255, 255, 0.3); height: 20px; margin-inline: 10px; width: 1px; }
+#inkbar .dd { display: flex; padding: 2px 4px; position: relative; }
+#inkbar .dd:last-child { padding-inline-end: 2px; }
+#inkbar .dd > button.icon { border-radius: 100px; }
+#inkbar .dd .chip { border: 1px solid rgb(143, 143, 143); border-radius: 50%; box-sizing: border-box; height: 22px; width: 22px; }
+#inkbar .dd-menu { background-color: rgb(40, 41, 42); border-radius: 8px; bottom: 48px; left: 50%; margin-bottom: 4px; padding: 0 8px;
+  position: absolute; transform: translateX(-50%); }
+#inkbar .colors { padding: 20px; }
+#inkpanel { background-color: rgb(40, 41, 42); border-inline-start: 1px solid rgb(94, 94, 94); color: white; flex: none; overflow: auto; width: 288px; }
+#inkpanel .brushes { border-bottom: 1px solid rgb(94, 94, 94); gap: 16px; padding: 12px 0; }
+#inkpanel .brushes button.icon { height: 48px; width: 48px; }
+#inkpanel .options { padding: 27px 24px 24px; }
+#inkpanel h2 { font-size: 13px; font-weight: 400; line-height: 20px; margin: 0; margin-inline-start: 6px; }
+#inkpanel .sizes, #inkpanel .colors { margin: 16px 0 32px; }
 #pw-backdrop[hidden] { display: none; }
 #pw { background-color: rgb(41, 42, 45); border-radius: 8px; box-shadow: rgba(0, 0, 0, 0.12) 0 0 16px, rgba(0, 0, 0, 0.24) 0 16px 16px;
   color: rgb(227, 227, 227); width: 512px; }
@@ -209,16 +238,17 @@ var pdfViewerParts = map[string]string{
 		icon("zoomOut", "Zoom out", iconRemove, false) + `<input id="zoom" aria-label="Zoom level" value="100%">` +
 		icon("zoomIn", "Zoom in", iconAdd, false) + `</span><span class="sep"></span>` +
 		strings.Replace(icon("fit", "Fit to page", iconFitPage, false), "<button", `<button data-page="`+iconFitPage+`" data-width="`+iconFitWidth+`"`, 1) + icon("rotate", "Rotate counterclockwise", iconRotate, false) +
-		`<span id="annotate-controls"><span class="sep"></span>` + icon("annotate", "Annotate", iconAnnotate, false) +
+		`<span id="annotate-controls"><span class="sep"></span>` + strings.Replace(icon("annotate", "Draw", iconAnnotate, false), "<button", `<button aria-pressed="false"`, 1) +
 		`<span class="sep"></span>` + icon("undo", "Undo", iconUndo, true) + icon("redo", "Redo", iconRedo, true) + `</span></div>`,
 	"end": `<div id="end">` + icon("save", "Download", iconDownload, false) + icon("print", "Print", iconPrint, false) +
 		icon("more", "More actions", iconMore, false) + `</div></div><div id="container"><div id="sidenav-container"><div id="sidenav">` +
 		`<div id="icons" role="tablist" hidden><div id="tab-indicator"></div><div class="tab-wrap">` + tab("thumbnails", "Thumbnails", iconThumbnails, true) +
 		`</div><div class="tab-wrap">` + tab("outline", "Document outline", iconOutline, false) + `</div></div>` +
 		`<div id="content"><div id="thumbnails" role="tabpanel"></div><div id="outline" role="tree" hidden></div></div></div></div><div id="main"><canvas id="plugin" tabindex="0" width="0" height="0"></canvas>` +
+		`<div id="inkbar" class="ink" hidden></div>` +
 		`<div id="find"><input id="findInput" aria-label="Find in document"><span id="findCount"></span>` +
 		icon("findPrev", "Previous", iconUp, false) + icon("findNext", "Next", iconDown, false) + icon("findClose", "Close", iconClose, false) +
-		`</div></div></div><a id="saveLink" href="{save}" download="{name}" hidden></a>` +
+		`</div></div><div id="inkpanel" class="ink" hidden></div></div><a id="saveLink" href="{save}" download="{name}" hidden></a>` +
 		`<div id="menu" role="menu" hidden>` + menuItem("two-page-view-button", "Two page view", "checkbox") + menuItem("show-annotations-button", "Annotations", "checkbox") +
 		`<hr>` + menuItem("present-button", "Present", "menuitem") + menuItem("properties-button", "Document properties", "menuitem") + `</div>` +
 		`<div id="dlmenu" role="menu" hidden><button id="save-edited" class="dropdown-item" role="menuitem" tabindex="-1">With your changes</button>` +

@@ -1,7 +1,9 @@
 package js
 
 import (
+	"fmt"
 	"math"
+	"strconv"
 
 	"github.com/samyfodil/avrid/page"
 	"github.com/samyfodil/avrid/pdf"
@@ -151,6 +153,33 @@ func (r *Runtime) pdfHost(set func(string, func(wjs.FunctionCall) (wjs.Value, er
 		case "formSelected":
 			t, ok := v.FormSelected(c.Argument(1).ToBoolean())
 			return r.vm.ToValue([]any{t, ok})
+		case "inkMode":
+			v.InkMode(c.Argument(1).ToBoolean())
+		case "inkBrush":
+			var rgb [3]uint8
+			hex := c.Argument(2).String()
+			set := len(hex) == 7 && hex[0] == '#'
+			for k := range rgb {
+				if set {
+					n, err := strconv.ParseUint(hex[1+2*k:3+2*k], 16, 8)
+					set = err == nil
+					rgb[k] = uint8(n)
+				}
+			}
+			v.InkBrush(c.Argument(1).String(), rgb, num(3), set)
+		case "inkState":
+			tool, rgb, size := v.InkBrushState()
+			return r.vm.ToValue([]any{v.Inking(), tool, fmt.Sprintf("#%02x%02x%02x", rgb[0], rgb[1], rgb[2]), size, v.CanUndo(), v.CanRedo()})
+		case "inkDown":
+			return r.val(v.InkDown(num(1), num(2))), nil
+		case "inkMove":
+			return r.val(v.InkMove(num(1), num(2))), nil
+		case "inkUp":
+			v.InkUp()
+		case "inkUndo":
+			return r.val(v.InkUndo()), nil
+		case "inkRedo":
+			return r.val(v.InkRedo()), nil
 		case "hasEdits":
 			return r.val(v.HasEdits()), nil
 		case "saveEdited":
