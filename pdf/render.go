@@ -446,7 +446,12 @@ func (r *renderer) op(op string, a []Object, res Dict) {
 				case String:
 					r.show(v, res)
 				default:
-					if adj, ok := num(v); ok {
+					if adj, ok := num(v); ok && gs.font != nil && gs.font.vert != nil {
+						r.tm = r.tm.Mul(canvas.Matrix{1, 0, 0, 1, 0, -adj / 1000 * gs.size})
+						if r.text != nil {
+							r.text.kern = -adj / 1000 * gs.size
+						}
+					} else if ok {
 						r.advance(-adj / 1000 * gs.size * gs.hScale)
 					}
 				}
@@ -744,6 +749,10 @@ func (r *renderer) textBox(a []Object) [4]int {
 				}
 			}
 			i += step
+			if f.vert != nil {
+				w1, _, _ := f.vert.vertical(int(f.enc.cid(code, step)), w)
+				w = w1
+			}
 			x += (w/1000*gs.size + gs.charSp) * gs.hScale
 			if step == 1 && code == ' ' {
 				x += gs.wordSp * gs.hScale
@@ -757,6 +766,9 @@ func (r *renderer) textBox(a []Object) [4]int {
 		sz *= 4
 	}
 	b := rect{lo - sz, gs.rise - sz, hi + sz, gs.rise + 1.5*sz}
+	if f.vert != nil {
+		b = rect{-1.5 * sz, lo - 2*sz, 1.5 * sz, hi + sz}
+	}
 	return deviceBox(b, r.mat().Mul(r.tm))
 }
 
@@ -785,6 +797,13 @@ func (r *renderer) show(s String, res Dict) {
 		i += step
 		// Glyph space to user space: the text rendering matrix (§9.4.4).
 		trm := r.tm.Mul(canvas.Matrix{gs.size * gs.hScale, 0, 0, gs.size, 0, gs.rise})
+		var w1, vy float64
+		if f.vert != nil {
+			// Vertical writing: the glyph's vertical origin is on the line.
+			var vx float64
+			w1, vx, vy = f.vert.vertical(int(f.enc.cid(code, step)), w)
+			trm = r.tm.Mul(canvas.Matrix{gs.size * gs.hScale, 0, 0, gs.size, -vx / 1000 * gs.size * gs.hScale, gs.rise - vy/1000*gs.size})
+		}
 		if f.type3 != nil {
 			if !r.textOnly {
 				r.type3Glyph(f, byte(code), trm, res)
@@ -795,10 +814,22 @@ func (r *renderer) show(s String, res Dict) {
 				w = r.type3Width(p) * m[0] * 1000
 			}
 		} else if gs.render != 3 && gs.render != 7 && !r.textOnly {
-			r.glyph(f, g, trm)
+			if f.spaced {
+				r.glyph(f, g, f.fit(g, w, trm))
+			} else {
+				r.glyph(f, g, trm)
+			}
 		}
 		if r.text != nil {
-			r.addText(f, code, w, trm)
+			r.addText(f, code, w, trm, w1, vy)
+		}
+		if f.vert != nil {
+			ty := w1/1000*gs.size + gs.charSp
+			if step == 1 && code == ' ' {
+				ty += gs.wordSp
+			}
+			r.tm = r.tm.Mul(canvas.Matrix{1, 0, 0, 1, 0, ty})
+			continue
 		}
 		tx := (w/1000*gs.size + gs.charSp) * gs.hScale
 		if step == 1 && code == ' ' {
