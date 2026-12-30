@@ -159,6 +159,7 @@ function start() {
 			}
 		}
 		drawThumbs();
+		$('save').setAttribute('aria-haspopup', pdf('hasEdits') ? 'menu' : 'false');
 	}
 	if (typeof g.ResizeObserver === 'function') new g.ResizeObserver(() => changed()).observe(main);
 	else g.addEventListener('resize', () => changed());
@@ -374,7 +375,52 @@ function start() {
 	const nextPage = p => p + (state[9] && p % 2 === 0 ? 2 : 1);
 	const prevPage = p => p - (state[9] ? (p % 2 === 0 ? 2 : 3) : 1);
 	click('print', () => pdf('print'));
-	function save() { $('saveLink').click(); }
+	// The download button saves the file as it came, or, once the form
+	// has changes, offers it with them or without them in its menu
+	// (viewer-download-controls), the one with them written whole as the
+	// plugin saves it.
+	const dl = $('dlmenu'), dlItems = [...dl.querySelectorAll('.dropdown-item')];
+	function save() {
+		if (!pdf('hasEdits')) {
+			$('saveLink').click();
+			return;
+		}
+		dl.hidden = false;
+		const r = $('save').getBoundingClientRect(), w = dl.getBoundingClientRect().width;
+		dl.style.left = Math.max(0, r.left + r.width / 2 - w / 2) + 'px';
+		dl.style.top = r.bottom + 4 + 'px';
+		dlItems[0].focus();
+	}
+	function closeDl() {
+		if (dl.hidden) return;
+		dl.hidden = true;
+		$('save').focus();
+	}
+	function saveEdited() {
+		const b = pdf('saveEdited');
+		if (!b) return;
+		const a = $('saveLink').cloneNode(), u = g.URL.createObjectURL(new g.Blob([b], { type: 'application/pdf' }));
+		a.href = u;
+		a.click();
+		g.setTimeout(() => g.URL.revokeObjectURL(u), 1000);
+	}
+	click('save-edited', () => { closeDl(); saveEdited(); });
+	click('save-original', () => { closeDl(); $('saveLink').click(); });
+	doc.addEventListener('mousedown', e => {
+		if (!dl.hidden && !dl.contains(e.target) && !$('save').contains(e.target)) closeDl();
+	}, true);
+	dl.addEventListener('keydown', e => {
+		const k = dlItems.indexOf(doc.activeElement);
+		switch (e.key) {
+		case 'ArrowDown': dlItems[(k + 1) % 2].focus(); break;
+		case 'ArrowUp': dlItems[(k + 1) % 2].focus(); break;
+		case 'Escape': case 'Tab': closeDl(); break;
+		default: return;
+		}
+		e.preventDefault();
+		e.stopPropagation();
+	});
+	dlItems.forEach(b => b.addEventListener('mouseenter', () => b.focus()));
 	const field = (id, fn) => {
 		const el = $(id);
 		el.addEventListener('focus', () => el.select());
@@ -399,16 +445,59 @@ function start() {
 	// under it has it.
 	let pressed = null;
 	const at = e => { const r = main.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
+	// The form: a press on a widget focuses the plugin and goes to the
+	// form, as do the keys while the plugin has the focus; Tab goes
+	// through the form's widgets and leaves the plugin past the last.
+	let formPress = false, mouseFocus = false, backTab = false;
+	plugin.addEventListener('focus', () => {
+		if (!mouseFocus) changed(pdf('formEnter', backTab ? -1 : 1));
+	});
+	plugin.addEventListener('blur', () => changed(pdf('formBlur')));
+	doc.addEventListener('keydown', e => { if (e.key === 'Tab') backTab = e.shiftKey; }, true);
+	plugin.addEventListener('keydown', e => {
+		if (presenting || e.altKey) return;
+		const ctrl = e.ctrlKey || e.metaKey;
+		if (ctrl && /^[cvx]$/i.test(e.key)) {
+			const [t, ok] = pdf('formSelected', /^x$/i.test(e.key));
+			if (!ok) return;
+			if (/^v$/i.test(e.key)) {
+				const it = (h.clipRead() || []).find(i => i[0] === 'text/plain');
+				if (it) pdf('formType', it[1]);
+			} else if (t) h.clipWrite([['text/plain', t]]);
+			e.preventDefault();
+			e.stopPropagation();
+			changed();
+			return;
+		}
+		if (pdf('formKey', e.key, e.shiftKey, ctrl)) {
+			e.preventDefault();
+			e.stopPropagation();
+			changed();
+		}
+	});
 	main.addEventListener('mousedown', e => {
 		if (e.button !== 0 || e.target !== plugin) return;
 		const [x, y] = at(e);
-		if (doc.activeElement && doc.activeElement !== doc.body) doc.activeElement.blur();
+		if (doc.activeElement && doc.activeElement !== doc.body && doc.activeElement !== plugin) doc.activeElement.blur();
+		if (pdf('formDown', x, y, e.detail, e.shiftKey)) {
+			mouseFocus = true;
+			plugin.focus();
+			mouseFocus = false;
+			formPress = true;
+			e.preventDefault();
+			changed();
+			return;
+		}
 		pressed = { x, y, moved: false };
 		changed(pdf('select', x, y, e.detail, e.shiftKey));
 		e.preventDefault();
 	});
 	doc.addEventListener('mousemove', e => {
 		const [x, y] = at(e);
+		if (formPress && e.buttons & 1) {
+			if (pdf('formDrag', x, y)) changed();
+			return;
+		}
 		if (pressed && e.buttons & 1) {
 			if (Math.abs(x - pressed.x) + Math.abs(y - pressed.y) > 2) pressed.moved = true;
 			if (pressed.moved) changed(pdf('select', x, y, 1, true));
@@ -417,6 +506,10 @@ function start() {
 		if (e.target === plugin) plugin.style.cursor = pdf('cursor', x, y);
 	});
 	doc.addEventListener('mouseup', e => {
+		if (formPress) {
+			formPress = false;
+			pdf('formUp');
+		}
 		const p = pressed;
 		pressed = null;
 		if (!p || p.moved || e.button !== 0) return;

@@ -482,6 +482,20 @@ no `@media print` rules: a program prints by its own means, a screenshot for one
   embedded viewer), and the document properties, formatted as Chrome formats them. A file with a
   user password gets Chrome's password dialog and its "Incorrect password", and opens with its
   user or owner password. The pages' text that find and selection read is kept in page memory, 32 pages' at most.
+  Forms are filled in as Chrome's plugin has PDFium fill them in: a click or Tab focuses a
+  field's widget, which loses its tint (a check box, radio button, list or push button gets the
+  dashed focus ring), Tab going through each page's stop and widgets in the page's Annots order
+  (or by rows or columns as its Tabs says) and out of the plugin past the last; text fields
+  are edited in place with the caret, the selection, the arrows, Home, End, Ctrl+A, cut, copy
+  and paste, multiline fields wrapping and taking Enter, MaxLen and comb fields dropping what
+  does not fit, read-only ones taking nothing, the focused field's text drawn with red and blue
+  swapped as Chrome 143 draws it; check boxes and radio buttons change on a click or Space;
+  combo boxes step with the arrows and drop their list from their button or Enter; list boxes
+  pick with the mouse and the arrows and show a scroll bar while focused. A field's value is
+  set as it loses the focus, its widgets given the appearances PDFium makes for it, and the
+  download button then offers the file "With your changes" or "Without your changes", the
+  former written whole as Chrome writes it (not as an incremental update). The caret does not
+  blink, and a field's JavaScript actions, formatting and calculation are not run.
   Not yet: the annotation (ink) mode, Roboto (the toolbar is in Noto Sans). Pages and thumbnails are drawn on a goroutine of their own, from
   a second reading of the file into memory of its own, and copied into page memory as the view
   next paints, which waits about a frame for them and else shows them white, as Chrome's plugin
@@ -518,7 +532,7 @@ no `@media print` rules: a program prints by its own means, a screenshot for one
   form asks for all of them to be remade. Their text is laid out by avrid's own, simpler layout:
   no bidirectional text, Latin line breaking, and a character the field's font lacks drawn in
   Helvetica or dropped, where PDFium picks a system font; a push button's icon is not drawn.
-  Fields are not editable. A page's text (`Text`) comes
+  A page's text (`Text`) comes
   from ToUnicode CMaps, glyph names, Unicode-coded CMaps and the characters of CIDs in the Adobe
   CJK collections, else, as PDFium gives it, the code itself, with each character's box; the
   characters come from Adobe's current tables, which differ from PDFium's older ones for a few

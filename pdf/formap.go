@@ -698,8 +698,9 @@ func (w *apWriter) comboButton(s *fmStyle) {
 
 // listAppearance makes a list box widget's appearance: its options from
 // the top index down, the selected ones on the selection's navy in white
-// (SetAsListBox); focused, the one the keys move on is outlined.
-func (ff *FormFiller) listAppearance(f *Field, a Dict, sel []int, top int) *Stream {
+// (SetAsListBox); focused, as CPWL_ListBox draws it, the selected ones on
+// the edit selection's blue, with a scroll bar if they do not all fit.
+func (ff *FormFiller) listAppearance(f *Field, a Dict, sel []int, top int, focused bool) *Stream {
 	s := ff.style(a)
 	if s == nil {
 		return nil
@@ -713,6 +714,10 @@ func (ff *FormFiller) listAppearance(f *Field, a Dict, sel []int, top int) *Stre
 	var w apWriter
 	w.frame(s)
 	c := s.client
+	bar := focused && float64(len(f.Options))*(A-D) > c[3]-c[1]+1e-4 && c[2]-c[0] > 24
+	if bar {
+		c[2] -= 12
+	}
 	w.WriteString("/Tx BMC\nq\n")
 	w.nums("re", c[0], c[1], c[2]-c[0], c[3]-c[1])
 	w.WriteString("W\nn\n")
@@ -726,12 +731,17 @@ func (ff *FormFiller) listAppearance(f *Field, a Dict, sel []int, top int) *Stre
 			on = on || i == k
 		}
 		if on {
-			w.WriteString("q\n0 0.2 0.443137 rg\n")
+			w.WriteString("q\n")
+			if focused {
+				w.color(fmSelection[:], true)
+			} else {
+				w.WriteString("0 0.2 0.443137 rg\n")
+			}
 			w.nums("re", c[0], y-(A-D), c[2]-c[0], A-D)
 			w.WriteString("f\nQ\n")
 		}
 		w.WriteString("BT\n")
-		if on {
+		if on && !focused {
 			w.WriteString("1 g\n")
 		} else {
 			w.color(s.color, true)
@@ -744,7 +754,57 @@ func (ff *FormFiller) listAppearance(f *Field, a Dict, sel []int, top int) *Stre
 		y -= A - D
 	}
 	w.WriteString("Q\nEMC\n")
+	if bar {
+		rows := (s.client[3] - s.client[1]) / (A - D)
+		w.scrollBar(c[2], s.client[1], s.client[3], float64(top), rows, float64(len(f.Options)))
+	}
 	return ff.formStream(s, w.Bytes())
+}
+
+// scrollBar writes a list's scroll bar, 12 wide from x between y0 and
+// y1, as CPWL_ScrollBar draws it: a button at each end with its arrow,
+// the track between, and the thumb over it for rows shown of n from top.
+func (w *apWriter) scrollBar(x, y0, y1, top, rows, n float64) {
+	const bw = 12
+	btn := func(by float64, up bool) {
+		w.WriteString("q\n0.866667 g\n")
+		w.nums("re", x, by, bw, bw)
+		w.WriteString("f\n0.6 G\n")
+		w.nums("re", x+0.5, by+0.5, bw-1, bw-1)
+		w.WriteString("S\n0.5 g\n")
+		cx, cy := x+bw/2, by+bw/2
+		if up {
+			w.nums("m", cx-2.5, cy-1.25)
+			w.nums("l", cx+2.5, cy-1.25)
+			w.nums("l", cx, cy+1.25)
+		} else {
+			w.nums("m", cx-2.5, cy+1.25)
+			w.nums("l", cx+2.5, cy+1.25)
+			w.nums("l", cx, cy-1.25)
+		}
+		w.WriteString("f\nQ\n")
+	}
+	w.WriteString("q\n1 g\n")
+	w.nums("re", x, y0, bw, y1-y0)
+	w.WriteString("f\n0.65 G\n")
+	w.nums("m", x+2.5, y0+bw)
+	w.nums("l", x+2.5, y1-bw)
+	w.WriteString("S\n0.7 G\n")
+	w.nums("m", x+bw-2.5, y0+bw)
+	w.nums("l", x+bw-2.5, y1-bw)
+	w.WriteString("S\nQ\n")
+	btn(y1-bw, true)
+	btn(y0, false)
+	track := y1 - y0 - 2*bw
+	if track > 4 && n > 0 {
+		th := max(track*min(rows/n, 1), 6)
+		ty := y1 - bw - (track-th)*min(top/max(n-rows, 1), 1) - th
+		w.WriteString("q\n0.85 g\n")
+		w.nums("re", x+1, ty, bw-2, th)
+		w.WriteString("f\n0.6 G\n")
+		w.nums("re", x+1.5, ty+0.5, bw-3, th-1)
+		w.WriteString("S\nQ\n")
+	}
 }
 
 // formStream is an appearance stream of content b for style s.
@@ -874,7 +934,7 @@ func (ff *FormFiller) SetSelected(f *Field, sel []int) FieldChange {
 	ff.commit(f, fd, &ch, func(a Dict) *Stream {
 		if f.Kind == FieldList {
 			top, _ := num(ff.d.resolve(a["TI"]))
-			return ff.listAppearance(f, a, sel, int(top))
+			return ff.listAppearance(f, a, sel, int(top), false)
 		}
 		return ff.textAppearance(f, a, text, nil)
 	})
@@ -973,7 +1033,7 @@ func (ff *FormFiller) ListAppearance(f *Field, wi int, sel []int, top int) *Stre
 	if a == nil {
 		return nil
 	}
-	return ff.listAppearance(f, a, sel, top)
+	return ff.listAppearance(f, a, sel, top, true)
 }
 
 // ListRow is the height of a list box widget's rows, and its client box.
@@ -989,4 +1049,55 @@ func (ff *FormFiller) ListRow(wi int) (float64, [4]float64) {
 	}
 	asc, desc := fmMetrics(s.font)
 	return (asc - desc) * size / 1000, s.client
+}
+
+// PopupAppearance is the list a combo box widget wi drops down, as
+// CPWL_ComboBox shows it under the box: rows of its options in its font,
+// white inside a black border, option cur on the selection's blue; at
+// most rows of them. Its rectangle is in the page's default user space.
+func (ff *FormFiller) PopupAppearance(f *Field, wi int, cur, top, rows int) (*Stream, [4]float64) {
+	w := &ff.Form.Widgets[wi]
+	a, _ := ff.d.resolve(w.Ref).(Dict)
+	s := ff.style(a)
+	if s == nil || len(f.Options) == 0 || rows <= 0 {
+		return nil, [4]float64{}
+	}
+	size := s.size
+	if size == 0 {
+		size = 12
+	}
+	asc, desc := fmMetrics(s.font)
+	A, D := asc*size/1000, desc*size/1000
+	rows = min(rows, len(f.Options))
+	ww, hh := s.w, float64(rows)*(A-D)+2
+	var b apWriter
+	b.WriteString("q\n1 g\n")
+	b.nums("re", 0, 0, ww, hh)
+	b.WriteString("f\n0 g\n")
+	b.nums("re", 0, 0, ww, hh)
+	b.nums("re", 1, 1, ww-2, hh-2)
+	b.WriteString("f*\n")
+	b.nums("re", 1, 1, ww-2, hh-2)
+	b.WriteString("W\nn\n")
+	y := hh - 1
+	for k := max(top, 0); k < len(f.Options) && k < top+rows; k++ {
+		if k == cur {
+			b.WriteString("q\n")
+			b.color(fmSelection[:], true)
+			b.nums("re", 1, y-(A-D), ww-2, A-D)
+			b.WriteString("f\nQ\n")
+		}
+		b.WriteString("BT\n")
+		b.color(s.color, true)
+		b.nums("Td", 2, y-A)
+		b.WriteString("/" + s.fname.encode() + " ")
+		b.nums("Tf", size)
+		b.show(s.font, []rune(f.Options[k].Label))
+		b.WriteString("ET\n")
+		y -= A - D
+	}
+	b.WriteString("Q\n")
+	st := &fmStyle{w: ww, h: hh, res: s.res}
+	r := w.Rect
+	return ff.formStream(st, b.Bytes()), [4]float64{r[0], r[1] - hh, r[0] + ww, r[1]}
 }

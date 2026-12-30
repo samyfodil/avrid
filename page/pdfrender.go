@@ -37,7 +37,20 @@ type pdfJob struct {
 	thumb      bool
 	noAnnots   bool
 	scale      float64
-	gen        uint64
+	// gen is the form's changes the job was asked after, patch whether
+	// it redraws a part of a tile they changed, and focus the focused
+	// widget's rectangle.
+	gen   uint64
+	patch bool
+	focus [4]float64
+}
+
+// pdfPatch is an object of the document as the view has it, for the
+// renderer's: obj in place of object num, or, reset, the file's.
+type pdfPatch struct {
+	num   int
+	obj   pdf.Object
+	reset bool
 }
 
 // pdfDone is a job drawn: its pixels, w×h rows of RGBA.
@@ -55,6 +68,7 @@ type pdfRenderer struct {
 	mu      sync.Mutex
 	cond    *sync.Cond
 	jobs    []pdfJob
+	patches []pdfPatch
 	running *pdfJob
 	done    []pdfDone
 	free    [][]byte
@@ -86,6 +100,14 @@ func (r *pdfRenderer) want(jobs []pdfJob) {
 		panics.Go(r.run, func(error) {})
 	}
 	r.cond.Signal()
+}
+
+// patch has the renderer's document changed by ps before it draws the
+// next job.
+func (r *pdfRenderer) patch(ps []pdfPatch) {
+	r.mu.Lock()
+	r.patches = append(r.patches, ps...)
+	r.mu.Unlock()
 }
 
 func sameJob(a, b pdfJob) bool {
@@ -175,12 +197,23 @@ func (r *pdfRenderer) run() {
 		j := r.jobs[0]
 		r.jobs = append(r.jobs[:0], r.jobs[1:]...)
 		r.running = &j
+		patches := r.patches
+		r.patches = nil
 		var buf []byte
 		if n := len(r.free); n > 0 {
 			buf, r.free = r.free[n-1], r.free[:n-1]
 		}
 		r.mu.Unlock()
 
+		if doc != nil {
+			for _, p := range patches {
+				if p.reset {
+					doc.ResetObject(p.num)
+				} else {
+					doc.SetObject(p.num, p.obj)
+				}
+			}
+		}
 		d := pdfDone{job: j, err: err}
 		if err == nil {
 			if s == nil {
@@ -189,7 +222,7 @@ func (r *pdfRenderer) run() {
 				s.Resize(j.w, j.h)
 			}
 			if s.W == j.w && s.H == j.h {
-				v := pdf.View{Rotate: j.rot, X: float64(j.x), Y: float64(j.y), W: j.pw, H: j.ph, NoAnnotations: j.noAnnots}
+				v := pdf.View{Rotate: j.rot, X: float64(j.x), Y: float64(j.y), W: j.pw, H: j.ph, NoAnnotations: j.noAnnots, Focus: j.focus}
 				if j.thumb {
 					v = pdf.View{Scale: j.scale, Rotate: j.rot, NoAnnotations: j.noAnnots}
 				}

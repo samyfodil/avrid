@@ -95,6 +95,7 @@ type PDFView struct {
 		hits  []pdfHit
 		cur   int
 	}
+	form pdfForm
 }
 
 // pdfRect is a box in the view; a page's box at zoom 1 also has its left
@@ -109,6 +110,10 @@ type pdfTile struct {
 	x, y, w, h int
 	s          *canvas.Surface
 	used       uint64
+	// dirty is the part of it, x0, y0, x1, y1, the form's changes up to
+	// dirtyGen changed, to draw again.
+	dirty    [4]int
+	dirtyGen uint64
 }
 
 // pdfText is a page's text, its characters and runes in page memory, in
@@ -580,8 +585,17 @@ func (v *PDFView) Paint(s *canvas.Surface) {
 	v.adopt()
 	v.jobs = v.jobs[:0]
 	v.eachPage(s.W, s.H, func(i int, page, _, show pdfRect) {
-		if x0, y0, x1, y1, ok := v.part(s.W, s.H, page, show); ok && v.findTile(i, x0, y0, x1, y1) == nil {
+		x0, y0, x1, y1, ok := v.part(s.W, s.H, page, show)
+		if !ok {
+			return
+		}
+		t := v.findTile(i, x0, y0, x1, y1)
+		if t == nil {
 			v.jobs = append(v.jobs, v.job(i, page.w, page.h, x0, y0, x1, y1))
+		} else if d := t.dirty; d[2] > d[0] && d[3] > d[1] {
+			j := v.job(i, page.w, page.h, 0, 0, 0, 0)
+			j.x, j.y, j.w, j.h, j.patch = d[0], d[1], d[2]-d[0], d[3]-d[1], true
+			v.jobs = append(v.jobs, j)
 		}
 	})
 	if len(v.jobs) > 0 {
@@ -647,7 +661,17 @@ func (v *PDFView) eachPage(w, h int, fn func(i int, page, shadow, show pdfRect))
 
 // Pending reports whether pages or thumbnails are still being drawn,
 // which the view shows once they are as it next paints.
-func (v *PDFView) Pending() bool { return v.r != nil && v.r.busy() }
+func (v *PDFView) Pending() bool {
+	if v.r != nil && v.r.busy() {
+		return true
+	}
+	for k := range v.tiles {
+		if t := &v.tiles[k]; t.used == v.clock && t.dirty[2] > t.dirty[0] {
+			return true
+		}
+	}
+	return false
+}
 
 // SetWake has the renderer call wake as it has drawn something.
 func (v *PDFView) SetWake(wake func()) {
@@ -716,6 +740,10 @@ func (v *PDFView) adopt() {
 		if j.rot != v.rot || j.zoom != v.scale() || j.noAnnots != v.noAnnots {
 			return
 		}
+		if j.patch {
+			v.patchTile(j, d.pix)
+			return
+		}
 		v.keep(j, d.pix)
 	})
 }
@@ -776,7 +804,7 @@ func (v *PDFView) findTile(i, x0, y0, x1, y1 int) *pdfTile {
 // y0 to x1, y1: the whole page if it is small enough, else that part and
 // a margin around it.
 func (v *PDFView) job(i, pw, ph, x0, y0, x1, y1 int) pdfJob {
-	j := pdfJob{page: i, rot: v.rot, zoom: v.scale(), w: pw, h: ph, pw: pw, ph: ph, noAnnots: v.noAnnots}
+	j := pdfJob{page: i, rot: v.rot, zoom: v.scale(), w: pw, h: ph, pw: pw, ph: ph, noAnnots: v.noAnnots, gen: v.form.gen, focus: v.focusRect(i)}
 	if 4*pw*ph > pdfWholePage {
 		j.x, j.y = max(0, x0-pdfTileMargin), max(0, y0-pdfTileMargin)
 		j.w, j.h = min(pw, x1+pdfTileMargin)-j.x, min(ph, y1+pdfTileMargin)-j.y
@@ -803,8 +831,31 @@ func (v *PDFView) keep(j pdfJob, pix []byte) {
 		return
 	}
 	copyPix(s, pix, j.w, j.h)
-	v.tiles = append(v.tiles, pdfTile{page: j.page, rot: j.rot, zoom: j.zoom, x: j.x, y: j.y, w: j.w, h: j.h, s: s, used: v.clock})
+	t := pdfTile{page: j.page, rot: j.rot, zoom: j.zoom, x: j.x, y: j.y, w: j.w, h: j.h, s: s, used: v.clock}
+	if g := v.form.pageGen[j.page]; g > j.gen {
+		// The form changed the page while it was drawn.
+		t.dirty, t.dirtyGen = [4]int{t.x, t.y, t.x + t.w, t.y + t.h}, g
+	}
+	v.tiles = append(v.tiles, t)
 	v.used += size
+}
+
+// patchTile copies the part of a tile job j drew again into it, which is
+// drawn then if no change came after the job was asked.
+func (v *PDFView) patchTile(j pdfJob, pix []byte) {
+	for k := range v.tiles {
+		t := &v.tiles[k]
+		if t.page != j.page || t.rot != j.rot || t.zoom != j.zoom || j.x < t.x || j.y < t.y || j.x+j.w > t.x+t.w || j.y+j.h > t.y+t.h {
+			continue
+		}
+		dst, ss := t.s.Pix(), t.s.Stride()
+		for y := range j.h {
+			copy(dst[(j.y-t.y+y)*ss+4*(j.x-t.x):][:4*j.w], pix[4*j.w*y:][:4*j.w])
+		}
+		if j.gen >= t.dirtyGen {
+			t.dirty = [4]int{}
+		}
+	}
 }
 
 func (v *PDFView) dropTile(k int) {
@@ -1000,6 +1051,17 @@ func (v *PDFView) Cursor(x, y float64) string {
 		return "default"
 	}
 	x, y = x*v.dpr, y*v.dpr
+	if wi, _, _, ok := v.widgetAt(x, y); ok {
+		// CFFL_FormField's cursors: an I-beam over a text field, a hand
+		// over a button, else an arrow.
+		switch v.form.ff.Form.Fields[v.form.ff.Form.Widgets[wi].Field].Kind {
+		case pdf.FieldText:
+			return "text"
+		case pdf.FieldCheckBox, pdf.FieldRadio, pdf.FieldPushButton:
+			return "pointer"
+		}
+		return "default"
+	}
 	if _, ok := v.linkAt(x, y); ok {
 		return "pointer"
 	}

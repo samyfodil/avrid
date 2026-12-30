@@ -49,6 +49,14 @@ func pdfServer(t *testing.T) *httptest.Server {
 			}
 			w.Header().Set("Content-Type", "application/pdf")
 			w.Write(b)
+		case "/forms.pdf":
+			b, err := os.ReadFile("../pdf/testdata/forms.pdf")
+			if err != nil {
+				http.NotFound(w, r)
+				return
+			}
+			w.Header().Set("Content-Type", "application/pdf")
+			w.Write(b)
 		case "/pw.pdf":
 			b, err := os.ReadFile("testdata/pdf/pw.pdf")
 			if err != nil {

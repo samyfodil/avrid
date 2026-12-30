@@ -78,3 +78,13 @@ func (dict Dict) Clone() Dict {
 	}
 	return out
 }
+
+// PageMatrix is the transform from page i's default user space to its
+// space as the viewer has it: points, y down, from its crop box's top
+// left, turned by its rotation.
+func (d *Document) PageMatrix(i int) [6]float64 {
+	if i < 0 || i >= len(d.pages) {
+		return [6]float64{1, 0, 0, 1, 0, 0}
+	}
+	return d.pageMatrix(i, 1, 1, 0)
+}

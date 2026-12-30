@@ -132,6 +132,33 @@ func (r *Runtime) pdfHost(set func(string, func(wjs.FunctionCall) (wjs.Value, er
 			return r.vm.ToValue([]any{i, n})
 		case "endFind":
 			v.EndFind()
+		case "formDown":
+			return r.val(v.FormDown(num(1), num(2), int(num(3)), c.Argument(4).ToBoolean())), nil
+		case "formDrag":
+			return r.val(v.FormDrag(num(1), num(2))), nil
+		case "formUp":
+			v.FormUp()
+		case "formKey":
+			return r.val(v.FormKey(c.Argument(1).String(), c.Argument(2).ToBoolean(), c.Argument(3).ToBoolean())), nil
+		case "formType":
+			return r.val(v.FormType(c.Argument(1).String())), nil
+		case "formBlur":
+			v.FormBlur()
+		case "formEnter":
+			v.FormEnter(int(num(1)))
+		case "formFocus":
+			return r.val(v.FormFocus()), nil
+		case "formSelected":
+			t, ok := v.FormSelected(c.Argument(1).ToBoolean())
+			return r.vm.ToValue([]any{t, ok})
+		case "hasEdits":
+			return r.val(v.HasEdits()), nil
+		case "saveEdited":
+			b, err := v.SaveEdited()
+			if err != nil {
+				return wjs.Value{}, nil
+			}
+			return r.vm.NewArrayBuffer(b)
 		case "print":
 			// The viewer prints the PDF document it is in.
 			if p := r.parent; p != nil {

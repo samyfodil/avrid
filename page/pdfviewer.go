@@ -148,7 +148,11 @@ button.icon svg { display: block; height: 20px; width: 20px; }
 #findCount { color: rgb(154, 160, 166); min-width: 40px; text-align: end; }
 #menu { background-color: rgb(32, 33, 36); border-radius: 4px; box-shadow: rgba(0, 0, 0, 0.3) 0 1px 2px, rgba(0, 0, 0, 0.15) 0 3px 6px 2px;
   min-width: 128px; padding: 8px 0; position: absolute; z-index: 3; }
-#menu[hidden], #props-backdrop[hidden] { display: none; }
+#menu[hidden], #props-backdrop[hidden], #dlmenu[hidden] { display: none; }
+#dlmenu { background-color: rgb(32, 33, 36); border-radius: 4px; box-shadow: rgba(0, 0, 0, 0.3) 0 1px 2px, rgba(0, 0, 0, 0.15) 0 3px 6px 2px;
+  padding: 8px 0; position: absolute; z-index: 3; }
+#dlmenu .dropdown-item { font-size: 13px; min-height: 36px; padding: 8px 24px; }
+#plugin { outline: none; }
 .dropdown-item { align-items: center; background: none; border: 0; box-sizing: border-box; color: rgb(232, 234, 237); cursor: pointer; display: flex;
   font: inherit; min-height: 32px; outline: none; padding: 8px 16px 8px 12px; text-align: start; white-space: nowrap; width: 100%; }
 .dropdown-item:hover, .dropdown-item:focus { background-color: rgb(95, 99, 104); }
@@ -211,12 +215,14 @@ var pdfViewerParts = map[string]string{
 		icon("more", "More actions", iconMore, false) + `</div></div><div id="container"><div id="sidenav-container"><div id="sidenav">` +
 		`<div id="icons" role="tablist" hidden><div id="tab-indicator"></div><div class="tab-wrap">` + tab("thumbnails", "Thumbnails", iconThumbnails, true) +
 		`</div><div class="tab-wrap">` + tab("outline", "Document outline", iconOutline, false) + `</div></div>` +
-		`<div id="content"><div id="thumbnails" role="tabpanel"></div><div id="outline" role="tree" hidden></div></div></div></div><div id="main"><canvas id="plugin" width="0" height="0"></canvas>` +
+		`<div id="content"><div id="thumbnails" role="tabpanel"></div><div id="outline" role="tree" hidden></div></div></div></div><div id="main"><canvas id="plugin" tabindex="0" width="0" height="0"></canvas>` +
 		`<div id="find"><input id="findInput" aria-label="Find in document"><span id="findCount"></span>` +
 		icon("findPrev", "Previous", iconUp, false) + icon("findNext", "Next", iconDown, false) + icon("findClose", "Close", iconClose, false) +
 		`</div></div></div><a id="saveLink" href="{save}" download="{name}" hidden></a>` +
 		`<div id="menu" role="menu" hidden>` + menuItem("two-page-view-button", "Two page view", "checkbox") + menuItem("show-annotations-button", "Annotations", "checkbox") +
 		`<hr>` + menuItem("present-button", "Present", "menuitem") + menuItem("properties-button", "Document properties", "menuitem") + `</div>` +
+		`<div id="dlmenu" role="menu" hidden><button id="save-edited" class="dropdown-item" role="menuitem" tabindex="-1">With your changes</button>` +
+		`<button id="save-original" class="dropdown-item" role="menuitem" tabindex="-1">Without your changes</button></div>` +
 		`<div id="props-backdrop" hidden><div id="props" role="dialog" aria-labelledby="props-title"><h2 id="props-title" tabindex="-1">Document properties</h2>` +
 		`<table><tbody id="props-rows"></tbody></table><div class="buttons"><button id="props-close">Close</button></div></div></div>` +
 		`<div id="pw-backdrop" hidden><div id="pw" role="dialog" aria-labelledby="pw-title"><div id="pw-title" class="title">Password required</div>` +
