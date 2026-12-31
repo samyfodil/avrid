@@ -10,14 +10,11 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// Windows shows a program's notifications as balloons of an icon of its
-// own in the notification area, which Windows 10 and 11 show as toasts:
-// a toast of its own, through WinRT's ToastNotificationManager, needs the
-// program registered with an AppUserModelID and a Start menu shortcut,
-// which a plain executable does not have. The icon is there while a
-// notification is shown, and shows one at a time: the next takes the
-// place of the one before, which closes. Its messages come to a window
-// of its own on a thread of its own.
+// Where toasts cannot be shown, before Windows 10, a program's
+// notifications are balloons of an icon of its own in the notification
+// area. The icon is there while a notification is shown, and shows one at
+// a time: the next takes the place of the one before, which closes. Its
+// messages come to a window of its own on a thread of its own.
 
 var (
 	getMessageW = user32.NewProc("GetMessageW")
@@ -179,6 +176,20 @@ func copyUTF16(dst []uint16, s string) {
 }
 
 func showNotification(no Notification, events func(NotificationEvent)) error {
+	if startToasts() == nil {
+		return toasts.show(no, events)
+	}
+	return showBalloon(no, events)
+}
+
+func closeNotification(id string) error {
+	if startToasts() == nil {
+		return toasts.closeID(id)
+	}
+	return closeBalloon(id)
+}
+
+func showBalloon(no Notification, events func(NotificationEvent)) error {
 	if err := startNotes(); err != nil {
 		return err
 	}
@@ -257,7 +268,7 @@ func showNotification(no Notification, events func(NotificationEvent)) error {
 	return nil
 }
 
-func closeNotification(id string) error {
+func closeBalloon(id string) error {
 	n := &win32Notes
 	n.mu.Lock()
 	no := n.cur

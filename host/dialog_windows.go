@@ -60,6 +60,8 @@ func message(kind MessageKind, title, text string, cancel bool) (bool, error) {
 func prompt(string, string, string) (string, bool, error) { return "", false, ErrUnsupported }
 
 // comCall calls method i of COM object obj with args, and is its HRESULT.
+//
+//go:uintptrescapes
 func comCall(obj uintptr, i int, args ...uintptr) uint32 {
 	// obj is the object's address, in memory COM owns; its first word is
 	// the address of its methods.

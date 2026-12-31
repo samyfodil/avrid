@@ -479,7 +479,6 @@ program that runs a tab:
   AppIndicator extension; with no tray to show the icon in, the app reports so, as it reports its
   other errors.
 - **Notifications** a page makes with `new Notification` are the system's: the desktop's
-  notification server on Linux, a balloon of a notification-area icon on Windows, shown as a
-  toast, and the user notification center on macOS, which shows those of an app bundle. The app's
+  notification server on Linux, a toast on Windows, and the user notification center on macOS, which shows those of an app bundle. The app's
   own pages are allowed them as they ask with `Notification.requestPermission`; other origins'
   are asked of the user. `Options.Notifier` shows them the app's own way instead.

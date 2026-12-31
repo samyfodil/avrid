@@ -756,11 +756,19 @@ The system's notifications are, on Linux, the desktop's notification server's
 (`org.freedesktop.Notifications`), with the urgency, sound hint, timeout and body Chrome 143's
 `NotificationPlatformBridgeLinux` gives, the icon as `image-data` where Chrome writes a file,
 scaled with Lanczos as Chrome scales it, buttons as Chrome's actions, and no settings button;
-this is tested against a server of the test's own on a private bus. On Windows
-they are balloons of a notification-area icon, which Windows 10 and 11 show as toasts, one at a
-time, the next closing the one before, and timing out even when asked to stay, since a toast of
-the program's own needs an AppUserModelID and a Start menu shortcut a plain executable lacks; the
-test machines have no desktop session to show them in. On macOS they are the user notification
+this is tested against a server of the test's own on a private bus. On Windows they
+are toasts, several at once, through WinRT, under the program's AppUserModelID or one made from its
+executable's path and registered for the user, with no Start menu shortcut, as
+`BuildNotificationTemplate` writes them: the origin as attribution, the icon and image as files kept
+a few seconds, buttons as actions, a reminder with a Close button for `requireInteraction`, and one
+shown in place of another of its ID without popping up, `renotify` not being carried. A click comes
+from the toast's own event while the program runs, nothing starting the program once it has
+exited, and a notification closes as its toast leaves the notification center, which is looked at
+as the toast is dismissed and every ten minutes, as Chrome does. Where toasts cannot be shown, as
+before Windows 10, they are balloons of a notification-area icon, one at a time. The test machines
+have no desktop session, where Windows refuses toasts (`WPN_E_PLATFORM_UNAVAILABLE`): there only the
+toasts' XML, which Windows' parser takes, their objects and the handlers of their events are
+tested; a toast shown and clicked has not been seen. On macOS they are the user notification
 center's, which only a program in an app bundle has; their pictures are attachments, buttons the
 actions of a category for each set of them, as Chrome's `NotificationCategoryManager` makes, and
 `requireInteraction` is the user's alert style. The center's authorization, categories and the

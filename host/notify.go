@@ -35,9 +35,9 @@ const (
 // one shown with its ID if that is still shown, and calls events, on a
 // goroutine of the package's, as the user clicks it and once it closes:
 // on Linux through the desktop's notification server
-// (org.freedesktop.Notifications), on Windows as a balloon of an icon in
-// the notification area, and on macOS through the user notification
-// center, which shows those of a program in an app bundle. A
+// (org.freedesktop.Notifications), on Windows as a toast, or a balloon
+// of an icon in the notification area where there are none, and on macOS
+// through the user notification center, which shows those of a program in an app bundle. A
 // notification asked to be silent makes no sound; the others make the
 // system's, as Chrome's do. It fails where the system shows none.
 func ShowNotification(n Notification, events func(NotificationEvent)) error {

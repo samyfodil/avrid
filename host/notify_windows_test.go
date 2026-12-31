@@ -8,7 +8,8 @@ import (
 )
 
 // TestWin32Notifications shows silent notifications as balloons of the
-// notification area's icon, where the session has one: a click the
+// notification area's icon, as where toasts cannot be shown, where the
+// session has one: a click the
 // notification area reports clicks and closes it, the next takes the
 // place of the one before, which closes, and CloseNotification closes
 // the one shown.
@@ -34,23 +35,23 @@ func TestWin32Notifications(t *testing.T) {
 		}
 	}
 	icon := image.NewNRGBA(image.Rect(0, 0, 64, 64))
-	if err := ShowNotification(Notification{ID: "a", Title: "avrid test", Body: "a", Origin: "https://x.test", Icon: icon, Silent: true}, on("a")); err != nil {
+	if err := showBalloon(Notification{ID: "a", Title: "avrid test", Body: "a", Origin: "https://x.test", Icon: icon, Silent: true}, on("a")); err != nil {
 		t.Skipf("no notification area: %v", err)
 	}
 	postMessage.Call(win32Notes.hwnd, noteMessage, 0, ninBalloonUserClick)
 	expect("a:click")
 	expect("a:close")
-	if err := ShowNotification(Notification{ID: "b", Title: "avrid test", Silent: true}, on("b")); err != nil {
+	if err := showBalloon(Notification{ID: "b", Title: "avrid test", Silent: true}, on("b")); err != nil {
 		t.Fatal(err)
 	}
-	if err := ShowNotification(Notification{ID: "c", Title: "avrid test", Body: "c", Silent: true}, on("c")); err != nil {
+	if err := showBalloon(Notification{ID: "c", Title: "avrid test", Body: "c", Silent: true}, on("c")); err != nil {
 		t.Fatal(err)
 	}
 	expect("b:close")
-	if err := CloseNotification("b"); err != nil {
+	if err := closeBalloon("b"); err != nil {
 		t.Fatal(err)
 	}
-	if err := CloseNotification("c"); err != nil {
+	if err := closeBalloon("c"); err != nil {
 		t.Fatal(err)
 	}
 	expect("c:close")
