@@ -60,6 +60,39 @@ func (c *Context) openPopup(opener *Page, jt *js.Tab, l js.TabLoad) {
 	})
 }
 
+// openWindow opens a page of the context at url, with no opener, as
+// Chrome opens a tab for a service worker's clients.openWindow and for a
+// click on a notification whose page is gone: told of, as a popup is,
+// once it commits, when done is called with whether it opened.
+func (c *Context) openWindow(url string, done func(bool)) {
+	c.mu.Lock()
+	if c.closed {
+		c.mu.Unlock()
+		done(false)
+		return
+	}
+	p, err := c.newPage(nil)
+	c.mu.Unlock()
+	if err != nil {
+		done(false)
+		return
+	}
+	if c.popped != nil {
+		c.popped(nil, p)
+	}
+	t := p.tab
+	t.call(func() {
+		t.committed = func() {
+			if c.windowShown != nil {
+				c.windowShown(p)
+			}
+			c.opened.tell(p)
+			done(true)
+		}
+		t.loadFrom(js.TabLoad{URL: url})
+	})
+}
+
 // loadFrom has the tab go where l, of a script of another tab, says.
 func (b *Tab) loadFrom(l js.TabLoad) {
 	to := navigation{url: l.URL, policy: l.Policy}

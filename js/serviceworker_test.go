@@ -44,7 +44,7 @@ func swServe(dir string) func(*Request) (*Response, error) {
 // with the files of its directory, and checks what they log against what
 // Chrome logged.
 func TestServiceWorkerChrome(t *testing.T) {
-	for _, name := range []string{"basics", "update"} {
+	for _, name := range []string{"basics", "update", "notify"} {
 		t.Run(name, func(t *testing.T) {
 			dir := filepath.Join("testdata", "serviceworker", name)
 			src, err := os.ReadFile(filepath.Join(dir, "index.html"))
@@ -58,6 +58,10 @@ func TestServiceWorkerChrome(t *testing.T) {
 			l := &logger{t: t}
 			opt := l.opt()
 			opt.Fetch = swServe(dir)
+			// Chrome ran the notification page with its permission granted.
+			if name == "notify" {
+				opt.Permissions = []string{"notifications"}
+			}
 			// A worker whose script throws is what some probes register.
 			opt.Error = func(err error) {
 				if !strings.Contains(err.Error(), "syntax.js") {

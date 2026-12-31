@@ -83,14 +83,16 @@ func (n windowNotifications) RequestPermission(_ context.Context, origin string)
 // notices are the notifications the pages of a context, or of tabs that
 // share their storage, show: as Chrome's NotificationEventDispatcherImpl
 // keeps them for a profile, by their IDs, the events of each going to
-// the page that showed it last.
+// the page that showed it last, or the registration it was shown for;
+// and the last to be shown, which the next waits for.
 type notices struct {
 	mu    sync.Mutex
 	shown map[string]*notice
+	last  chan struct{}
 }
 
 // A notice is a notification a page shows: the call that hands its
-// events to the page's goroutine.
+// events to the page's goroutine, nil for a registration's.
 type notice struct {
 	event func(string)
 }
@@ -127,38 +129,34 @@ func (ns *notices) is(id string, no *notice) bool {
 	return ns.shown[id] == no
 }
 
+// queue makes the next notification to show the last, returning the
+// one before, nil if none, which it waits for, and done, which it
+// closes once shown: they show in the order they were made, as the
+// messages of Blink's NotificationManager come, whichever loads its
+// pictures first.
+func (ns *notices) queue() (prev, done chan struct{}) {
+	ns.mu.Lock()
+	defer ns.mu.Unlock()
+	prev, done = ns.last, make(chan struct{})
+	ns.last = done
+	return prev, done
+}
+
 // The sizes Chrome scales a notification's pictures down to fit, its
-// kNotificationMaxIconSizePx, kNotificationMaxBadgeSizePx and
-// kNotificationMaxImageWidthPx and HeightPx.
+// kNotificationMaxIconSizePx, kNotificationMaxBadgeSizePx,
+// kNotificationMaxImageWidthPx and HeightPx and
+// kNotificationMaxActionIconSizePx.
 var (
-	noteIconSize  = image.Pt(320, 320)
-	noteBadgeSize = image.Pt(96, 96)
-	noteImageSize = image.Pt(1800, 900)
+	noteIconSize   = image.Pt(320, 320)
+	noteBadgeSize  = image.Pt(96, 96)
+	noteImageSize  = image.Pt(1800, 900)
+	noteActionSize = image.Pt(128, 128)
 )
 
-// notify shows the notification n a page's script made through the tab's
-// Notifier, as js.Options.Notify has it: it loads its pictures, as
-// Blink's NotificationResourcesLoader does, then hands it to the
-// Notifier under an ID of its origin and tag, or of its own if it has
-// none, as NotificationIdGenerator names it, the one shown with that ID
-// before closing first, as RegisterNonPersistentNotificationListener
-// closes it.
-func (b *Tab) notify(nf Notifier) func(js.Notification, func(string)) func() {
-	return func(n js.Notification, event func(string)) func() {
-		token := "t:" + n.Tag
-		if n.Tag == "" {
-			var r [16]byte
-			rand.Read(r[:])
-			token = "n:" + hex.EncodeToString(r[:])
-		}
-		id := n.Origin + "#" + token
-		ns := b.notices()
-		no := &notice{}
-		// Events go to the page's goroutine; once closed, the page's
-		// runtime has nothing more of it.
-		no.event = func(kind string) { b.call(func() { event(kind) }) }
-		ctx, cancel := context.WithCancel(context.Background())
-		stop := b.stop
+// untilStopped is a context done once stop closes or it is cancelled.
+func untilStopped(stop chan struct{}) (context.Context, context.CancelFunc) {
+	ctx, cancel := context.WithCancel(context.Background())
+	if stop != nil {
 		go func() {
 			select {
 			case <-stop:
@@ -166,35 +164,82 @@ func (b *Tab) notify(nf Notifier) func(js.Notification, func(string)) func() {
 			}
 			cancel()
 		}()
-		var pics [3]*Request
-		for i, u := range []string{n.Icon, n.Badge, n.Image} {
-			pics[i] = b.notePicture(u)
+	}
+	return ctx, cancel
+}
+
+// notify shows the notification n a page's script made through the tab's
+// Notifier, as js.Options.Notify has it: it loads its pictures, as
+// Blink's NotificationResourcesLoader does, then hands it to the
+// Notifier under an ID of its origin and tag, or of its own if it has
+// none, as NotificationIdGenerator names it, the one shown with that ID
+// before closing first, as RegisterNonPersistentNotificationListener
+// closes it. A click once the page that made it is gone opens a page of
+// its origin and closes it, as NonPersistentNotificationHandler's
+// DidDispatchClickEvent does.
+func (b *Tab) notify(nf Notifier) func(js.Notification, func(string) bool) func() {
+	ns, open := b.notices(), b.opt.openWindow
+	return func(n js.Notification, event func(string) bool) func() {
+		token := "t:" + n.Tag
+		if n.Tag == "" {
+			var r [16]byte
+			rand.Read(r[:])
+			token = "n:" + hex.EncodeToString(r[:])
+		}
+		id := n.Origin + "#" + token
+		no := &notice{}
+		stop := b.stop
+		ctx, cancel := untilStopped(stop)
+		gone := func() {
+			if !ns.drop(id, no) {
+				return
+			}
+			cancel()
+			if open != nil {
+				open(n.Origin+"/", func(bool) {})
+			}
+			panics.Go(func() {
+				if err := nf.Close(context.Background(), id); err != nil {
+					b.logError(fmt.Errorf("notification: %w", err))
+				}
+			}, b.logError)
+		}
+		// Events go to the page's goroutine; once closed, the page's
+		// runtime has nothing more of it.
+		no.event = func(kind string) {
+			select {
+			case <-stop:
+				if kind == "click" {
+					gone()
+				}
+				return
+			default:
+			}
+			b.call(func() {
+				if !event(kind) && kind == "click" {
+					gone()
+				}
+			})
 		}
 		events := func(e window.NotificationEvent) {
-			switch e {
-			case window.NotificationClick:
+			switch {
+			case e.Click():
 				if ns.is(id, no) {
 					no.event("click")
 				}
-			case window.NotificationClose:
+			case e == window.NotificationClose:
 				if ns.drop(id, no) {
 					no.event("close")
 					cancel()
 				}
 			}
 		}
-		// The tab's notifications are shown in the order they were made,
-		// as the messages of Blink's NotificationManager come, whichever
-		// loads its pictures first.
-		prev, done := b.noteOrder, make(chan struct{})
-		b.noteOrder = done
+		pics := b.notePictures(n, b.url, b.referrerPolicy())
+		prev, done := ns.queue()
 		panics.Go(func() {
 			defer close(done)
-			wn := window.Notification{ID: id, Title: n.Title, Body: n.Body, Dir: n.Dir, Lang: n.Lang, Origin: n.Origin,
-				Silent: n.Silent, RequireInteraction: n.RequireInteraction, Timestamp: time.UnixMilli(int64(n.Timestamp))}
-			for i, dst := range []**image.NRGBA{&wn.Icon, &wn.Badge, &wn.Image} {
-				*dst = b.loadNotePicture(pics[i], []image.Point{noteIconSize, noteBadgeSize, noteImageSize}[i])
-			}
+			wn := b.loadNotePictures(n, pics)
+			wn.ID = id
 			if prev != nil {
 				select {
 				case <-prev:
@@ -204,7 +249,7 @@ func (b *Tab) notify(nf Notifier) func(js.Notification, func(string)) func() {
 			if ctx.Err() != nil {
 				return
 			}
-			if old := ns.take(id, no); old != nil {
+			if old := ns.take(id, no); old != nil && old.event != nil {
 				old.event("close")
 			}
 			if err := nf.Show(ctx, wn, events); err != nil {
@@ -233,6 +278,69 @@ func (b *Tab) notify(nf Notifier) func(js.Notification, func(string)) func() {
 				return
 			}
 			no.event("close")
+			panics.Go(func() {
+				defer cancel()
+				if err := nf.Close(context.Background(), id); err != nil {
+					b.logError(fmt.Errorf("notification: %w", err))
+				}
+			}, b.logError)
+		}
+	}
+}
+
+// notifyPersistent shows the notification n a service worker
+// registration shows through the tab's Notifier, as
+// js.Options.NotifyPersistent has it: as notify does a page's, under the
+// ID js names it by, but outliving the tab, its events going to js on
+// the Notifier's goroutine, the one of its ID shown before giving its
+// place without closing, and a click reporting the button clicked, as
+// PersistentNotificationHandler takes them.
+func (b *Tab) notifyPersistent(nf Notifier) func(js.Notification, func(error), func(string, int)) func() {
+	ns := b.notices()
+	return func(n js.Notification, done func(error), event func(string, int)) func() {
+		id := n.ID
+		no := &notice{}
+		ctx, cancel := untilStopped(nil)
+		events := func(e window.NotificationEvent) {
+			switch {
+			case e.Click():
+				if ns.is(id, no) {
+					event("click", e.Action())
+				}
+			case e == window.NotificationClose:
+				if ns.drop(id, no) {
+					event("close", -1)
+					cancel()
+				}
+			}
+		}
+		// A worker has no page of its own to refer from: its pictures
+		// are fetched with the origin as their referrer.
+		pics := b.notePictures(n, n.Origin+"/", "")
+		prev, shown := ns.queue()
+		fail := func(err error) {
+			ns.drop(id, no)
+			cancel()
+			b.logError(fmt.Errorf("notification: %w", err))
+			done(err)
+		}
+		panics.Go(func() {
+			defer close(shown)
+			wn := b.loadNotePictures(n, pics)
+			if prev != nil {
+				<-prev
+			}
+			ns.take(id, no)
+			if err := nf.Show(ctx, wn, events); err != nil {
+				fail(err)
+				return
+			}
+			done(nil)
+		}, fail)
+		return func() {
+			if !ns.drop(id, no) {
+				return
+			}
 			panics.Go(func() {
 				defer cancel()
 				if err := nf.Close(context.Background(), id); err != nil {
@@ -283,19 +391,46 @@ func (b *Tab) notifyPermission(nf Notifier) func(string, func(string)) {
 	}
 }
 
-// notePicture is the request for a notification's picture at u, on the
-// page's goroutine, nil for none: an image's, as
-// NotificationResourcesLoader::LoadIcon makes it.
-func (b *Tab) notePicture(u string) *Request {
-	if u == "" {
-		return nil
+// referrerPolicy is the referrer policy of the tab's document, on the
+// tab's goroutine.
+func (b *Tab) referrerPolicy() string {
+	if b.rt == nil {
+		return ""
 	}
-	r := &Request{URL: u, Kind: page.KindImage, Dest: "image", Mode: "no-cors", Credentials: "include", Referrer: b.url,
-		Timing: new(page.Timing), initiator: "other"}
-	if b.rt != nil {
-		r.ReferrerPolicy = b.rt.Page().ReferrerPolicy()
+	return b.rt.Page().ReferrerPolicy()
+}
+
+// notePictures are the requests for the pictures of n, its icon, badge,
+// image and its actions' icons, nil for each it has none of: images', as
+// NotificationResourcesLoader::Start makes them, referred from referrer
+// by policy.
+func (b *Tab) notePictures(n js.Notification, referrer, policy string) []*Request {
+	us := []string{n.Icon, n.Badge, n.Image}
+	for _, a := range n.Actions {
+		us = append(us, a.Icon)
 	}
-	return r
+	rs := make([]*Request, len(us))
+	for i, u := range us {
+		if u != "" {
+			rs[i] = &Request{URL: u, Kind: page.KindImage, Dest: "image", Mode: "no-cors", Credentials: "include", Referrer: referrer,
+				ReferrerPolicy: policy, Timing: new(page.Timing), initiator: "other"}
+		}
+	}
+	return rs
+}
+
+// loadNotePictures is n as the Notifier is handed it, with the pictures
+// pics ask for loaded, each scaled to fit its size.
+func (b *Tab) loadNotePictures(n js.Notification, pics []*Request) window.Notification {
+	wn := window.Notification{ID: n.ID, Title: n.Title, Body: n.Body, Dir: n.Dir, Lang: n.Lang, Origin: n.Origin,
+		Silent: n.Silent, RequireInteraction: n.RequireInteraction, Timestamp: time.UnixMilli(int64(n.Timestamp))}
+	wn.Icon = b.loadNotePicture(pics[0], noteIconSize)
+	wn.Badge = b.loadNotePicture(pics[1], noteBadgeSize)
+	wn.Image = b.loadNotePicture(pics[2], noteImageSize)
+	for i, a := range n.Actions {
+		wn.Actions = append(wn.Actions, window.NotificationAction{Title: a.Title, Icon: b.loadNotePicture(pics[3+i], noteActionSize)})
+	}
+	return wn
 }
 
 // errNotePicture is a notification's picture that failed to load.

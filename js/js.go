@@ -258,16 +258,32 @@ type Options struct {
 	// origin may show them, and returns what closes it, as the page's
 	// close() does. It calls event on the page's goroutine: with "show"
 	// as it shows, or "error" if it cannot, then "click" each time the
-	// user clicks it and "close" once it closes. Nil shows them nowhere,
-	// each still firing its events as one shown does, as headless Chrome
-	// fires them.
-	Notify func(n Notification, event func(kind string)) (close func())
+	// user clicks it and "close" once it closes; event reports whether
+	// the page that made it is still there to hear it. Nil shows them
+	// nowhere, each still firing its events as one shown does, as
+	// headless Chrome fires them.
+	Notify func(n Notification, event func(kind string) bool) (close func())
 	// NotifyPermission asks the user whether a page's origin may show
 	// notifications, as Notification.requestPermission does, and calls
 	// done on the page's goroutine with NotificationsGranted,
 	// NotificationsDenied or, if they decided nothing,
 	// NotificationsDefault. Nil denies each, as headless Chrome does.
 	NotifyPermission func(origin string, done func(state string))
+	// NotifyPersistent shows a notification a service worker
+	// registration shows, as Notify does a page's but for the registration,
+	// outliving the page: under n.ID, which the next it shows of that ID
+	// takes the place of, closing nothing. It calls done once it shows or
+	// fails to, and event, on any goroutine, with "click" and the index in
+	// n.Actions of the button the user clicked, -1 for none, each time
+	// they click it, and with "close" once the user or the system closes
+	// it. The function it returns closes it, after which nothing more is
+	// reported. Nil keeps them for getNotifications without showing them.
+	NotifyPersistent func(n Notification, done func(error), event func(kind string, action int)) (close func())
+	// OpenWindow opens a new window of the browser at url, as Chrome
+	// opens a tab for a service worker's clients.openWindow, calling done,
+	// on any goroutine, once its document committed, or failed to. Nil
+	// opens none.
+	OpenWindow func(url string, done func(ok bool))
 	// Cookies is the jar the page, its frames and its workers read and
 	// write cookies in, for document.cookie and cookieStore; nil gives the
 	// page one of its own.

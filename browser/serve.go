@@ -270,6 +270,11 @@ func (s *server) Open(ctx context.Context, req *connect.Request[browserv1.OpenRe
 		return nil, failure(err)
 	}
 	c.popped = s.popped
+	c.windowShown = func(p *Page) {
+		if id := s.idOf(p); id != 0 {
+			s.tell(&browserv1.EventsResponse{Event: &browserv1.EventsResponse_PageOpened{PageOpened: &browserv1.PageOpened{PageId: id, Shown: true}}})
+		}
+	}
 	s.mu.Lock()
 	s.b, s.c = b, c
 	s.mu.Unlock()

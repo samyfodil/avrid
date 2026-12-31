@@ -411,6 +411,7 @@ func (r *Runtime) webHost() wjs.Value {
 	}
 	r.clockHost(set)
 	r.notifyHost(set)
+	r.persistHost(set)
 	set("agent", func(c wjs.FunctionCall) (wjs.Value, error) {
 		ua, langs := r.opt.UserAgent, r.opt.Languages
 		if ua == "" {

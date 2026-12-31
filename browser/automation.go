@@ -196,8 +196,11 @@ type Context struct {
 	opened watchers[*Page]
 	made   int
 	// popped, if set, is told of each popup as it opens, before it
-	// loads anything, on the goroutine of the page that opens it.
-	popped func(opener, p *Page)
+	// loads anything, on the goroutine of the page that opens it, and of
+	// each page openWindow opens, its opener nil; windowShown of the
+	// latter once it commits.
+	popped      func(opener, p *Page)
+	windowShown func(p *Page)
 }
 
 // NewPage opens a blank page in the context.
@@ -284,7 +287,7 @@ func (c *Context) tabOptions(p *Page) Options {
 		ScriptTimeout: o.ScriptTimeout, Files: o.Files, CJKFonts: o.CJKFonts, EmojiFont: o.EmojiFont, Navigation: o.Navigation,
 		Drag: o.Drag, Console: p.consoled, Error: p.failed, Dialog: p.asked, InitScripts: slices.Clone(c.inits),
 		HTTPCredentials: o.HTTPCredentials, Proxy: o.Proxy, intercept: p.intercept, routed: p.routed, socketsRouted: p.socketsRouted, socketRoute: p.socketRoute, observe: p.observe, watched: p.watched, chooser: p.fileChooser, chooserOn: p.choosers.active, download: p.downloaded, clock: c.startClock,
-		httpCache: c.cache, preflights: c.preflights, missingIcons: c.b.icons, Clipboard: c.clip, Permissions: o.Permissions, Notifier: o.Notifier, notices: c.notes, blankEntry: true}
+		httpCache: c.cache, preflights: c.preflights, missingIcons: c.b.icons, Clipboard: c.clip, Permissions: o.Permissions, Notifier: o.Notifier, notices: c.notes, openWindow: c.openWindow, blankEntry: true}
 }
 
 // AddInitScript adds src to the scripts run first in each document each

@@ -232,6 +232,9 @@ type Options struct {
 	// notices are the notifications the tab's pages show, which it
 	// shares with the other pages of its context; nil gives it its own.
 	notices *notices
+	// openWindow, if set, opens a page of the tab's context at a URL, as
+	// js.Options.OpenWindow does.
+	openWindow func(url string, done func(bool))
 	// blankEntry is set for a page whose about:blank is an entry of its
 	// session history, as Playwright has Chrome open a page; otherwise
 	// the first page takes the blank one's place.
@@ -384,9 +387,6 @@ type Tab struct {
 	// them on picked.
 	picking bool
 	picked  chan picked
-	// noteOrder is closed once the last notification the tab's pages
-	// made is shown, or failed to be.
-	noteOrder chan struct{}
 	// dragPaths are the paths of the files dragged over the window, as
 	// dragFiles shows them to the page.
 	dragPaths []string

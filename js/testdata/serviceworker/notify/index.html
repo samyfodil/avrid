@@ -1,0 +1,41 @@
+<!doctype html><meta charset="utf-8"><body><script>
+const out = [];
+const log = (k, v) => out.push(k + ': ' + JSON.stringify(v));
+const own = o => Object.getOwnPropertyNames(o).filter(k => k !== 'constructor').sort().join(',');
+const err = e => e ? e.name + ': ' + e.message : 'none';
+const c = navigator.serviceWorker;
+const ask = (w, m) => new Promise(r => {
+	c.addEventListener('message', e => r(e.data), { once: true });
+	w.postMessage(m);
+});
+(async () => {
+	log('window', [typeof Notification, Notification.permission, typeof Notification.requestPermission, Notification.maxActions, typeof NotificationEvent,
+		typeof ServiceWorkerRegistration.prototype.showNotification, ServiceWorkerRegistration.prototype.showNotification.length,
+		ServiceWorkerRegistration.prototype.getNotifications.length, 'onnotificationclick' in window]);
+	try { new Notification('a', { actions: [{ action: 'x', title: 'X' }] }); log('actions', 'made'); } catch (e) { log('actions', err(e)); }
+	try { new Notification('a', { actions: [{ title: 'X' }] }); log('actions missing', 'made'); } catch (e) { log('actions missing', err(e)); }
+	log('worker', await new Promise(r => {
+		const w = new Worker(URL.createObjectURL(new Blob([`let o; try { const n = new Notification('dw', { tag: 'dw' }); o = 'made ' + n.title; n.close(); } catch (e) { o = e.name + ': ' + e.message }
+			postMessage([typeof Notification, Notification.permission, typeof Notification.requestPermission, Notification.maxActions, typeof NotificationEvent, o, typeof ServiceWorkerRegistration])`])));
+		w.onmessage = e => r(e.data);
+	}));
+	const slow = await c.register('slow.js', { scope: '/slow/' });
+	log('inactive', await slow.showNotification('i').then(v => 'shown ' + v, err));
+	log('inactive list', (await slow.getNotifications()).length);
+	const reg = await c.register('sw.js');
+	await c.ready;
+	const w = reg.active;
+	log('shape', await ask(w, 'shape'));
+	log('show', await ask(w, 'show'));
+	log('page show', await reg.showNotification('p-c', { tag: 'c', data: new Map([[1, 2]]) }).then(v => String(v), err));
+	log('list', await ask(w, 'list'));
+	const mine = await reg.getNotifications();
+	log('page list', [mine.map(n => n.title), mine.find(n => n.tag === 'c').data instanceof Map, (await reg.getNotifications({ tag: 'c' })).map(n => n.title)]);
+	log('errors', await ask(w, 'errors'));
+	log('close', await ask(w, 'close'));
+	await reg.unregister();
+	log('unregistered', (await reg.getNotifications()).map(n => n.title));
+	await slow.unregister();
+	console.log(out.join('\n'));
+})().catch(e => console.log('failed: ' + err(e) + '\n' + out.join('\n')));
+</script>

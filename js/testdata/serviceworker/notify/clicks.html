@@ -1,0 +1,11 @@
+<!doctype html><script>
+navigator.serviceWorker.onmessage = e => console.log(e.data);
+navigator.serviceWorker.register('clicksw.js').then(() => navigator.serviceWorker.ready).then(async r => {
+	for (const [t, o] of [['p1', { tag: 'z', data: { k: [1, 2] }, actions: [{ action: 'a1', title: 'A1', icon: 'a1.png' }, { action: 'a2', title: 'A2' }] }], ['p2', {}], ['open', {}], ['openx', {}], ['focus', {}], ['late', {}], ['denied', {}]])
+		await r.showNotification(t, o);
+	console.log('shown');
+});
+window.list = () => navigator.serviceWorker.ready.then(r => r.getNotifications()).then(ns => console.log('list ' + ns.map(n => n.title).join()));
+window.closeAll = () => navigator.serviceWorker.ready.then(r => r.getNotifications()).then(ns => { ns.forEach(n => n.close()); console.log('closed ' + ns.length); });
+window.again = () => navigator.serviceWorker.ready.then(r => r.showNotification('p1b', { tag: 'z' })).then(() => console.log('again'));
+</script>

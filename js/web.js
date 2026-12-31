@@ -206,7 +206,7 @@ const ctorLengths = {
 	MediaEncryptedEvent: 1, MediaKeyMessageEvent: 2, MediaQueryListEvent: 1, MediaRecorder: 1,
 	MediaStreamAudioDestinationNode: 1, MediaStreamAudioSourceNode: 2, MediaStreamEvent: 1, MediaStreamTrackEvent: 2,
 	MediaStreamTrackGenerator: 1, MediaStreamTrackProcessor: 1, MessageEvent: 1, MouseEvent: 1, MutationObserver: 1,
-	NavigateEvent: 2, NavigationCurrentEntryChangeEvent: 2, Notification: 1, Observable: 1,
+	NavigateEvent: 2, NavigationCurrentEntryChangeEvent: 2, Notification: 1, NotificationEvent: 2, Observable: 1,
 	OfflineAudioCompletionEvent: 2, OfflineAudioContext: 1, OffscreenCanvas: 2, OscillatorNode: 1,
 	OverconstrainedError: 1, PageRevealEvent: 1, PageSwapEvent: 1, PageTransitionEvent: 1, PannerNode: 1,
 	PasswordCredential: 1, PaymentMethodChangeEvent: 1, PaymentRequest: 1, PaymentRequestUpdateEvent: 1,
@@ -2804,10 +2804,15 @@ chromeOrder('Performance', Performance, 'timeOrigin onresourcetimingbufferfull c
 // browser's notifier, which fires their events; with none they show
 // nowhere, as on a system with no notification server, firing the
 // events such notifications fire, and a tag replaces a notification of
-// the page's alone.
+// the page's alone. A service worker registration's are persistent, as
+// ServiceWorkerRegistrationNotifications shows them: the host keeps them
+// for the registration (js/notify.go), and their Notification objects,
+// which getNotifications and the worker's events make, fire nothing.
 const notes = S.notes ??= new WeakMap();
 const noteStates = new WeakMap();
 const nowhere = new Map();
+const persistent = Symbol();
+const serviceScope = h.serviceScope();
 const noteEvent = (n, st, kind) => {
 	switch (kind) {
 		case 'show':
@@ -2845,27 +2850,95 @@ const prepareShow = (n, st) => {
 		noteEvent(n, st, 'show');
 		return;
 	}
-	st.id = h.notifyShow(JSON.stringify({ title: d.title, body: d.body, dir: d.dir, lang: d.lang, tag: d.tag, icon: d.icon,
-		badge: d.badge, image: d.image, silent: d.silent, requireInteraction: d.requireInteraction, timestamp: d.timestamp }),
-		kind => noteEvent(n, st, kind));
+	st.id = h.notifyShow(JSON.stringify(noteDesc(d)), kind => noteEvent(n, st, kind));
 };
+// noteActions converts the actions of NotificationOptions, as the
+// bindings convert a sequence<NotificationAction>, fail starting their
+// errors' messages.
+const noteActions = (v, fail) => {
+	if (v === undefined) return [];
+	const read = fail + "Failed to read the 'actions' property from 'NotificationOptions': ";
+	if (v === null || typeof v !== 'object' && typeof v !== 'function' || typeof v[Symbol.iterator] !== 'function')
+		throw new TypeError(read + 'The provided value cannot be converted to a sequence.');
+	return Array.from(v, a => {
+		if (a === null || a !== undefined && typeof a !== 'object' && typeof a !== 'function')
+			throw new TypeError(read + "The provided value is not of type 'NotificationAction'.");
+		a ??= {};
+		const member = k => {
+			const x = a[k];
+			if (x === undefined) throw new TypeError(read + `Failed to read the '${k}' property from 'NotificationAction': Required member is undefined.`);
+			return String(x);
+		};
+		const action = member('action');
+		const icon = a.icon === undefined ? '' : String(a.icon);
+		const placeholder = a.placeholder == null ? null : String(a.placeholder);
+		const title = member('title');
+		const type = a.type === undefined ? 'button' : String(a.type);
+		if (type !== 'button' && type !== 'text')
+			throw new TypeError(read + `Failed to read the 'type' property from 'NotificationAction': The provided value '${type}' is not a valid enum value of type NotificationActionType.`);
+		return { action, icon, placeholder, title, type };
+	});
+};
+// noteOptions converts a notification's title and options, as the
+// bindings convert NotificationOptions, its members in their order.
+const noteOptions = (title, o, fail) => {
+	if (o !== undefined && o !== null && typeof o !== 'object' && typeof o !== 'function')
+		throw new TypeError(fail + "The provided value is not of type 'NotificationOptions'.");
+	o ??= {};
+	const actions = noteActions(o.actions, fail);
+	const { badge, body, data, dir, icon, image, lang, renotify, requireInteraction, silent, tag, timestamp, vibrate } = o;
+	return {
+		title: String(title), actions, badge, body: String(body ?? ''), data, dir: ['ltr', 'rtl'].includes(dir) ? dir : 'auto', icon, image,
+		lang: String(lang ?? ''), renotify: !!renotify, requireInteraction: !!requireInteraction, silent: !!silent, tag: String(tag ?? ''),
+		timestamp: timestamp === undefined ? Date.now() : Number(timestamp),
+		vibrate: vibrate === undefined ? [] : (typeof vibrate === 'object' ? Array.from(vibrate, Number) : [Number(vibrate)]),
+	};
+};
+// noteData is the record of the converted options o, as
+// CreateNotificationData checks and makes it: its pictures' URLs
+// resolved, its data cloned, its actions as many as maxActions allows.
+const noteData = (o, fail) => {
+	if (o.renotify && !o.tag) throw new TypeError(fail + 'Notifications which set the renotify flag must specify a non-empty tag.');
+	if (o.silent && o.vibrate.length) throw new TypeError(fail + 'Silent notifications must not specify vibration patterns.');
+	const at = u => u === undefined || u === '' ? '' : new g.URL(String(u), here().href).href;
+	let data = null;
+	if (o.data !== undefined && o.data !== null) {
+		try {
+			data = clone(o.data);
+		} catch (e) {
+			throw e instanceof DOMException && e.name === 'DataCloneError' ? new DOMException(fail + e.message, 'DataCloneError') : e;
+		}
+	}
+	const actions = [];
+	for (const a of o.actions.slice(0, Notification.maxActions)) {
+		if (a.placeholder !== null && a.type === 'button') throw new TypeError(fail + 'Notifications of type "button" cannot specify a placeholder.');
+		actions.push(Object.freeze({ ...a, icon: at(a.icon) }));
+	}
+	return {
+		title: o.title, dir: o.dir, lang: o.lang, body: o.body, tag: o.tag, icon: at(o.icon), badge: at(o.badge), image: at(o.image), data,
+		vibrate: Object.freeze(o.vibrate), timestamp: o.timestamp, renotify: o.renotify, silent: o.silent,
+		requireInteraction: o.requireInteraction, actions: Object.freeze(actions),
+	};
+};
+// noteDesc is what the host is told of record d.
+const noteDesc = d => ({ title: d.title, body: d.body, dir: d.dir, lang: d.lang, tag: d.tag, icon: d.icon, badge: d.badge, image: d.image,
+	silent: d.silent, requireInteraction: d.requireInteraction, timestamp: d.timestamp, renotify: d.renotify, vibrate: d.vibrate, actions: d.actions });
 class Notification extends EventTarget {
-	constructor(title, options = {}) {
+	constructor(title, options = undefined) {
+		if (title === persistent) {
+			super();
+			notes.set(this, options.data);
+			noteStates.set(this, { state: 'persistent', id: options.id });
+			return;
+		}
 		argsNeeded('Notification', 'constructor', 1, arguments.length);
-		const o = options ?? {};
-		const fail = m => { throw new TypeError(`Failed to construct 'Notification': ${m}`); };
-		const vibrate = o.vibrate === undefined ? [] : (typeof o.vibrate === 'object' ? Array.from(o.vibrate, Number) : [Number(o.vibrate)]);
-		if (o.renotify && !o.tag) fail('Notifications which set the renotify flag must specify a non-empty tag.');
-		if (o.silent && vibrate.length) fail('Silent notifications must not specify vibration patterns.');
+		const fail = "Failed to construct 'Notification': ";
+		const o = noteOptions(title, options, fail);
+		if (serviceScope) throw new TypeError(fail + 'Illegal constructor.');
+		if (o.actions.length) throw new TypeError(fail + 'Actions are only supported for persistent notifications shown using ServiceWorkerRegistration.showNotification().');
+		const d = noteData(o, fail);
 		super();
-		const at = u => u === undefined || u === '' ? '' : new g.URL(String(u), here().href).href;
-		notes.set(this, {
-			title: String(title), dir: ['ltr', 'rtl'].includes(o.dir) ? o.dir : 'auto', lang: String(o.lang ?? ''),
-			body: String(o.body ?? ''), tag: String(o.tag ?? ''), icon: at(o.icon), badge: at(o.badge), image: at(o.image),
-			data: o.data === undefined ? null : structuredClone(o.data), vibrate: Object.freeze(vibrate),
-			timestamp: o.timestamp === undefined ? Date.now() : Number(o.timestamp), renotify: !!o.renotify, silent: !!o.silent,
-			requireInteraction: !!o.requireInteraction, actions: Object.freeze([]),
-		});
+		notes.set(this, d);
 		const st = { state: 'loading', id: 0 };
 		noteStates.set(this, st);
 		task(() => prepareShow(this, st));
@@ -2889,17 +2962,57 @@ class Notification extends EventTarget {
 	}
 	close() {
 		const st = noteStates.get(this);
+		if (st?.state === 'persistent') {
+			h.notifyPersistClose(st.id);
+			return;
+		}
 		if (st?.state !== 'showing') return;
 		st.state = 'closing';
 		if (st.id) h.notifyClose(st.id);
 		else task(() => noteEvent(this, st, 'close'));
 	}
 }
+// The notification area of a window, which asks; workers have none.
+if (h.workerScope() !== null) delete Notification.requestPermission;
 for (const k of ['title', 'dir', 'lang', 'body', 'tag', 'icon', 'badge', 'image', 'data', 'vibrate', 'timestamp', 'renotify',
 	'silent', 'requireInteraction', 'actions'])
 	Object.defineProperty(Notification.prototype, k, accessors({ get [k]() { return notes.get(this)?.[k]; } }));
 handlers(Notification.prototype, ['click', 'show', 'error', 'close']);
 iface(Notification);
+// persistentNotes are what a service worker registration's
+// showNotification and getNotifications, and its worker's notification
+// events, do with the notifications the host keeps (js/serviceworker.js).
+api.persistentNotes = {
+	// show is ServiceWorkerRegistrationNotifications::showNotification of
+	// the registration of id reg, whose active worker is active, with
+	// the call's arguments args.
+	show(reg, active, args) {
+		const fail = "Failed to execute 'showNotification' on 'ServiceWorkerRegistration': ";
+		try {
+			argsNeeded('ServiceWorkerRegistration', 'showNotification', 1, args.length);
+			const o = noteOptions(args[0], args[1], fail);
+			if (!active) throw new TypeError(fail + 'No active registration available on the ServiceWorkerRegistration.');
+			if (notifyPermission() !== 'granted') throw new TypeError(fail + 'No notification permission has been granted for this origin.');
+			const d = noteData(o, fail);
+			return new Promise(resolve => h.notifyPersist(reg, JSON.stringify(noteDesc(d)), o.data ?? null, () => resolve()));
+		} catch (e) {
+			return Promise.reject(e);
+		}
+	},
+	list(reg, options) {
+		const tag = options?.tag === undefined ? '' : String(options.tag);
+		const kept = h.notifyList(reg, tag);
+		return Promise.resolve().then(() => kept.map(([id, desc, data]) => this.made(id, desc, data)));
+	},
+	// made is the Notification object of the kept notification id.
+	made(id, desc, data) {
+		const d = JSON.parse(desc);
+		d.vibrate = Object.freeze(d.vibrate);
+		d.actions = Object.freeze(d.actions.map(a => Object.freeze(a)));
+		d.data = data ?? null;
+		return new Notification(persistent, { id, data: d });
+	},
+};
 
 // ── window.chrome ───────────────────────────────────────────────────────
 
@@ -5954,7 +6067,7 @@ if (scope !== null) {
 	if (service) {
 		delete g.postMessage;
 		const sw = load('serviceworker');
-		for (const k of ['ExtendableEvent', 'InstallEvent', 'FetchEvent', 'ExtendableMessageEvent', 'Client', 'WindowClient', 'Clients'])
+		for (const k of ['ExtendableEvent', 'InstallEvent', 'FetchEvent', 'ExtendableMessageEvent', 'NotificationEvent', 'Client', 'WindowClient', 'Clients'])
 			Object.defineProperty(g, k, { configurable: true, writable: true, value: sw[k] });
 		const { clients, registration, serviceWorker, skipWaiting } = sw.scope;
 		defineAll(g, {
@@ -5963,7 +6076,7 @@ if (scope !== null) {
 			get serviceWorker() { return serviceWorker; },
 		});
 		defineAll(g, { skipWaiting }, false);
-		handlers(g, ['install', 'activate', 'fetch']);
+		handlers(g, ['install', 'activate', 'fetch', 'notificationclick', 'notificationclose']);
 	} else if (shared) {
 		delete g.onmessage;
 		delete g.onmessageerror;

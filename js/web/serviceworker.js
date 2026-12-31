@@ -82,6 +82,13 @@ class ServiceWorkerRegistration extends EventTarget {
 		const s = of(regState, this);
 		return Promise.resolve().then(() => h.swUnregister(s.id));
 	}
+	showNotification(title, options = undefined) {
+		const s = of(regState, this);
+		return api.persistentNotes.show(s.id, s.active, arguments);
+	}
+	getNotifications(filter = undefined) {
+		return api.persistentNotes.list(of(regState, this).id, filter);
+	}
 }
 handlers(ServiceWorkerRegistration.prototype, ['updatefound']);
 Object.defineProperty(ServiceWorkerRegistration.prototype, Symbol.toStringTag, { configurable: true, value: 'ServiceWorkerRegistration' });
@@ -351,6 +358,32 @@ if (listen && listen[0] === 'service') {
 		get ports() { return of(messages, this).ports; }
 	}
 
+	// NotificationEvent is the event of a click on a notification the
+	// registration shows, or its close, as Blink's NotificationEvent has
+	// it; the user's activation, which a click gives, lets the worker
+	// open or focus a window once while it lasts, as WaitUntilObserver
+	// allows it for kWindowInteractionTimeout or until the event's
+	// promises settle.
+	const noteEvents = new WeakMap();
+	class NotificationEvent extends ExtendableEvent {
+		constructor(type, init) {
+			needs('NotificationEvent', 2, arguments.length);
+			const read = "Failed to construct 'NotificationEvent': Failed to read the 'notification' property from 'NotificationEventInit': ";
+			const n = init?.notification;
+			if (n === undefined) throw new TypeError(read + 'Required member is undefined.');
+			if (!(n instanceof g.Notification)) throw new TypeError(read + "Failed to convert value to 'Notification'.");
+			super(type, init);
+			noteEvents.set(this, { notification: n, action: init.action === undefined ? '' : String(init.action),
+				reply: init.reply === undefined ? '' : init.reply === null ? null : String(init.reply) });
+		}
+		get notification() { return of(noteEvents, this).notification; }
+		get action() { return of(noteEvents, this).action; }
+		get reply() { return of(noteEvents, this).reply; }
+	}
+	const windowTimeout = 10000;
+	let interactions = 0;
+	const interact = () => interactions > 0 && interactions--;
+
 	const clientState = new WeakMap();
 	class Client {
 		constructor(key) { if (key !== made) illegal('Client'); }
@@ -365,9 +398,13 @@ if (listen && listen[0] === 'service') {
 		}
 	}
 	class WindowClient extends Client {
-		get focused() { return of(clientState, this) && false; }
+		get focused() { return of(clientState, this).focused; }
 		get visibilityState() { return of(clientState, this) && 'visible'; }
-		focus() { return Promise.reject(new DOMException("Failed to execute 'focus' on 'WindowClient': Not allowed to focus a window.", 'InvalidAccessError')); }
+		focus() {
+			const s = of(clientState, this);
+			if (!interact()) return Promise.reject(new DOMException("Failed to execute 'focus' on 'WindowClient': Not allowed to focus a window.", 'InvalidAccessError'));
+			return pending(pid => h.swFocus(pid, s.id)).then(client);
+		}
 		navigate(url) {
 			needs("'navigate' on 'WindowClient'", 1, arguments.length, true);
 			return Promise.reject(new TypeError("Failed to execute 'navigate' on 'WindowClient': Cannot navigate a client the service worker does not control."));
@@ -376,8 +413,8 @@ if (listen && listen[0] === 'service') {
 	const client = info => {
 		if (!info) return null;
 		const c = new WindowClient(made);
-		const [id, url, type, frameType] = info;
-		clientState.set(c, { id, url, type, frameType });
+		const [id, url, type, frameType, focused = false] = info;
+		clientState.set(c, { id, url, type, frameType, focused });
 		return c;
 	};
 	class Clients {
@@ -396,9 +433,18 @@ if (listen && listen[0] === 'service') {
 			const infos = h.swClients(all, type);
 			return Promise.resolve().then(() => infos.map(client));
 		}
+		// ServiceWorkerClients::openWindow
 		openWindow(url) {
 			needs("'openWindow' on 'Clients'", 1, arguments.length, true);
-			return Promise.reject(new DOMException("Failed to execute 'openWindow' on 'Clients': Not allowed to open a window.", 'InvalidAccessError'));
+			let u;
+			try {
+				u = new g.URL(String(url), g.location.href).href;
+			} catch (e) {
+				return Promise.reject(new TypeError(`Failed to execute 'openWindow' on 'Clients': The URL '${url}' is invalid.`));
+			}
+			if (u === 'about:blank') return Promise.reject(new TypeError("Failed to execute 'openWindow' on 'Clients': 'about:blank' is not allowed."));
+			if (!interact()) return Promise.reject(new DOMException("Failed to execute 'openWindow' on 'Clients': Not allowed to open a window.", 'InvalidAccessError'));
+			return pending(pid => h.swOpenWindow(pid, u)).then(client);
 		}
 		claim() {
 			return Promise.resolve().then(() => {
@@ -406,10 +452,10 @@ if (listen && listen[0] === 'service') {
 			});
 		}
 	}
-	for (const C of [ExtendableEvent, InstallEvent, FetchEvent, ExtendableMessageEvent, Client, WindowClient, Clients])
+	for (const C of [ExtendableEvent, InstallEvent, FetchEvent, ExtendableMessageEvent, NotificationEvent, Client, WindowClient, Clients])
 		Object.defineProperty(C.prototype, Symbol.toStringTag, { configurable: true, value: C.name });
 	const clients = new Clients(made);
-	Object.assign(out, { ExtendableEvent, InstallEvent, FetchEvent, ExtendableMessageEvent, Client, WindowClient, Clients });
+	Object.assign(out, { ExtendableEvent, InstallEvent, FetchEvent, ExtendableMessageEvent, NotificationEvent, Client, WindowClient, Clients });
 	out.scope = {
 		clients, registration: reg, serviceWorker: self,
 		skipWaiting() { return Promise.resolve().then(() => { h.swSkipWaiting(); }); },
@@ -434,6 +480,9 @@ if (listen && listen[0] === 'service') {
 		switch (kind) {
 		case 'reg':
 			if (regs.has(args[0][0])) registration(args[0]);
+			break;
+		case 'settle':
+			settle(...args);
 			break;
 		case 'install':
 		case 'activate': {
@@ -485,6 +534,29 @@ if (listen && listen[0] === 'service') {
 			const [[data], origin, from, ports] = args;
 			const e = new ExtendableMessageEvent('message', { data, origin, source: client(from), ports: [...(ports ?? [])] });
 			extend(e);
+			break;
+		}
+		case 'notificationclick':
+		case 'notificationclose': {
+			const [id, desc, data, i] = args;
+			const n = api.persistentNotes.made(id, desc, data);
+			const e = new NotificationEvent(kind, { notification: n, action: n.actions[i]?.action ?? '' });
+			noteEvents.get(e).reply = null;
+			if (kind === 'notificationclose') {
+				extend(e);
+				break;
+			}
+			interactions++;
+			let spent = false;
+			const spend = () => {
+				if (!spent) interact();
+				spent = true;
+			};
+			const timer = setTimeout(spend, windowTimeout);
+			extend(e).then(() => {
+				clearTimeout(timer);
+				spend();
+			});
 			break;
 		}
 		}

@@ -508,13 +508,17 @@ func (ch *child) page(c *Context, id uint64) *Page {
 }
 
 // popup takes in what the child tells of popup m that a script of page
-// opener opened: the page, as it opens, and that it shows its first page,
-// which the opener's and the context's watchers are told of.
+// opener opened, or of a page the context opened with no opener: the
+// page, as it opens, and that it shows its first page, which the
+// opener's and the context's watchers are told of.
 func (ch *child) popup(opener *Page, m *browserv1.PageOpened) {
-	if opener == nil {
+	c := ch.ctx
+	if opener != nil {
+		c = opener.c
+	}
+	if c == nil {
 		return
 	}
-	c := opener.c
 	if !m.Shown {
 		p := ch.page(c, m.PageId)
 		p.opener = opener
@@ -527,7 +531,9 @@ func (ch *child) popup(opener *Page, m *browserv1.PageOpened) {
 	p := ch.pages[m.PageId]
 	ch.mu.Unlock()
 	if p != nil {
-		opener.popups.tell(p)
+		if opener != nil {
+			opener.popups.tell(p)
+		}
 		c.opened.tell(p)
 	}
 }

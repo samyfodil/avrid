@@ -268,3 +268,99 @@ func TestWindowNotifier(t *testing.T) {
 		t.Errorf("Options.Notifier not taken: %T", nf)
 	}
 }
+
+// TestPersistentNotifications checks a service worker registration's
+// notifications through the context's Notifier, as Chrome 143 shows them
+// on a notification server of the test's own: under the ID of the
+// origin and tag, with their buttons and the buttons' icons, scaled to
+// fit 128×128; a click on a button reaching the worker's
+// notificationclick with its action, after the page that showed it
+// closed, where the worker opens a page of the context, told of as
+// Context.OnPage tells; and a click on a page's notification once the
+// page is gone opening a page of its origin and closing it, as
+// NonPersistentNotificationHandler does.
+func TestPersistentNotifications(t *testing.T) {
+	var icon bytes.Buffer
+	png.Encode(&icon, image.NewNRGBA(image.Rect(0, 0, 256, 128)))
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/a.png":
+			w.Header().Set("Content-Type", "image/png")
+			w.Write(icon.Bytes())
+		case "/sw.js":
+			w.Header().Set("Content-Type", "text/javascript")
+			w.Write([]byte(`self.oninstall = () => self.skipWaiting();
+self.onnotificationclick = e => e.waitUntil(clients.openWindow('/opened.html?' + e.action));`))
+		default:
+			w.Header().Set("Content-Type", "text/html")
+			w.Write([]byte(`<title>` + r.URL.Path + `</title><script>
+window.ready = navigator.serviceWorker.register('/sw.js').then(() => navigator.serviceWorker.ready);
+</script>`))
+		}
+	}))
+	defer srv.Close()
+	b, err := Launch(LaunchOptions{Process: os.Getenv(inChildEnv) != ""})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer b.Close()
+	nf := &mockNotifier{}
+	c, err := b.NewContext(ContextOptions{Notifier: nf, Permissions: []string{"notifications"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	p, err := c.NewPage()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.Goto(ctx, srv.URL+"/", GotoOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	origin := strings.TrimSuffix(srv.URL, "/")
+	if got := eval(t, p, `ready.then(r => r.showNotification('p', { tag: 't', actions: [{ action: 'a', title: 'A', icon: '/a.png' }, { action: 'b', title: 'B' }] })).then(() => 'shown')`); got != `"shown"` {
+		t.Fatalf("showNotification: %s", got)
+	}
+	n := nf.last(t)
+	if n.ID != "p#"+origin+"#1t" || len(n.Actions) != 2 || n.Actions[0].Title != "A" || n.Actions[1].Title != "B" || n.Actions[1].Icon != nil ||
+		n.Actions[0].Icon == nil || n.Actions[0].Icon.Rect.Dx() != 128 || n.Actions[0].Icon.Rect.Dy() != 64 {
+		t.Errorf("shown %+v", n)
+	}
+	if got := eval(t, p, `watch = new Notification('np'); new Promise(r => watch.onshow = () => r('np shown'))`); got != `"np shown"` {
+		t.Fatalf("np: %s", got)
+	}
+	if err := p.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	opened, err := c.ExpectPage(ctx, func() error {
+		nf.fire(t, "p", window.NotificationActionClick(1))
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := opened.URL(ctx); got != srv.URL+"/opened.html?b" {
+		t.Errorf("opened %s", got)
+	}
+
+	gone, err := c.ExpectPage(ctx, func() error {
+		nf.fire(t, "np", window.NotificationClick)
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := gone.URL(ctx); got != srv.URL+"/" {
+		t.Errorf("np's click opened %s", got)
+	}
+	for end := time.Now().Add(10 * time.Second); time.Now().Before(end); time.Sleep(10 * time.Millisecond) {
+		nf.mu.Lock()
+		closed := slices.Contains(nf.closed, nf.shown[1].ID)
+		nf.mu.Unlock()
+		if closed {
+			return
+		}
+	}
+	t.Error("np not closed after its page was gone")
+}

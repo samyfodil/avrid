@@ -30,6 +30,10 @@ type swOrigin struct {
 	// idle stops the origin's workers a while after its last window
 	// closed.
 	idle *time.Timer
+	// notes are the notifications the registrations show, in the order
+	// they are listed, and noteSeq the number of the last without a tag.
+	notes   []*swNote
+	noteSeq int
 }
 
 // swIdle is how long an origin's workers run on once its last window
@@ -650,6 +654,9 @@ func (o *swOrigin) tryActivate(reg *swReg) {
 // clear ends reg, once unregistered with no client its worker controls.
 func (o *swOrigin) clear(reg *swReg) {
 	reg.gone = true
+	for _, f := range o.dropNotes(reg) {
+		f()
+	}
 	o.regs = slices.DeleteFunc(o.regs, func(x *swReg) bool { return x == reg })
 	for _, v := range []*swVersion{reg.installing, reg.waiting, reg.active} {
 		if v != nil {
@@ -940,6 +947,9 @@ func (r *Runtime) swHost(set func(string, func(c wjs.FunctionCall) (wjs.Value, e
 			return r.val(false), nil
 		}
 		reg.gone = true
+		for _, f := range o.dropNotes(reg) {
+			f()
+		}
 		if o.controls(reg) {
 			o.tell(reg)
 		} else {
@@ -1042,6 +1052,60 @@ func (r *Runtime) swHost(set func(string, func(c wjs.FunctionCall) (wjs.Value, e
 			}
 		}
 		return r.val(true), nil
+	})
+	// swOpenWindow(pid, url) opens a window at url, as
+	// ServiceWorkerClients::openWindow does, settling pid with the client
+	// its document is once it committed, null if of another origin.
+	set("swOpenWindow", func(c wjs.FunctionCall) (wjs.Value, error) {
+		pid, u := num(c, 0), c.Argument(1).String()
+		failed := []string{"TypeError", "Failed to execute 'openWindow' on 'Clients': Something went wrong while trying to open the window."}
+		if r.opt.OpenWindow == nil {
+			r.swNotify("settle", pid, false, failed)
+			return undef, nil
+		}
+		o := r.sw.origin
+		o.mu.Lock()
+		before := slices.Clone(o.clients)
+		o.mu.Unlock()
+		r.opt.OpenWindow(u, func(ok bool) {
+			if !ok {
+				r.swNotify("settle", pid, false, failed)
+				return
+			}
+			o.mu.Lock()
+			var info any
+			for _, cl := range slices.Backward(o.clients) {
+				if !slices.Contains(before, cl) {
+					info = []any{cl.id, cl.url, "window", cl.frameType, true}
+					break
+				}
+			}
+			o.mu.Unlock()
+			r.swNotify("settle", pid, true, info)
+		})
+		return undef, nil
+	})
+	// swFocus(pid, id) gives client id the user's activation, as
+	// ServiceWorkerWindowClient::focus focuses its tab, settling pid with
+	// it.
+	set("swFocus", func(c wjs.FunctionCall) (wjs.Value, error) {
+		pid := num(c, 0)
+		o := r.sw.origin
+		o.mu.Lock()
+		cl := o.client(c.Argument(1).String())
+		o.mu.Unlock()
+		if cl == nil {
+			r.swNotify("settle", pid, false, []string{"TypeError", "Failed to execute 'focus' on 'WindowClient': The client was not found."})
+			return undef, nil
+		}
+		rt := cl.rt
+		rt.toMail(func() {
+			if !rt.closed.Load() {
+				rt.page.Activate()
+			}
+			r.swNotify("settle", pid, true, []any{cl.id, cl.url, "window", cl.frameType, true})
+		})
+		return undef, nil
 	})
 	set("swClients", func(c wjs.FunctionCall) (wjs.Value, error) {
 		return r.val(r.swClients(c.Argument(0).ToBoolean(), c.Argument(1).String())), nil
