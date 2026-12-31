@@ -205,7 +205,7 @@ func (v Value) Time() (time.Time, bool) {
 // what cannot be cloned, a function or a node, or for an object that holds
 // itself.
 func (v Value) Data() (any, error) {
-	if v.r == nil {
+	if v.r == nil || v.r.closed.Load() {
 		return nil, nil
 	}
 	return v.r.data(v.val())

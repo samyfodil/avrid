@@ -2224,7 +2224,8 @@ function probe() { document.createElement('canvas').getContext('webgl'); }
 	if len(r.gl) != 2 {
 		t.Fatalf("%d contexts before collecting, want 2", len(r.gl))
 	}
-	for range 2 {
+	// How much garbage brings on a full collection is the engine's pacing.
+	for i := 0; i < 8 && len(r.gl) != 1; i++ {
 		if _, err := r.Run("garbage", "for (let i = 0; i < 2e6; i++) [i, i, i, i];"); err != nil {
 			t.Fatal(err)
 		}
