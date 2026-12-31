@@ -3,6 +3,7 @@ package browser
 import (
 	"context"
 	"crypto/rand"
+	"encoding/base64"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -12,6 +13,7 @@ import (
 	"time"
 
 	"github.com/samyfodil/avrid/imgdec"
+	"github.com/samyfodil/avrid/internal/resample"
 	"github.com/samyfodil/avrid/js"
 	"github.com/samyfodil/avrid/page"
 	"github.com/samyfodil/avrid/pagemem"
@@ -437,24 +439,35 @@ func (b *Tab) loadNotePictures(n js.Notification, pics []*Request) window.Notifi
 var errNotePicture = errors.New("browser: no picture")
 
 // loadNotePicture fetches and decodes the picture r asks for, scaled down
-// to fit max, as ThreadedIconLoader's DecodeAndResizeImage does; nil if
+// to fit max, as ThreadedIconLoader's DecodeAndResizeImage does, or an
+// SVG one drawn to fill it, as DecodeSVGOnMainThread draws it; nil if
 // there is none or it fails, as Chrome then shows the notification
-// without it. SVG pictures are not drawn.
+// without it.
 func (b *Tab) loadNotePicture(r *Request, fit image.Point) *image.NRGBA {
 	if r == nil {
 		return nil
 	}
 	var body []byte
+	var typ string
 	var err error
 	if len(r.URL) >= 5 && strings.EqualFold(r.URL[:5], "data:") {
-		body, _ = dataURLBody(r.URL)
+		body, typ = dataURLBody(r.URL)
 	} else {
 		body, err = b.gate.fetch(r)
 		if err == nil && (r.got == nil || r.got.Status/100 != 2) {
 			err = errNotePicture
 		}
+		if err == nil {
+			typ, _, _ = strings.Cut(strings.ToLower(strings.TrimSpace(r.got.Header.Get("Content-Type"))), ";")
+		}
 	}
-	if err != nil || imgdec.Type(body) == "" {
+	if err != nil {
+		return nil
+	}
+	if strings.TrimSpace(typ) == "image/svg+xml" {
+		return svgPicture(body, fit)
+	}
+	if imgdec.Type(body) == "" {
 		return nil
 	}
 	m, err := pagemem.New(64 << 20)
@@ -475,40 +488,37 @@ func (b *Tab) loadNotePicture(r *Request, fit image.Point) *image.NRGBA {
 	return fitPicture(out, fit)
 }
 
+// svgPicture is the SVG image src drawn in a box of size, as
+// WebImage::DecodeSVG draws it with the box its container: as an image
+// element of that size shows it, loading nothing else, as an SVG image
+// loads nothing.
+func svgPicture(src []byte, size image.Point) *image.NRGBA {
+	doc := fmt.Sprintf(`<!doctype html><style>html,body{margin:0;background:transparent}img{display:block;width:%dpx;height:%dpx}</style><img src="data:image/svg+xml;base64,%s">`,
+		size.X, size.Y, base64.StdEncoding.EncodeToString(src))
+	p, err := page.Open([]byte(doc), page.Options{Width: size.X, Height: size.Y, MaxMemory: 64 << 20,
+		Resources: func(string, page.Kind) ([]byte, error) { return nil, errNotePicture }})
+	if err != nil {
+		return nil
+	}
+	defer p.Close()
+	p.SetTransparent(true)
+	if err := p.Render(); err != nil {
+		return nil
+	}
+	img := p.Image()
+	if img.Rect.Dx() < size.X || img.Rect.Dy() < size.Y {
+		return nil
+	}
+	return resample.Unpremultiplied(img.SubImage(image.Rect(0, 0, size.X, size.Y)).(*image.RGBA))
+}
+
 // fitPicture is img scaled down to fit in fit, keeping its shape, as
-// DecodeAndResizeImage sizes it; each pixel the average of those it
-// covers, weighted by their alpha, where Chrome resamples with
-// skia::ImageOperations' RESIZE_GOOD.
+// DecodeAndResizeImage scales it, with skia::ImageOperations' RESIZE_GOOD,
+// which is Hamming-1.
 func fitPicture(img *image.NRGBA, fit image.Point) *image.NRGBA {
-	sw, sh := img.Rect.Dx(), img.Rect.Dy()
-	scale := min(float64(fit.X)/float64(sw), float64(fit.Y)/float64(sh))
-	if scale >= 1 {
+	w, h, ok := resample.Fit(img.Rect.Dx(), img.Rect.Dy(), fit.X, fit.Y)
+	if !ok {
 		return img
 	}
-	w := min(max(int(scale*float64(sw)), 1), fit.X)
-	h := min(max(int(scale*float64(sh)), 1), fit.Y)
-	dst := image.NewNRGBA(image.Rect(0, 0, w, h))
-	for y := range h {
-		y0 := y * sh / h
-		y1 := max((y+1)*sh/h, y0+1)
-		for x := range w {
-			x0 := x * sw / w
-			x1 := max((x+1)*sw/w, x0+1)
-			var r, g, bl, a, n uint64
-			for sy := y0; sy < y1; sy++ {
-				p := img.Pix[img.PixOffset(x0, sy):]
-				for range x1 - x0 {
-					al := uint64(p[3])
-					r, g, bl, a, n = r+uint64(p[0])*al, g+uint64(p[1])*al, bl+uint64(p[2])*al, a+al, n+1
-					p = p[4:]
-				}
-			}
-			o := dst.PixOffset(x, y)
-			if a > 0 {
-				dst.Pix[o], dst.Pix[o+1], dst.Pix[o+2] = uint8(r/a), uint8(g/a), uint8(bl/a)
-			}
-			dst.Pix[o+3] = uint8(a / n)
-		}
-	}
-	return dst
+	return resample.Unpremultiplied(resample.Resize(resample.Premultiplied(img), resample.Hamming1, w, h))
 }

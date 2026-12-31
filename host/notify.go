@@ -3,6 +3,7 @@ package host
 import (
 	"image"
 
+	"github.com/samyfodil/avrid/internal/resample"
 	"github.com/samyfodil/avrid/window"
 )
 
@@ -79,12 +80,11 @@ func (w *Window) RequestNotificationPermission(origin string) (string, error) {
 }
 
 // fitImage is img scaled down to fit in w×h, keeping its shape, as
-// Chrome's ResizeImageToFdoMaxSize sizes it.
+// Chrome's ResizeImageToFdoMaxSize scales it, with Lanczos-3.
 func fitImage(img *image.NRGBA, w, h int) *image.NRGBA {
-	sw, sh := img.Rect.Dx(), img.Rect.Dy()
-	if sw <= w && sh <= h {
+	fw, fh, ok := resample.Fit(img.Rect.Dx(), img.Rect.Dy(), w, h)
+	if !ok {
 		return img
 	}
-	scale := min(float64(w)/float64(sw), float64(h)/float64(sh))
-	return scaleIcon(img, min(max(int(scale*float64(sw)), 1), w), min(max(int(scale*float64(sh)), 1), h))
+	return resample.Unpremultiplied(resample.Resize(resample.Premultiplied(img), resample.Lanczos3, fw, fh))
 }

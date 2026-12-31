@@ -6,6 +6,7 @@ import (
 	"errors"
 	"image"
 	"image/color"
+	"image/draw"
 	"image/png"
 	"net/http"
 	"net/http/httptest"
@@ -16,6 +17,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/samyfodil/avrid/internal/resample"
 	"github.com/samyfodil/avrid/window"
 )
 
@@ -276,7 +278,7 @@ func TestWindowNotifier(t *testing.T) {
 // fit 128×128; a click on a button reaching the worker's
 // notificationclick with its action, after the page that showed it
 // closed, where the worker opens a page of the context, told of as
-// Context.OnPage tells; and a click on a page's notification once the
+// Context.OnPage tells, an SVG icon drawn to fill its box; and a click on a page's notification once the
 // page is gone opening a page of its origin and closing it, as
 // NonPersistentNotificationHandler does.
 func TestPersistentNotifications(t *testing.T) {
@@ -287,6 +289,9 @@ func TestPersistentNotifications(t *testing.T) {
 		case "/a.png":
 			w.Header().Set("Content-Type", "image/png")
 			w.Write(icon.Bytes())
+		case "/b.svg":
+			w.Header().Set("Content-Type", "image/svg+xml")
+			w.Write([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 2 1"><rect width="2" height="1" fill="red"/></svg>`))
 		case "/sw.js":
 			w.Header().Set("Content-Type", "text/javascript")
 			w.Write([]byte(`self.oninstall = () => self.skipWaiting();
@@ -318,11 +323,11 @@ window.ready = navigator.serviceWorker.register('/sw.js').then(() => navigator.s
 		t.Fatal(err)
 	}
 	origin := strings.TrimSuffix(srv.URL, "/")
-	if got := eval(t, p, `ready.then(r => r.showNotification('p', { tag: 't', actions: [{ action: 'a', title: 'A', icon: '/a.png' }, { action: 'b', title: 'B' }] })).then(() => 'shown')`); got != `"shown"` {
+	if got := eval(t, p, `ready.then(r => r.showNotification('p', { tag: 't', actions: [{ action: 'a', title: 'A', icon: '/a.png' }, { action: 'b', title: 'B', icon: '/b.svg' }] })).then(() => 'shown')`); got != `"shown"` {
 		t.Fatalf("showNotification: %s", got)
 	}
 	n := nf.last(t)
-	if n.ID != "p#"+origin+"#1t" || len(n.Actions) != 2 || n.Actions[0].Title != "A" || n.Actions[1].Title != "B" || n.Actions[1].Icon != nil ||
+	if n.ID != "p#"+origin+"#1t" || len(n.Actions) != 2 || n.Actions[0].Title != "A" || n.Actions[1].Title != "B" || n.Actions[1].Icon == nil || n.Actions[1].Icon.Rect.Dx() != 128 ||
 		n.Actions[0].Icon == nil || n.Actions[0].Icon.Rect.Dx() != 128 || n.Actions[0].Icon.Rect.Dy() != 64 {
 		t.Errorf("shown %+v", n)
 	}
@@ -363,4 +368,36 @@ window.ready = navigator.serviceWorker.register('/sw.js').then(() => navigator.s
 		}
 	}
 	t.Error("np not closed after its page was gone")
+}
+
+// TestSVGNotificationIcon checks an SVG icon drawn as Chrome 143 draws a
+// notification's, to fill 320×320, then scaled to fit 200×100 as Chrome
+// hands it to a notification server, against the picture Chrome handed
+// one.
+func TestSVGNotificationIcon(t *testing.T) {
+	src, err := os.ReadFile("testdata/notify/icon.svg")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f, err := os.Open("testdata/notify/icon.chrome.png")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	chrome, err := png.Decode(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := image.NewNRGBA(chrome.Bounds())
+	draw.Draw(want, want.Rect, chrome, image.Point{}, draw.Src)
+	img := svgPicture(src, noteIconSize)
+	if img == nil || img.Rect.Size() != noteIconSize {
+		t.Fatalf("drawn %v", img)
+	}
+	got := resample.Unpremultiplied(resample.Resize(resample.Premultiplied(img), resample.Lanczos3, 100, 100))
+	for i := range got.Pix {
+		if d := int(got.Pix[i]) - int(want.Pix[i]); d > 2 || d < -2 {
+			t.Fatalf("at %d,%d: %v, want %v", i/4%100, i/4/100, got.Pix[i&^3:][:4], want.Pix[i&^3:][:4])
+		}
+	}
 }
