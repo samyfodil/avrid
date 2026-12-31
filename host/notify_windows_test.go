@@ -19,7 +19,7 @@ func TestWin32Notifications(t *testing.T) {
 	events := make(chan string, 8)
 	on := func(name string) func(NotificationEvent) {
 		return func(e NotificationEvent) {
-			events <- name + map[NotificationEvent]string{NotificationClick: ":click", NotificationClose: ":close"}[e]
+			events <- name + eventName(e)
 		}
 	}
 	expect := func(want string) {

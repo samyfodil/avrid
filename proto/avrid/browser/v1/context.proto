@@ -167,6 +167,14 @@ message NotificationShow {
   bool silent = 11;
   bool require_interaction = 12;
   int64 timestamp = 13;
+  repeated NotificationButton actions = 14;
+}
+
+// NotificationButton is a button of a notification, as
+// window.NotificationAction has it.
+message NotificationButton {
+  string title = 1;
+  Picture icon = 2;
 }
 
 // Picture is an image of width×height non-premultiplied RGBA pixels, row
@@ -203,7 +211,9 @@ message NotificationPermissionAnswer {
 }
 
 // NotificationEventRequest is the user clicking, kind 1, or the closing,
-// kind 2, of the notification NotificationShow showed with key.
+// kind 2, of the notification NotificationShow showed with key, or
+// clicking its button of index kind-3, as window.NotificationEvent has
+// them.
 message NotificationEventRequest {
   uint64 key = 1;
   int32 kind = 2;

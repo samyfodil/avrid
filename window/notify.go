@@ -28,6 +28,16 @@ type Notification struct {
 	Silent, RequireInteraction bool
 	// Timestamp is the time it is about.
 	Timestamp time.Time
+	// Actions are the buttons it shows besides itself, as many as
+	// Notification.maxActions allows, in order.
+	Actions []NotificationAction
+}
+
+// A NotificationAction is a button of a notification: its title, and its
+// icon, nil for none, scaled down to fit 128×128 px as Chrome scales it.
+type NotificationAction struct {
+	Title string
+	Icon  *image.NRGBA
 }
 
 // SourceText is the notification's origin as Chrome shows it beside a
@@ -51,4 +61,23 @@ const (
 	// NotificationClose is it closing, whoever closed it; nothing more
 	// comes for it after that.
 	NotificationClose
+	notificationAction
 )
+
+// NotificationActionClick is the user clicking the button of
+// Notification.Actions[i].
+func NotificationActionClick(i int) NotificationEvent {
+	return notificationAction + NotificationEvent(i)
+}
+
+// Action is the index in Notification.Actions of the button e is a click
+// of, -1 if it is none.
+func (e NotificationEvent) Action() int {
+	if e < notificationAction {
+		return -1
+	}
+	return int(e - notificationAction)
+}
+
+// Click reports whether e is a click, on the notification or a button.
+func (e NotificationEvent) Click() bool { return e == NotificationClick || e >= notificationAction }

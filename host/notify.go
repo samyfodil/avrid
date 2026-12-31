@@ -9,14 +9,19 @@ import (
 // A notification and what the user does with it are package window's,
 // which the browser hands its pages' notifications as.
 type (
-	Notification      = window.Notification
-	NotificationEvent = window.NotificationEvent
+	Notification       = window.Notification
+	NotificationAction = window.NotificationAction
+	NotificationEvent  = window.NotificationEvent
 )
 
 const (
 	NotificationClick = window.NotificationClick
 	NotificationClose = window.NotificationClose
 )
+
+// NotificationActionClick is the user clicking the button of
+// Notification.Actions[i].
+func NotificationActionClick(i int) NotificationEvent { return window.NotificationActionClick(i) }
 
 // Notification permission states, as js names them.
 const (

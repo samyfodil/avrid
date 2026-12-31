@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 )
@@ -33,11 +34,13 @@ type fdoNotifier struct {
 	byFdo  map[uint32]*fdoNote
 }
 
-// An fdoNote is a notification shown: its IDs, and what its events go to.
+// An fdoNote is a notification shown: its IDs, how many buttons it has,
+// and what its events go to.
 type fdoNote struct {
-	id     string
-	fdo    uint32
-	events func(NotificationEvent)
+	id      string
+	fdo     uint32
+	buttons int
+	events  func(NotificationEvent)
 }
 
 var fdoNotes = &fdoNotifier{byID: map[string]*fdoNote{}, byFdo: map[uint32]*fdoNote{}}
@@ -95,7 +98,9 @@ func (n *fdoNotifier) broke(c *dbusConn) {
 }
 
 // signal takes the server's signals: the default action invoked, which
-// is a click, and a notification closed, which is then forgotten.
+// is a click, a button's, which is a click of that action, as
+// OnActionInvoked takes them, and a notification closed, which is then
+// forgotten.
 func (n *fdoNotifier) signal(c *dbusConn, m *dbusMsg) {
 	if m.typ != 4 || m.iface != fdoNotifyIface || m.path != fdoNotifyPath || len(m.body) < 2 {
 		return
@@ -109,11 +114,15 @@ func (n *fdoNotifier) signal(c *dbusConn, m *dbusMsg) {
 	if n.c != c {
 		no = nil
 	}
-	click := false
+	var click NotificationEvent
 	switch m.member {
 	case "ActionInvoked":
-		click = m.body[1] == "default"
-		if !click {
+		key, _ := m.body[1].(string)
+		if key == "default" {
+			click = NotificationClick
+		} else if i, err := strconv.Atoi(key); err == nil && no != nil && i >= 0 && i < no.buttons {
+			click = NotificationActionClick(i)
+		} else {
 			no = nil
 		}
 	case "NotificationClosed":
@@ -127,8 +136,8 @@ func (n *fdoNotifier) signal(c *dbusConn, m *dbusMsg) {
 	n.mu.Unlock()
 	switch {
 	case no == nil:
-	case click:
-		no.events(NotificationClick)
+	case click != 0:
+		no.events(click)
 	default:
 		no.events(NotificationClose)
 	}
@@ -144,7 +153,8 @@ func escapeMarkup(s string) string {
 // notification replaces, 0 for none, as Chrome's
 // NotificationPlatformBridgeLinuxImpl::DisplayOnTaskRunner makes them:
 // the origin above the body, unless the server shows it from the
-// x-kde-origin-name hint, the default action, the urgency critical for a
+// x-kde-origin-name hint, a button of each action, named by its index,
+// then the default action, the urgency critical for a
 // notification that stays unless the server is Plasma, which keeps it
 // with no timeout, sounds suppressed for a silent one, and the icon,
 // scaled to fit 200×100, as image-data where Chrome writes it to a file.
@@ -170,7 +180,10 @@ func (n *fdoNotifier) notifyArgs(no Notification, replaces uint32) []any {
 	}
 	var actions []any
 	if has("actions") {
-		actions = []any{"default", "Activate"}
+		for i, a := range no.Actions {
+			actions = append(actions, strconv.Itoa(i), a.Title)
+		}
+		actions = append(actions, "default", "Activate")
 	}
 	urgency := byte(1)
 	if no.RequireInteraction && n.server != "Plasma" {
@@ -233,7 +246,7 @@ func showNotification(no Notification, events func(NotificationEvent)) error {
 	if n.c != c {
 		return nil
 	}
-	note := &fdoNote{id: no.ID, fdo: id, events: events}
+	note := &fdoNote{id: no.ID, fdo: id, buttons: len(no.Actions), events: events}
 	n.byID[no.ID], n.byFdo[id] = note, note
 	return nil
 }

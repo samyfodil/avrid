@@ -36,7 +36,7 @@ func (n *askedNotifier) Show(_ context.Context, no window.Notification, events f
 	a := n.s.ask(0, &browserv1.EventsResponse{Event: &browserv1.EventsResponse_NotificationShow{NotificationShow: &browserv1.NotificationShow{
 		Key: key, Id: no.ID, Title: no.Title, Body: no.Body, Dir: no.Dir, Lang: no.Lang, Origin: no.Origin,
 		Icon: pictureWire(no.Icon), Badge: pictureWire(no.Badge), Image: pictureWire(no.Image),
-		Silent: no.Silent, RequireInteraction: no.RequireInteraction, Timestamp: no.Timestamp.UnixMilli()}}})
+		Silent: no.Silent, RequireInteraction: no.RequireInteraction, Timestamp: no.Timestamp.UnixMilli(), Actions: buttonsWire(no.Actions)}}})
 	err := ErrClosed
 	if a != nil {
 		err = nil
@@ -99,7 +99,7 @@ func (ch *child) notification(ev *browserv1.EventsResponse) {
 		m := e.NotificationShow
 		no := window.Notification{ID: m.Id, Title: m.Title, Body: m.Body, Dir: m.Dir, Lang: m.Lang, Origin: m.Origin,
 			Icon: pictureFromWire(m.Icon), Badge: pictureFromWire(m.Badge), Image: pictureFromWire(m.Image),
-			Silent: m.Silent, RequireInteraction: m.RequireInteraction, Timestamp: time.UnixMilli(m.Timestamp)}
+			Silent: m.Silent, RequireInteraction: m.RequireInteraction, Timestamp: time.UnixMilli(m.Timestamp), Actions: buttonsFromWire(m.Actions)}
 		events := func(k window.NotificationEvent) {
 			act(context.Background(), ch, nil, ch.client.NotificationEvent, &browserv1.NotificationEventRequest{Key: m.Key, Kind: int32(k)})
 		}
@@ -119,6 +119,22 @@ func (ch *child) notification(ev *browserv1.EventsResponse) {
 		}
 		ch.answer(&browserv1.EventsRequest{QuestionId: ev.QuestionId, Answer: &browserv1.EventsRequest_NotificationPermission{NotificationPermission: a}})
 	}
+}
+
+func buttonsWire(as []window.NotificationAction) []*browserv1.NotificationButton {
+	var out []*browserv1.NotificationButton
+	for _, a := range as {
+		out = append(out, &browserv1.NotificationButton{Title: a.Title, Icon: pictureWire(a.Icon)})
+	}
+	return out
+}
+
+func buttonsFromWire(bs []*browserv1.NotificationButton) []window.NotificationAction {
+	var out []window.NotificationAction
+	for _, b := range bs {
+		out = append(out, window.NotificationAction{Title: b.Title, Icon: pictureFromWire(b.Icon)})
+	}
+	return out
 }
 
 func pictureWire(img *image.NRGBA) *browserv1.Picture {

@@ -50,8 +50,8 @@ func quietBus(t *testing.T) {
 // of the test's own on a bus of its own: what Notify is given, as
 // Chrome 143's NotificationPlatformBridgeLinux gives it, a notification
 // of the same ID replacing the one before, the default action a click,
-// another action nothing, and a close the server reports, the program's
-// or the user's, a close.
+// a button's a click of its action, another action nothing, and a close
+// the server reports, the program's or the user's, a close.
 func TestFdoNotifications(t *testing.T) {
 	quietBus(t)
 	var mu sync.Mutex
@@ -102,7 +102,7 @@ func TestFdoNotifications(t *testing.T) {
 	events := make(chan string, 8)
 	on := func(name string) func(NotificationEvent) {
 		return func(e NotificationEvent) {
-			events <- name + map[NotificationEvent]string{NotificationClick: ":click", NotificationClose: ":close"}[e]
+			events <- name + eventName(e)
 		}
 	}
 	expect := func(want string) {
@@ -127,7 +127,8 @@ func TestFdoNotifications(t *testing.T) {
 	if err := ShowNotification(Notification{ID: "https://x.test#t:a", Title: "again", Origin: "http://127.0.0.1:8080"}, on("a2")); err != nil {
 		t.Fatal(err)
 	}
-	if err := ShowNotification(Notification{ID: "https://x.test#n:1", Title: "b", Origin: "https://x.test"}, on("b")); err != nil {
+	if err := ShowNotification(Notification{ID: "https://x.test#n:1", Title: "b", Origin: "https://x.test",
+		Actions: []NotificationAction{{Title: "A1"}, {Title: "A2"}}}, on("b")); err != nil {
 		t.Fatal(err)
 	}
 	mu.Lock()
@@ -144,7 +145,7 @@ func TestFdoNotifications(t *testing.T) {
 			[]any{"urgency", dbusVariant{"y", byte(2)}}, []any{"suppress-sound", dbusVariant{"b", true}},
 			[]any{"image-data", dbusVariant{"(iiibiiay)", []any{int32(200), int32(50), int32(800), true, int32(8), int32(4), pix}}}}, int32(0)},
 		{app, uint32(1), "", "again", "127.0.0.1:8080", actions, []any{[]any{"urgency", dbusVariant{"y", byte(1)}}}, int32(-1)},
-		{app, uint32(0), "", "b", "x.test", actions, []any{[]any{"urgency", dbusVariant{"y", byte(1)}}}, int32(-1)},
+		{app, uint32(0), "", "b", "x.test", []any{"0", "A1", "1", "A2", "default", "Activate"}, []any{[]any{"urgency", dbusVariant{"y", byte(1)}}}, int32(-1)},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("Notify given\n%#v\nwant\n%#v", got, want)
@@ -157,6 +158,9 @@ func TestFdoNotifications(t *testing.T) {
 		t.Fatal(err)
 	}
 	expect("a2:close")
+	srv.signal(fdoNotifyPath, fdoNotifyIface, "ActionInvoked", "us", uint32(2), "2")
+	srv.signal(fdoNotifyPath, fdoNotifyIface, "ActionInvoked", "us", uint32(2), "1")
+	expect("b:click1")
 	srv.signal(fdoNotifyPath, fdoNotifyIface, "NotificationClosed", "uu", uint32(2), uint32(2))
 	expect("b:close")
 	srv.signal(fdoNotifyPath, fdoNotifyIface, "ActionInvoked", "us", uint32(2), "default")
