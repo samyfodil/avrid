@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 )
@@ -89,5 +90,32 @@ func TestUNInBundle(t *testing.T) {
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("no close")
+	}
+
+	var got []string
+	record := func(id string) func(NotificationEvent) {
+		return func(e NotificationEvent) { got = append(got, id+eventName(e)) }
+	}
+	two := []NotificationAction{{Title: "A1"}, {Title: "A2"}}
+	for _, id := range []string{"b", "c"} {
+		if err := ShowNotification(Notification{ID: id, Title: "avrid test", Origin: "https://x.test", Silent: true, Actions: two}, record(id)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := ShowNotification(Notification{ID: "d", Title: "avrid test", Origin: "https://x.test", Silent: true, Actions: two[:1]}, record("d")); err != nil {
+		t.Fatal(err)
+	}
+	if n := len(unNotes.cats); n != 2 {
+		t.Errorf("%d categories for two sets of buttons", n)
+	}
+	unRespond("b", unButtonTwo)
+	unRespond("c", "other")
+	unRespond("d", unButtonOne)
+	if n := len(unNotes.cats); n != 1 {
+		t.Errorf("%d categories for one set of buttons", n)
+	}
+	CloseNotification("c")
+	if n := len(unNotes.cats); n != 0 || !slices.Equal(got, []string{"b:click1", "b:close", "d:click0", "d:close", "c:close"}) {
+		t.Errorf("events %q, %d categories", got, n)
 	}
 }

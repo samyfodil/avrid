@@ -3,10 +3,13 @@
 package host
 
 import (
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"image/png"
 	"os"
+	"strings"
 	"sync"
 	"unsafe"
 
@@ -18,12 +21,16 @@ import (
 // an app bundle, with a bundle identifier: a plain executable shows none.
 // The center asks the user once whether the program may show them.
 // Each is of a category whose dismissal the center reports, as Chrome's
-// mac notifications have it, so that a close by the user fires close.
+// mac notifications have it, so that a close by the user fires close; one
+// of each set of buttons the notifications showing have, as Chrome's
+// NotificationCategoryManager keeps them.
 
 // errNoBundle is notifications asked of a program not in an app bundle.
 var errNoBundle = fmt.Errorf("%w: macOS shows notifications only of a program in an app bundle", ErrUnsupported)
 
-var unNotes struct {
+var unNotes unNoteState
+
+type unNoteState struct {
 	once    sync.Once
 	err     error
 	center  uintptr
@@ -31,13 +38,103 @@ var unNotes struct {
 
 	mu     sync.Mutex
 	events map[string]func(NotificationEvent)
+	// cats are the categories of the buttons of the notifications
+	// showing, by the buttons' titles, and how many have each; noteCats
+	// the buttons of each notification of a category of its own.
+	cats       map[string]*unCategoryEntry
+	noteCats   map[string]string
+	defaultCat uintptr
+}
+
+type unCategoryEntry struct {
+	id    string
+	cat   uintptr
+	count int
 }
 
 const (
 	unCategory      = "avrid.notification"
 	unDefaultAction = "com.apple.UNNotificationDefaultActionIdentifier"
 	unDismissAction = "com.apple.UNNotificationDismissActionIdentifier"
+	// The identifiers of the buttons, Chrome's kNotificationButtonOne and
+	// kNotificationButtonTwo.
+	unButtonOne = "buttonOne"
+	unButtonTwo = "buttonTwo"
+	// unDismissOption is UNNotificationCategoryOptionCustomDismissAction.
+	unDismissOption = 1
 )
+
+// unCategoryOf is the identifier of the category of a notification id
+// with buttons as, made if no notification showing has the same buttons,
+// on a pool: the default one if it has none.
+func unCategoryOf(id string, as []NotificationAction) string {
+	n := &unNotes
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	n.releaseCategory(id)
+	if len(as) == 0 {
+		return unCategory
+	}
+	var key strings.Builder
+	for _, a := range as[:min(len(as), 2)] {
+		key.WriteString(a.Title)
+		key.WriteByte(0)
+	}
+	k := key.String()
+	n.noteCats[id] = k
+	if e := n.cats[k]; e != nil {
+		e.count++
+		return e.id
+	}
+	actions := send(class("NSMutableArray"), "array")
+	for i, a := range as[:min(len(as), 2)] {
+		ident := unButtonOne
+		if i == 1 {
+			ident = unButtonTwo
+		}
+		const none = 0
+		send(actions, "addObject:", send(class("UNNotificationAction"), "actionWithIdentifier:title:options:", nsString(ident), nsString(a.Title), none))
+	}
+	var r [16]byte
+	rand.Read(r[:])
+	e := &unCategoryEntry{id: "avrid." + hex.EncodeToString(r[:]), count: 1}
+	e.cat = send(send(class("UNNotificationCategory"), "categoryWithIdentifier:actions:intentIdentifiers:options:",
+		nsString(e.id), actions, send(class("NSArray"), "array"), unDismissOption), "retain")
+	n.cats[k] = e
+	n.updateCategories()
+	return e.id
+}
+
+// releaseCategory has notification id no longer hold its category, which
+// goes once no notification holds it, with n.mu held.
+func (n *unNoteState) releaseCategory(id string) {
+	k, ok := n.noteCats[id]
+	if !ok {
+		return
+	}
+	delete(n.noteCats, id)
+	e := n.cats[k]
+	if e == nil {
+		return
+	}
+	if e.count--; e.count > 0 {
+		return
+	}
+	delete(n.cats, k)
+	defer newPool().drain()
+	n.updateCategories()
+	send(e.cat, "release")
+}
+
+// updateCategories gives the center the categories there are, with n.mu
+// held, on a pool.
+func (n *unNoteState) updateCategories() {
+	set := send(class("NSMutableSet"), "setWithObject:", n.defaultCat)
+	for _, e := range n.cats {
+		send(set, "addObject:", e.cat)
+	}
+	send(n.center, "setNotificationCategories:", set)
+}
 
 // startUN finds the program's user notification center, gives it a
 // delegate, and asks the user whether it may show notifications, once.
@@ -59,7 +156,7 @@ func startUN() error {
 			if n.center == 0 {
 				return fmt.Errorf("%w: no user notification center", ErrUnsupported)
 			}
-			n.events = map[string]func(NotificationEvent){}
+			n.events, n.cats, n.noteCats = map[string]func(NotificationEvent){}, map[string]*unCategoryEntry{}, map[string]string{}
 			d := cocoa.allocClass(class("NSObject"), &cstring("AvridNotificationDelegate")[0], 0)
 			if d != 0 {
 				cocoa.addMethod(d, sel("userNotificationCenter:willPresentNotification:withCompletionHandler:"), cfunc.Callback5(unWillPresent), &cstring("v@:@@@?")[0])
@@ -67,11 +164,10 @@ func startUN() error {
 				cocoa.registerClass(d)
 			}
 			send(n.center, "setDelegate:", send(class("AvridNotificationDelegate"), "new"))
-			const customDismissAction = 1
 			empty := send(class("NSArray"), "array")
-			cat := send(class("UNNotificationCategory"), "categoryWithIdentifier:actions:intentIdentifiers:options:",
-				nsString(unCategory), empty, empty, customDismissAction)
-			send(n.center, "setNotificationCategories:", send(class("NSSet"), "setWithObject:", cat))
+			n.defaultCat = send(send(class("UNNotificationCategory"), "categoryWithIdentifier:actions:intentIdentifiers:options:",
+				nsString(unCategory), empty, empty, unDismissOption), "retain")
+			n.updateCategories()
 			done := make(chan bool, 1)
 			blk, err := newBlock(func(granted uintptr) { done <- granted&0xff != 0 })
 			if err != nil {
@@ -110,29 +206,42 @@ func unWillPresent(self, cmd, center, notification, handler uintptr) uintptr {
 	return 0
 }
 
-// unDidReceive takes the user's answer to a notification: clicking it,
-// which also takes it away, or dismissing it.
+// unDidReceive takes the user's answer to a notification: clicking it or
+// one of its buttons, which also takes it away, or dismissing it.
 func unDidReceive(self, cmd, center, response, handler uintptr) uintptr {
-	id := goString(send(send(send(response, "notification"), "request"), "identifier"))
-	action := goString(send(response, "actionIdentifier"))
+	unRespond(goString(send(send(send(response, "notification"), "request"), "identifier")), goString(send(response, "actionIdentifier")))
+	callBlock(handler, 0)
+	return 0
+}
+
+// unRespond takes the user's answer action to notification id.
+func unRespond(id, action string) {
 	n := &unNotes
 	n.mu.Lock()
 	fn := n.events[id]
-	if fn != nil && (action == unDefaultAction || action == unDismissAction) {
+	click := NotificationEvent(0)
+	switch action {
+	case unDefaultAction:
+		click = NotificationClick
+	case unButtonOne:
+		click = NotificationActionClick(0)
+	case unButtonTwo:
+		click = NotificationActionClick(1)
+	case unDismissAction:
+	default:
+		fn = nil
+	}
+	if fn != nil {
 		delete(n.events, id)
+		n.releaseCategory(id)
 	}
 	n.mu.Unlock()
 	if fn != nil {
-		switch action {
-		case unDefaultAction:
-			fn(NotificationClick)
-			fn(NotificationClose)
-		case unDismissAction:
-			fn(NotificationClose)
+		if click != 0 {
+			fn(click)
 		}
+		fn(NotificationClose)
 	}
-	callBlock(handler, 0)
-	return 0
 }
 
 func notificationsAllowed() error {
@@ -169,7 +278,7 @@ func showNotification(no Notification, events func(NotificationEvent)) error {
 	send(content, "setTitle:", nsString(no.Title))
 	send(content, "setSubtitle:", nsString(no.SourceText()))
 	send(content, "setBody:", nsString(no.Body))
-	send(content, "setCategoryIdentifier:", nsString(unCategory))
+	send(content, "setCategoryIdentifier:", nsString(unCategoryOf(no.ID, no.Actions)))
 	if !no.Silent {
 		send(content, "setSound:", send(class("UNNotificationSound"), "defaultSound"))
 	}
@@ -201,6 +310,7 @@ func showNotification(no Notification, events func(NotificationEvent)) error {
 	if e := <-errs; e != "" {
 		n.mu.Lock()
 		delete(n.events, no.ID)
+		n.releaseCategory(no.ID)
 		n.mu.Unlock()
 		return errors.New("host: " + e)
 	}
@@ -215,6 +325,9 @@ func closeNotification(id string) error {
 	n.mu.Lock()
 	fn := n.events[id]
 	delete(n.events, id)
+	if fn != nil {
+		n.releaseCategory(id)
+	}
 	n.mu.Unlock()
 	if fn == nil {
 		return nil
