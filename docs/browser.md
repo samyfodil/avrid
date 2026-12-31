@@ -324,8 +324,12 @@ the system's notifications (`ShowNotification`, `CloseNotification` and
 `RequestNotificationPermission`, as `host.Window` has them) shows them there, and with neither
 they show nowhere, their events fired as headless Chrome fires them, the permission asked for
 denied. The events of a context's notifications go to the page that showed each, the one before
-of a tag closing as the next shows, as Chrome's `NotificationEventDispatcherImpl` has it. `host`
-shows them through the desktop's notification server over D-Bus on Linux, as balloons of a
+of a tag closing as the next shows, as Chrome's `NotificationEventDispatcherImpl` has it; a click
+on one whose page is gone opens a page of its origin, as Chrome does. A service worker
+registration's notifications, shown with `showNotification`, go through the same notifier under
+IDs that begin `p#`, with their buttons (`Notification.Actions`, a click on one reported as
+`NotificationActionClick(i)`); they outlive the pages, their clicks reaching the worker, which may
+open a page of the context with `clients.openWindow`. `host` shows them through the desktop's notification server over D-Bus on Linux, as balloons of a
 notification-area icon on Windows, and through the user notification center on macOS, for a
 program in an app bundle.
 

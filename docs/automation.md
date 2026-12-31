@@ -583,8 +583,10 @@ routes, extra headers and request events sit, so documents, subresources, `fetch
   Playwright's `permissions` does: `clipboard-read` lets their scripts read the clipboard, and
   `navigator.permissions` and `Notification.permission` answer `granted` for each;
   `notifications` lets them show notifications without asking.
-- `ContextOptions.Notifier` shows the pages' notifications and answers their
-  `requestPermission`, as `Options.Notifier` does, in a child process too. Without one,
+- `ContextOptions.Notifier` shows the pages' notifications and their service workers', and
+  answers their `requestPermission`, as `Options.Notifier` does, in a child process too. A page
+  a worker opens with `clients.openWindow`, or a click on a notification whose page is gone,
+  comes to `OnPage` and `ExpectPage` with no opener. Without one,
   notifications of a page `NewWindowPage` shows go to its window where it shows the system's,
   and else show nowhere, firing their events as headless Chrome's do; a permission asked for is
   denied.
